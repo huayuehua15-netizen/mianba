@@ -13,17 +13,25 @@ let mainClient = null
 // 备选模型客户端
 let backupClient = null
 
+// 大模型调用超时（毫秒）。无超时会导致：AI 服务无响应时接口无限挂起，
+// 违反开发文档 §3.1（AI 提问响应 ≤3s）与 §3.4（可用性降级）要求。
+// 流式响应等"首字"在网络建立后即有数据，chunk 间不重置超时，
+// 因此流式场景同样适用固定超时。
+const AI_TIMEOUT_MS = 15000
+
 const initClients = () => {
   if (!mainClient) {
     mainClient = new OpenAI({
       apiKey: config.ai.apiKey,
-      baseURL: config.ai.baseUrl
+      baseURL: config.ai.baseUrl,
+      timeout: AI_TIMEOUT_MS
     })
   }
   if (!backupClient && config.ai.backup.apiKey) {
     backupClient = new OpenAI({
       apiKey: config.ai.backup.apiKey,
-      baseURL: config.ai.backup.baseUrl
+      baseURL: config.ai.backup.baseUrl,
+      timeout: AI_TIMEOUT_MS
     })
   }
 }
@@ -35,6 +43,13 @@ const callChat = async (messages, options = {}) => {
   initClients()
   const { temperature = 0.7, maxTokens = 2000, stream = false, onChunk } = options
 
+  // 未配置 API key：立即抛错，由调用方走兜底流程（不等待网络超时）
+  if (!config.ai.apiKey) {
+    const err = new Error('AI_API_KEY 未配置')
+    logger.warn('AI 调用被跳过，走兜底流程: AI_API_KEY 未配置')
+    throw err
+  }
+
   const tryCall = async (client, model) => {
     return client.chat.completions.create({
       model,
@@ -42,6 +57,7 @@ const callChat = async (messages, options = {}) => {
       temperature,
       max_tokens: maxTokens,
       stream,
+      timeout: AI_TIMEOUT_MS,
       ...(stream && onChunk ? {} : {})
     })
   }

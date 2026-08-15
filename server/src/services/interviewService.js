@@ -188,23 +188,39 @@ exports.processAnswer = async (params) => {
       }
     )
   } else if (aiResult.feedback_type === 'next_question') {
-    // 下一题：创建新一轮
-    const nextRound = round_number + 1
-    session.current_round = nextRound
-    session.rounds.push({
-      question: aiResult.content,
-      question_type: aiResult.question_type,
-      follow_up_count: 0
-    })
+    // 轮次上限保护（文档 §7.2 状态机）：达到设定总轮次后，无论 AI 输出什么，都强制进入结束流程。
+    // 防止大模型异常输出（反复返回 next_question）导致轮次无限扩展。
+    if (round_number >= interview.total_rounds) {
+      logger.warn(`轮次已达上限，强制结束: interview=${interview_id}, round=${round_number}/${interview.total_rounds}`)
+      aiResult.feedback_type = 'ending'
+      aiResult.content = aiResult.content || '好的，今天的面试到此结束。感谢你的回答，请稍候查看你的面试报告。'
+      await Interview.findByIdAndUpdate(interview_id, {
+        status: 'completed',
+        completed_rounds: round_number,
+        completed_at: new Date(),
+        duration_seconds: Math.floor((Date.now() - interview.started_at.getTime()) / 1000)
+      })
+      // 异步生成评分报告
+      scoreService.generateReport(interview_id, user_id).catch(err => logger.error('生成报告失败', err))
+    } else {
+      // 下一题：创建新一轮
+      const nextRound = round_number + 1
+      session.current_round = nextRound
+      session.rounds.push({
+        question: aiResult.content,
+        question_type: aiResult.question_type,
+        follow_up_count: 0
+      })
 
-    await InterviewRound.create({
-      interview_id,
-      round_number: nextRound,
-      question: aiResult.content,
-      question_type: aiResult.question_type
-    })
+      await InterviewRound.create({
+        interview_id,
+        round_number: nextRound,
+        question: aiResult.content,
+        question_type: aiResult.question_type
+      })
 
-    await Interview.findByIdAndUpdate(interview_id, { completed_rounds: round_number })
+      await Interview.findByIdAndUpdate(interview_id, { completed_rounds: round_number })
+    }
   } else if (aiResult.feedback_type === 'ending') {
     // 结束面试
     await Interview.findByIdAndUpdate(interview_id, {

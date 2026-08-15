@@ -124,20 +124,31 @@ exports.generateReport = async (interview_id, user_id) => {
   const positionAverage = positionAverages[interview.position_name] || 72
   const percentile = Math.min(95, Math.max(5, Math.round((total_score - 50) * 1.5)))
 
-  // 保存报告
-  const report = await ScoreReport.create({
-    interview_id,
-    user_id,
-    total_score,
-    grade,
-    dimension_scores,
-    strengths: aiReport.strengths || [],
-    weaknesses: aiReport.weaknesses || [],
-    suggestions: aiReport.suggestions || [],
-    round_comments: aiReport.round_comments || [],
-    comparison: { position_average: positionAverage, percentile },
-    next_recommendation: aiReport.next_recommendation
-  })
+  // 保存报告（并发防重：若唯一索引冲突，说明另一请求已生成，直接返回已有报告）
+  let report
+  try {
+    report = await ScoreReport.create({
+      interview_id,
+      user_id,
+      total_score,
+      grade,
+      dimension_scores,
+      strengths: aiReport.strengths || [],
+      weaknesses: aiReport.weaknesses || [],
+      suggestions: aiReport.suggestions || [],
+      round_comments: aiReport.round_comments || [],
+      comparison: { position_average: positionAverage, percentile },
+      next_recommendation: aiReport.next_recommendation
+    })
+  } catch (err) {
+    if (err && err.code === 11000) {
+      logger.warn(`报告并发生成冲突（E11000），返回已有报告: interview=${interview_id}`)
+      report = await ScoreReport.findOne({ interview_id })
+      if (!report) throw err
+    } else {
+      throw err
+    }
+  }
 
   // 回写面试总分，供列表/统计使用
   try {
