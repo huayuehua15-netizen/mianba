@@ -1,0 +1,35 @@
+const logger = require('../utils/logger')
+const { error } = require('../utils/response')
+const { AppError, CODES } = require('../utils/errors')
+
+module.exports = function errorHandler(err, req, res, next) {
+  // 业务异常：按预定义错误码返回（含 1001 AI服务异常）
+  if (err instanceof AppError) {
+    logger.warn(`业务异常[${err.code}] ${req.method} ${req.url}: ${err.message}`)
+    return res.status(err.statusCode).json(error(err.code, err.message))
+  }
+
+  logger.error('未捕获的错误', {
+    message: err.message,
+    stack: err.stack,
+    url: req.url,
+    method: req.method
+  })
+
+  if (err.name === 'ValidationError') {
+    return res.status(400).json(error(CODES.BAD_REQUEST, '参数验证失败', err.errors))
+  }
+
+  if (err.name === 'CastError') {
+    return res.status(400).json(error(CODES.BAD_REQUEST, '无效的ID格式'))
+  }
+
+  // Mongo 唯一索引冲突
+  if (err.code === 11000) {
+    return res.status(400).json(error(CODES.BAD_REQUEST, '数据已存在'))
+  }
+
+  const statusCode = err.statusCode || 500
+  const message = process.env.NODE_ENV === 'production' ? '服务器内部错误' : err.message
+  res.status(statusCode).json(error(statusCode >= 1000 ? statusCode : statusCode, message))
+}

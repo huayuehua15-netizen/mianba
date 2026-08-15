@@ -1,0 +1,319 @@
+/**
+ * 微信 AI 生态原子接口（开发文档 §9）
+ *
+ * 4 个 Skill：
+ *   POST /api/v1/ai-skill/start-interview   发起面试
+ *   POST /api/v1/ai-skill/quick-practice    快速练习
+ *   POST /api/v1/ai-skill/review-answer     点评回答
+ *   GET  /api/v1/ai-skill/practice-stats    查询练习数据
+ *
+ * 统一返回格式：
+ *   { action: 'navigate' | 'reply', page_path?, params?, reply }
+ *
+ * 身份解析：微信 AI 平台会透传 openid（body.openid / body.params.openid / header x-wx-openid）。
+ * 解析不到时按「游客态」处理，仅返回跳转指令，让用户在小程序内完成登录后继续。
+ */
+const jwt = require('jsonwebtoken')
+const config = require('../config')
+const User = require('../models/User')
+const Interview = require('../models/Interview')
+const ScoreReport = require('../models/ScoreReport')
+const Position = require('../models/Position')
+const PositionQuestion = require('../models/PositionQuestion')
+const interviewService = require('../services/interviewService')
+const aiService = require('../services/aiService')
+const contentSecurity = require('../utils/contentSecurity')
+const logger = require('../utils/logger')
+
+const DIMENSION_LABELS = {
+  expression_logic: '表达逻辑',
+  professional_depth: '专业深度',
+  adaptability: '应变能力',
+  fluency: '流畅度',
+  structure_completeness: '结构完整性'
+}
+
+/** 统一取参：兼容 body.params / body / query 三种传参形式 */
+const pickParams = (req) => ({
+  ...(req.query || {}),
+  ...(req.body || {}),
+  ...(req.body?.params || {})
+})
+
+/**
+ * 解析调用方身份
+ * @returns {Promise<{ user: Object|null, openid: string }>}
+ */
+const resolveUser = async (req) => {
+  const params = pickParams(req)
+  const openid =
+    req.headers['x-wx-openid'] ||
+    params.openid ||
+    params.user_openid ||
+    ''
+
+  if (!openid) return { user: null, openid: '' }
+
+  // 已存在则复用，不存在则创建（微信AI入口首次触达即建档）
+  let user = await User.findOne({ openid })
+  if (!user) {
+    user = await User.create({ openid, nickname: '面霸用户' })
+    logger.info(`AI Skill 新建用户: openid=${openid}`)
+  }
+  return { user, openid }
+}
+
+/** 生成小程序登录态 token，便于跳转后免登录续接 */
+const signToken = (userId) =>
+  jwt.sign({ userId: String(userId) }, config.jwt.secret, { expiresIn: config.jwt.expiresIn })
+
+const difficultyLabel = (d) => ({ easy: '简单', medium: '中等', hard: '困难' }[d] || '中等')
+
+/**
+ * Skill 1: 发起面试
+ */
+exports.startInterview = async (req, res) => {
+  try {
+    const params = pickParams(req)
+    const position = (params.position || params.position_name || '').trim()
+    const interview_type = params.interview_type || '校招'
+    const difficulty = ['easy', 'medium', 'hard'].includes(params.difficulty) ? params.difficulty : 'medium'
+    const rounds = Math.min(15, Math.max(3, Number(params.rounds || params.total_rounds) || 8))
+
+    if (!position) {
+      return res.json({
+        action: 'navigate',
+        page_path: '/pages/interview-config/index',
+        params: {},
+        reply: '请告诉我你想面试的岗位，例如「帮我模拟一场 Java 开发的面试」。也可以点击卡片自己选择岗位。'
+      })
+    }
+
+    const { user } = await resolveUser(req)
+
+    // 未拿到身份：只下发跳转指令，参数带上，进入小程序后自动创建
+    if (!user) {
+      return res.json({
+        action: 'navigate',
+        page_path: `/pages/interview-config/index?position_name=${encodeURIComponent(position)}&interview_type=${encodeURIComponent(interview_type)}&difficulty=${difficulty}&total_rounds=${rounds}`,
+        params: { position_name: position, interview_type, difficulty, total_rounds: rounds },
+        reply: `好的，已为你准备${position}的${difficultyLabel(difficulty)}难度模拟面试（${rounds}轮）。点击卡片进入小程序开始练习。`
+      })
+    }
+
+    // 尝试匹配岗位库，拿到面试官人设
+    const matched = await Position.findOne({ name: position, is_active: true })
+
+    const result = await interviewService.createInterview({
+      user_id: user._id,
+      position_id: matched?._id,
+      position_name: position,
+      interview_type,
+      difficulty,
+      total_rounds: rounds,
+      answer_mode: 'text',
+      timer_enabled: false
+    })
+
+    res.json({
+      action: 'navigate',
+      page_path: `/pages/interview/index?id=${result.interview_id}`,
+      params: {
+        interview_id: String(result.interview_id),
+        first_question: result.first_question,
+        token: signToken(user._id)
+      },
+      reply: `好的，已为你创建${position}的模拟面试，共${rounds}轮，${difficultyLabel(difficulty)}难度。第一个问题是：${result.first_question}`
+    })
+  } catch (err) {
+    logger.error(`AI Skill startInterview失败: ${err.message}`)
+    res.json({ action: 'reply', reply: '创建面试失败，请稍后重试。' })
+  }
+}
+
+/**
+ * Skill 2: 快速练习（真实出题）
+ */
+exports.quickPractice = async (req, res) => {
+  try {
+    const params = pickParams(req)
+    const position = (params.position || params.position_name || '').trim()
+    const topic = (params.topic || params.question_type || '').trim()
+    const difficulty = ['easy', 'medium', 'hard'].includes(params.difficulty) ? params.difficulty : 'medium'
+
+    let question = null
+    let question_type = topic || '通用'
+
+    // 优先命中题库（零 token 成本、稳定可控）
+    if (position) {
+      const matched = await Position.findOne({ name: position, is_active: true })
+      if (matched) {
+        const query = { position_id: matched._id }
+        if (topic) query.question_type = topic
+        let pool = await PositionQuestion.find(query).select('question question_type')
+        if (pool.length === 0) {
+          pool = await PositionQuestion.find({ position_id: matched._id }).select('question question_type')
+        }
+        if (pool.length > 0) {
+          const picked = pool[Math.floor(Math.random() * pool.length)]
+          question = picked.question
+          question_type = picked.question_type || question_type
+        }
+      }
+    }
+
+    // 题库无命中则由 AI 生成
+    if (!question) {
+      const generated = await aiService.generatePracticeQuestion({
+        position_name: position,
+        question_type: question_type,
+        difficulty
+      })
+      question = generated.question
+      question_type = generated.question_type || question_type
+    }
+
+    const { user } = await resolveUser(req)
+
+    res.json({
+      action: 'navigate',
+      page_path: `/pages/quick-practice/index?question=${encodeURIComponent(question)}&question_type=${encodeURIComponent(question_type)}&position_name=${encodeURIComponent(position)}`,
+      params: {
+        question,
+        question_type,
+        position_name: position,
+        ...(user ? { token: signToken(user._id) } : {})
+      },
+      reply: `来练一道${position ? position + '的' : ''}${question_type}题：${question}\n\n你可以直接在这里说出答案，我来点评；也可以点击卡片进入小程序练习。`
+    })
+  } catch (err) {
+    logger.error(`AI Skill quickPractice失败: ${err.message}`)
+    res.json({ action: 'reply', reply: '生成题目失败，请稍后重试。' })
+  }
+}
+
+/**
+ * Skill 3: 点评回答
+ */
+exports.reviewAnswer = async (req, res) => {
+  try {
+    const params = pickParams(req)
+    const question = (params.question || '').trim()
+    const answer = (params.answer || '').trim()
+    const position = (params.position || params.position_name || '').trim()
+
+    if (!question || !answer) {
+      return res.json({
+        action: 'reply',
+        reply: '请把面试问题和你的回答一起发给我，我来帮你点评打分。'
+      })
+    }
+
+    // 内容安全检测（不抛错，命中则直接拒绝点评）
+    const secResult = await contentSecurity.checkText(answer, { scene: 'ai_skill_review', throwOnRisk: false })
+    if (!secResult.pass) {
+      return res.json({ action: 'reply', reply: '你的回答中包含不适宜的内容，请修改后再试。' })
+    }
+
+    const result = await aiService.quickReview(question, answer, position)
+
+    const strengths = (result.strengths || []).filter(Boolean)
+    const suggestions = (result.suggestions || []).filter(Boolean)
+    const replyLines = [
+      `本次评分：${result.score}分`,
+      result.comment || ''
+    ]
+    if (strengths.length) replyLines.push(`做得好的地方：${strengths.join('；')}`)
+    if (suggestions.length) replyLines.push(`改进建议：${suggestions.join('；')}`)
+    replyLines.push('想要完整的多轮模拟面试和五维评分报告，可以点击卡片进入小程序。')
+
+    res.json({
+      action: 'reply',
+      page_path: '/pages/quick-practice/index',
+      params: { question, answer, position_name: position },
+      reply: replyLines.filter(Boolean).join('\n')
+    })
+  } catch (err) {
+    logger.error(`AI Skill reviewAnswer失败: ${err.message}`)
+    res.json({ action: 'reply', reply: '点评失败，请稍后重试。' })
+  }
+}
+
+/**
+ * Skill 4: 查询练习数据（真实统计）
+ */
+exports.getPracticeStats = async (req, res) => {
+  try {
+    const { user } = await resolveUser(req)
+
+    if (!user) {
+      return res.json({
+        action: 'navigate',
+        page_path: '/pages/stats/index',
+        params: {},
+        reply: '需要先在小程序内登录才能查看你的练习数据，点击卡片进入即可。'
+      })
+    }
+
+    const [interviews, reports] = await Promise.all([
+      Interview.find({ user_id: user._id, status: 'completed' }).select('duration_seconds completed_rounds started_at'),
+      ScoreReport.find({ user_id: user._id }).select('total_score dimension_scores generated_at').sort({ generated_at: -1 })
+    ])
+
+    if (interviews.length === 0 && reports.length === 0) {
+      return res.json({
+        action: 'navigate',
+        page_path: '/pages/interview-config/index',
+        params: {},
+        reply: '你还没有完成过模拟面试。告诉我目标岗位，我马上帮你开一场，或者点击卡片自己配置。'
+      })
+    }
+
+    const avgScore = reports.length
+      ? Math.round((reports.reduce((s, r) => s + (r.total_score || 0), 0) / reports.length) * 10) / 10
+      : 0
+    const totalMinutes = Math.round(interviews.reduce((s, i) => s + (i.duration_seconds || 0), 0) / 60)
+    const totalQuestions = interviews.reduce((s, i) => s + (i.completed_rounds || 0), 0)
+
+    // 找出最弱维度
+    const dims = Object.keys(DIMENSION_LABELS)
+    let weakest = null
+    dims.forEach(dim => {
+      const values = reports.map(r => r.dimension_scores?.[dim]?.score).filter(v => v != null)
+      if (values.length === 0) return
+      const avg = values.reduce((a, b) => a + b, 0) / values.length
+      if (!weakest || avg < weakest.avg) weakest = { dim, avg: Math.round(avg * 10) / 10 }
+    })
+
+    const parts = [
+      `你已完成${interviews.length}场模拟面试，累计练习${totalMinutes}分钟、回答${totalQuestions}道题。`,
+      reports.length ? `平均分${avgScore}分（最近一场${reports[0].total_score}分）。` : ''
+    ]
+    if (weakest) {
+      const tip = {
+        expression_logic: '建议用 STAR 结构组织回答，先结论后展开',
+        professional_depth: '建议围绕目标岗位的核心考点做专项准备',
+        adaptability: '建议多练情景题和压力追问',
+        fluency: '建议控制语速、减少口头语，多做限时复述',
+        structure_completeness: '建议先给出总述，再分点展开，最后收尾总结'
+      }[weakest.dim]
+      parts.push(`当前较弱的维度是「${DIMENSION_LABELS[weakest.dim]}」（${weakest.avg}/10），${tip}。`)
+    }
+    parts.push('点击卡片查看完整的五维数据看板。')
+
+    res.json({
+      action: 'navigate',
+      page_path: '/pages/stats/index',
+      params: {
+        total_interviews: interviews.length,
+        average_score: avgScore,
+        total_practice_minutes: totalMinutes,
+        token: signToken(user._id)
+      },
+      reply: parts.filter(Boolean).join('')
+    })
+  } catch (err) {
+    logger.error(`AI Skill getPracticeStats失败: ${err.message}`)
+    res.json({ action: 'reply', reply: '查询失败，请稍后重试。' })
+  }
+}

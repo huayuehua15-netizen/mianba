@@ -1,0 +1,38 @@
+/**
+ * 全局SCSS变量
+ */
+
+/* 主题色 */
+$primary-color: #5B8FF9;
+$primary-gradient: linear-gradient(135deg, #5B8FF9 0%, #7B61FF 100%);
+$success-color: #4caf50;
+$warning-color: #ff9800;
+$danger-color: #f44336;
+
+/* 文字颜色 */
+$text-primary: #1a1a1a;
+$text-secondary: #666666;
+$text-placeholder: #999999;
+
+/* 背景色 */
+$bg-page: #f5f6fa;
+$bg-card: #ffffff;
+
+/* 圆角 */
+$radius-sm: 8rpx;
+$radius-md: 16rpx;
+$radius-lg: 24rpx;
+$radius-full: 999rpx;
+
+/* 间距 */
+$spacing-xs: 8rpx;
+$spacing-sm: 16rpx;
+$spacing-md: 24rpx;
+$spacing-lg: 32rpx;
+
+/* 字号 */
+$font-xs: 20rpx;
+$font-sm: 24rpx;
+$font-md: 28rpx;
+$font-lg: 32rpx;
+$font-xl: 40rpx;

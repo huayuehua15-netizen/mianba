@@ -1,0 +1,43 @@
+# Dependencies
+node_modules/
+*/node_modules/
+
+# Build outputs
+dist/
+build/
+.unpackage/
+unpackage/
+*.log
+
+# Environment
+.env
+.env.local
+.env.*.local
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Project specific
+client/dist/
+client/unpackage/
+server/logs/
+*.pid
+*.seed
+
+# Local docker/diagnostic artifacts
+*.tgz
+*.tar
+server/docker-*.log
+server/redis-*.log
+server/mirrors.log
+server/env-probe-result.json
+server/port3000-result.txt
+server/hpa706/

@@ -1,0 +1,34 @@
+# 面霸AI 本地开发依赖：MongoDB + Redis
+# 用法：docker compose up -d
+services:
+  mongo:
+    image: mongo:7
+    container_name: mianba-mongo
+    restart: unless-stopped
+    ports:
+      - "27017:27017"
+    volumes:
+      - mianba-mongo-data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--eval", "db.runCommand({ping:1})"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    container_name: mianba-redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    volumes:
+      - mianba-redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  mianba-mongo-data:
+  mianba-redis-data:

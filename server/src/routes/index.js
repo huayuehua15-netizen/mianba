@@ -1,0 +1,20 @@
+const express = require('express')
+const router = express.Router()
+
+const authRoutes = require('./auth')
+const userRoutes = require('./user')
+const interviewRoutes = require('./interview')
+const reportRoutes = require('./report')
+const positionRoutes = require('./position')
+const aiSkillRoutes = require('./aiSkill')
+const practiceRoutes = require('./practice')
+
+router.use('/auth', authRoutes)
+router.use('/user', userRoutes)
+router.use('/interviews', interviewRoutes)
+router.use('/interviews', reportRoutes) // /interviews/:id/report
+router.use('/positions', positionRoutes)
+router.use('/ai-skill', aiSkillRoutes)
+router.use('/practice', practiceRoutes)
+
+module.exports = router

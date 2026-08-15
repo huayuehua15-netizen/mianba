@@ -1,0 +1,161 @@
+import { defineStore } from 'pinia'
+import { createInterview, submitAnswer, completeInterview } from '@/api/interview'
+
+export const useInterviewStore = defineStore('interview', {
+  state: () => ({
+    currentInterview: null,    // 当前面试会话
+    currentRound: 0,           // 当前轮次（1-based）
+    rounds: [],                // 轮次列表
+    isLoading: false,          // AI处理中
+    answerMode: 'voice',       // 回答方式 voice/text
+    config: null,              // 面试配置
+    awaitingFollowUp: false,   // 当前问题是否为追问（决定用户回答归属）
+    followUpIndex: -1,         // 当前追问在 followUps 中的下标
+    interviewEnded: false      // AI 已给出结束语，面试结束
+  }),
+
+  actions: {
+    // 创建面试
+    async startInterview(config) {
+      this.config = config
+      const res = await createInterview(config)
+      this.currentInterview = res
+      this.currentRound = 1
+      this.awaitingFollowUp = false
+      this.followUpIndex = -1
+      this.interviewEnded = false
+      this.rounds = [{
+        roundNumber: 1,
+        question: res.first_question,
+        questionType: '自我介绍',
+        userAnswer: '',
+        answerDuration: 0,
+        followUps: []
+      }]
+      return res
+    },
+
+    // 提交回答（SSE 流式，解析反馈类型驱动状态机）
+    async submitAnswer(answer, answerDuration) {
+      this.isLoading = true
+
+      // 将回答挂到正确的位置（主问题 or 追问）
+      const currentRoundObj = this.rounds[this.currentRound - 1]
+      if (this.awaitingFollowUp && this.followUpIndex >= 0) {
+        const fu = currentRoundObj.followUps[this.followUpIndex]
+        if (fu) {
+          fu.userAnswer = answer
+          fu.answerDuration = answerDuration
+        }
+      } else {
+        currentRoundObj.userAnswer = answer
+        currentRoundObj.answerDuration = answerDuration
+      }
+
+      let buffer = ''
+      let completeResult = null
+      let errorMsg = null
+
+      // 解析 SSE：事件以 \n\n 分隔，行格式为 event: xxx / data: {...}
+      const parseSSE = (text) => {
+        buffer += text
+        const parts = buffer.split('\n\n')
+        buffer = parts.pop() || '' // 保留未完成的片段
+        for (const part of parts) {
+          if (!part.trim()) continue
+          let eventName = 'message'
+          let dataStr = ''
+          part.split('\n').forEach((line) => {
+            if (line.startsWith('event:')) eventName = line.slice(6).trim()
+            else if (line.startsWith('data:')) dataStr += line.slice(5).trim()
+          })
+          if (!dataStr) continue
+          let parsed
+          try { parsed = JSON.parse(dataStr) } catch (e) { return }
+          if (eventName === 'complete') {
+            completeResult = parsed
+          } else if (eventName === 'error') {
+            errorMsg = parsed.message || 'AI 服务异常，请稍后重试'
+          } else if (parsed && parsed.type) {
+            // message 类型的 data 片段：{ type, content, round_number }
+            if (!completeResult) completeResult = parsed
+          }
+        }
+      }
+
+      try {
+        await submitAnswer(
+          this.currentInterview.interview_id,
+          {
+            round_number: this.currentRound,
+            answer,
+            answer_mode: this.answerMode,
+            answer_duration: answerDuration
+          },
+          parseSSE
+        )
+
+        if (errorMsg) throw new Error(errorMsg)
+        if (completeResult) this.applyAIResult(completeResult)
+        this.isLoading = false
+        return completeResult
+      } catch (err) {
+        this.isLoading = false
+        throw err
+      }
+    },
+
+    // 根据 AI 返回的 feedback_type 更新状态机
+    applyAIResult(result) {
+      const type = result.feedback_type || result.type
+      const content = result.content
+      const round = this.rounds[this.currentRound - 1]
+
+      if (type === 'follow_up' && result.should_follow_up) {
+        // 追问：追加到当前轮的追问列表，用户继续作答同一轮
+        if (!round.followUps) round.followUps = []
+        round.followUps.push({ question: content, userAnswer: '', answerDuration: 0 })
+        this.followUpIndex = round.followUps.length - 1
+        this.awaitingFollowUp = true
+      } else if (type === 'next_question') {
+        // 下一题：开启新一轮
+        this.awaitingFollowUp = false
+        this.followUpIndex = -1
+        const next = this.currentRound + 1
+        this.rounds.push({
+          roundNumber: next,
+          question: content,
+          questionType: result.question_type || '专业知识',
+          userAnswer: '',
+          answerDuration: 0,
+          followUps: []
+        })
+        this.currentRound = next
+      } else if (type === 'ending') {
+        // 结束：AI 给出结束语，后端异步生成报告
+        this.awaitingFollowUp = false
+        this.followUpIndex = -1
+        this.interviewEnded = true
+      }
+    },
+
+    // 结束面试（用户主动结束）
+    async finishInterview() {
+      const res = await completeInterview(this.currentInterview.interview_id)
+      return res
+    },
+
+    // 重置面试状态
+    resetInterview() {
+      this.currentInterview = null
+      this.currentRound = 0
+      this.rounds = []
+      this.isLoading = false
+      this.answerMode = 'voice'
+      this.config = null
+      this.awaitingFollowUp = false
+      this.followUpIndex = -1
+      this.interviewEnded = false
+    }
+  }
+})

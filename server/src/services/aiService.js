@@ -1,0 +1,362 @@
+const OpenAI = require('openai')
+const config = require('../config')
+const logger = require('../utils/logger')
+const { getRedis } = require('../config/redis')
+const systemPrompt = require('../prompts/systemPrompt')
+const firstQuestionPrompt = require('../prompts/firstQuestion')
+const answerHandlerPrompt = require('../prompts/answerHandler')
+const scoreReportPrompt = require('../prompts/scoreReport')
+const { AIServiceError } = require('../utils/errors')
+
+// 主模型客户端
+let mainClient = null
+// 备选模型客户端
+let backupClient = null
+
+const initClients = () => {
+  if (!mainClient) {
+    mainClient = new OpenAI({
+      apiKey: config.ai.apiKey,
+      baseURL: config.ai.baseUrl
+    })
+  }
+  if (!backupClient && config.ai.backup.apiKey) {
+    backupClient = new OpenAI({
+      apiKey: config.ai.backup.apiKey,
+      baseURL: config.ai.backup.baseUrl
+    })
+  }
+}
+
+/**
+ * 调用大模型，支持自动重试和备选模型切换
+ */
+const callChat = async (messages, options = {}) => {
+  initClients()
+  const { temperature = 0.7, maxTokens = 2000, stream = false, onChunk } = options
+
+  const tryCall = async (client, model) => {
+    return client.chat.completions.create({
+      model,
+      messages,
+      temperature,
+      max_tokens: maxTokens,
+      stream,
+      ...(stream && onChunk ? {} : {})
+    })
+  }
+
+  try {
+    const response = await tryCall(mainClient, config.ai.model)
+    if (stream) {
+      // 流式处理
+      for await (const chunk of response) {
+        const content = chunk.choices[0]?.delta?.content || ''
+        if (content && onChunk) onChunk(content)
+      }
+      return null
+    }
+    return response.choices[0].message.content
+  } catch (err) {
+    logger.warn(`主模型调用失败，尝试备选模型: ${err.message}`)
+    if (backupClient) {
+      try {
+        const response = await tryCall(backupClient, config.ai.backup.model)
+        if (stream) {
+          for await (const chunk of response) {
+            const content = chunk.choices[0]?.delta?.content || ''
+            if (content && onChunk) onChunk(content)
+          }
+          return null
+        }
+        return response.choices[0].message.content
+      } catch (err2) {
+        logger.error(`备选模型也调用失败: ${err2.message}`)
+        throw new AIServiceError('AI服务暂时不可用，请稍后重试', err2)
+      }
+    }
+    throw new AIServiceError('AI服务暂时不可用，请稍后重试', err)
+  }
+}
+
+/**
+ * 解析大模型返回的JSON，失败则重试一次
+ */
+const parseAIJson = async (content, retryPrompt) => {
+  try {
+    // 提取JSON部分（处理可能的markdown包裹）
+    const jsonMatch = content.match(/\{[\s\S]*\}/)
+    if (jsonMatch) return JSON.parse(jsonMatch[0])
+    return JSON.parse(content)
+  } catch (e) {
+    logger.warn(`AI返回JSON解析失败，尝试重试: ${content?.substring(0, 200)}`)
+    if (retryPrompt) {
+      try {
+        const retryContent = await callChat([
+          { role: 'user', content: `${retryPrompt}\n\n原始返回:\n${content}` }
+        ], { temperature: 0.3 })
+        const jsonMatch = retryContent.match(/\{[\s\S]*\}/)
+        if (jsonMatch) return JSON.parse(jsonMatch[0])
+      } catch (e2) {
+        logger.warn(`重试解析仍失败: ${e2.message}`)
+      }
+    }
+    throw new AIServiceError('AI返回格式解析失败，请重试')
+  }
+}
+
+/**
+ * 兜底：AI 解析彻底失败时，用规则生成一个可用的下一题
+ * （保证面试流程不中断，文档 §7.4 容错要求）
+ */
+const buildFallbackAnswerResult = ({ current_round, total_rounds, position_name }) => {
+  const isLast = current_round >= total_rounds
+  if (isLast) {
+    return {
+      feedback_type: 'ending',
+      content: '好的，今天的面试就到这里。感谢你的时间，我们会尽快给你反馈。',
+      should_follow_up: false,
+      question_type: '结束',
+      round_score: { expression_logic: 6, professional_depth: 6, adaptability: 6, fluency: 6, structure_completeness: 6 },
+      round_comment: '本轮回答已记录。',
+      fallback: true
+    }
+  }
+  const bank = [
+    `请结合一个具体项目，说说你在${position_name || '该岗位'}相关工作中遇到过的最大技术难点，以及你是怎么解决的？`,
+    '如果让你在时间和质量之间取舍，你会怎么判断优先级？请举一个真实例子。',
+    '你如何评估自己当前能力与目标岗位要求之间的差距？打算怎么补齐？',
+    '请描述一次你与他人产生分歧的经历，你是如何推动达成一致的？',
+    '未来一到三年，你的职业规划是什么？为什么选择这个方向？'
+  ]
+  const idx = Math.max(0, (current_round - 1)) % bank.length
+  return {
+    feedback_type: 'next_question',
+    content: bank[idx],
+    should_follow_up: false,
+    question_type: '通用',
+    round_score: { expression_logic: 6, professional_depth: 6, adaptability: 6, fluency: 6, structure_completeness: 6 },
+    round_comment: '本轮回答已记录。',
+    fallback: true
+  }
+}
+
+/**
+ * 生成面试第一题
+ */
+const generateFirstQuestion = async (params) => {
+  const { position_name, interview_type, difficulty, total_rounds, interviewer_persona } = params
+  const prompt = firstQuestionPrompt({ position_name, interview_type, difficulty, total_rounds, interviewer_persona })
+  const content = await callChat([{ role: 'user', content: prompt }], { temperature: 0.7 })
+  try {
+    const result = await parseAIJson(content, '请严格按照JSON格式输出，只返回JSON，不要有其他文字。')
+    if (!result.content) throw new Error('缺少 content 字段')
+    return result
+  } catch (e) {
+    logger.warn(`首题生成解析失败，使用兜底开场题: ${e.message}`)
+    return {
+      feedback_type: 'next_question',
+      content: `你好，欢迎参加${position_name || '本次'}岗位的面试。请先用两三分钟做一下自我介绍，重点讲讲和这个岗位相关的经历。`,
+      question_type: '自我介绍',
+      fallback: true
+    }
+  }
+}
+
+/**
+ * 处理用户回答，返回AI反馈（追问/下一题/结束）和评分
+ */
+const processAnswer = async (params) => {
+  const {
+    interview_id, current_round, total_rounds,
+    position_name, interview_type, difficulty, interviewer_persona,
+    question, question_type, user_answer, answer_duration, follow_up_count,
+    history_summary
+  } = params
+
+  const prompt = answerHandlerPrompt({
+    current_round, total_rounds, position_name, interview_type, difficulty,
+    interviewer_persona, question, question_type, user_answer, answer_duration,
+    follow_up_count, history_summary
+  })
+
+  const messages = [
+    { role: 'system', content: systemPrompt({ interview_type, position_name, total_rounds, current_round, difficulty, interviewer_persona }) },
+    ...(history_summary ? [{ role: 'assistant', content: `历史对话摘要：${history_summary}` }] : []),
+    { role: 'user', content: prompt }
+  ]
+
+  let content
+  try {
+    content = await callChat(messages, { temperature: 0.7, maxTokens: 1500 })
+  } catch (e) {
+    // AI 调用失败（网络/密钥异常）时直接走兜底，保证面试流程不中断（文档 §7.4）
+    logger.warn(`回答处理 AI 调用失败，启用兜底流程: ${e.message}`)
+    return buildFallbackAnswerResult({ current_round, total_rounds, position_name })
+  }
+
+  let result
+  try {
+    result = await parseAIJson(content, '请严格按照JSON格式输出，字段包括feedback_type, content, should_follow_up, question_type, round_score, round_comment。')
+  } catch (e) {
+    logger.warn(`回答处理解析失败，启用兜底流程: ${e.message}`)
+    return buildFallbackAnswerResult({ current_round, total_rounds, position_name })
+  }
+
+  // 字段兜底与规范化
+  const validTypes = ['follow_up', 'next_question', 'ending']
+  if (!validTypes.includes(result.feedback_type)) {
+    result.feedback_type = current_round >= total_rounds ? 'ending' : 'next_question'
+  }
+  if (!result.content || typeof result.content !== 'string') {
+    return buildFallbackAnswerResult({ current_round, total_rounds, position_name })
+  }
+  // 追问次数上限保护：每轮最多追问2次（文档 §7.3）
+  if (result.feedback_type === 'follow_up' && (follow_up_count || 0) >= 2) {
+    result.feedback_type = current_round >= total_rounds ? 'ending' : 'next_question'
+    result.should_follow_up = false
+  }
+
+  // 校验分数范围（1-10）
+  const dims = ['expression_logic', 'professional_depth', 'adaptability', 'fluency', 'structure_completeness']
+  if (result.round_score && typeof result.round_score === 'object') {
+    dims.forEach(key => {
+      const v = Number(result.round_score[key])
+      result.round_score[key] = Math.max(1, Math.min(10, Number.isFinite(v) ? v : 5))
+    })
+  }
+
+  return result
+}
+
+/**
+ * 生成评分报告
+ */
+const generateScoreReport = async (params) => {
+  const { position_name, interview_type, total_rounds, difficulty, round_scores, full_conversation } = params
+  const prompt = scoreReportPrompt({ position_name, interview_type, total_rounds, difficulty, round_scores, full_conversation })
+  const content = await callChat([{ role: 'user', content: prompt }], { temperature: 0.3, maxTokens: 3000 })
+  try {
+    return await parseAIJson(content, '请严格按照JSON格式输出评分报告，字段包括total_score, grade, dimension_comments, strengths, weaknesses, suggestions, round_comments, next_recommendation。')
+  } catch (e) {
+    logger.warn(`评分报告解析失败，使用兜底文案: ${e.message}`)
+    return {
+      dimension_comments: {},
+      strengths: ['能够完整回应面试官提出的问题'],
+      weaknesses: ['部分回答缺少具体案例与量化结果支撑'],
+      suggestions: [
+        '使用 STAR 结构组织回答：情境、任务、行动、结果',
+        '为每个核心经历准备一到两个可量化的结果数据',
+        '针对目标岗位的高频考点做专项准备'
+      ],
+      round_comments: [],
+      next_recommendation: '建议就同一岗位再练习一轮，重点打磨专业深度类问题。',
+      fallback: true
+    }
+  }
+}
+
+/**
+ * 单题快速点评
+ */
+const quickReview = async (question, answer, position_name = '') => {
+  const prompt = `你是一位专业的面试教练。请对以下面试回答进行点评和打分。
+
+问题：${question}
+${position_name ? `目标岗位：${position_name}` : ''}
+候选人回答：${answer}
+
+请按以下JSON格式输出：
+{
+  "score": 0-100的总分,
+  "comment": "整体点评（100字以内）",
+  "strengths": ["优点1", "优点2"],
+  "suggestions": ["改进建议1", "改进建议2"]
+}`
+
+  const content = await callChat([{ role: 'user', content: prompt }], { temperature: 0.5 })
+  try {
+    const result = await parseAIJson(content, '请严格按照JSON格式输出，字段包括score, comment, strengths, suggestions。')
+    result.score = Math.max(0, Math.min(100, Math.round(Number(result.score) || 60)))
+    result.strengths = Array.isArray(result.strengths) ? result.strengths : []
+    result.suggestions = Array.isArray(result.suggestions) ? result.suggestions : []
+    return result
+  } catch (e) {
+    logger.warn(`快速点评解析失败，使用兜底: ${e.message}`)
+    return {
+      score: 60,
+      comment: '回答已收到。建议补充具体案例与量化结果，让论述更有说服力。',
+      strengths: ['表达完整，有回应问题'],
+      suggestions: ['使用 STAR 结构重述一遍', '补充一个可量化的结果数据'],
+      fallback: true
+    }
+  }
+}
+
+/**
+ * 生成单题练习题目（用于快速练习 / AI Skill）
+ */
+const generatePracticeQuestion = async ({ position_name = '', question_type = '通用', difficulty = 'medium' } = {}) => {
+  const prompt = `你是一位资深面试官。请为「${position_name || '通用岗位'}」出一道${difficulty === 'hard' ? '有挑战性的' : difficulty === 'easy' ? '基础的' : '中等难度的'}${question_type}类面试题。
+
+要求：
+1. 只出一道题，题目本身不超过80字
+2. 题目要具体、可回答，不要泛泛而谈
+3. 严格按以下JSON格式输出，不要有其他文字：
+{
+  "question": "题目内容",
+  "question_type": "${question_type}",
+  "reference_points": ["考察点1", "考察点2"]
+}`
+
+  const content = await callChat([{ role: 'user', content: prompt }], { temperature: 0.8, maxTokens: 500 })
+  try {
+    const result = await parseAIJson(content, '请严格按照JSON格式输出，只返回JSON。')
+    if (!result.question) throw new Error('缺少 question 字段')
+    return result
+  } catch (e) {
+    logger.warn(`练习题生成解析失败，使用兜底题目: ${e.message}`)
+    return {
+      question: `请介绍一个你在${position_name || '相关领域'}中最有成就感的项目，说明你的具体职责和最终成果。`,
+      question_type: question_type || '通用',
+      reference_points: ['项目理解深度', '个人贡献清晰度', '结果量化能力'],
+      fallback: true
+    }
+  }
+}
+
+/**
+ * Redis会话管理
+ */
+const sessionManager = {
+  async getSession(interview_id) {
+    const redis = getRedis()
+    if (!redis) return null
+    const data = await redis.get(`interview:${interview_id}`)
+    return data ? JSON.parse(data) : null
+  },
+
+  async saveSession(interview_id, session) {
+    const redis = getRedis()
+    if (!redis) return
+    await redis.setex(`interview:${interview_id}`, 86400, JSON.stringify(session)) // 24小时过期
+  },
+
+  async deleteSession(interview_id) {
+    const redis = getRedis()
+    if (!redis) return
+    await redis.del(`interview:${interview_id}`)
+  }
+}
+
+module.exports = {
+  callChat,
+  parseAIJson,
+  generateFirstQuestion,
+  processAnswer,
+  generateScoreReport,
+  quickReview,
+  generatePracticeQuestion,
+  buildFallbackAnswerResult,
+  sessionManager
+}
