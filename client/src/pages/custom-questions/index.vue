@@ -1,6 +1,7 @@
 <template>
   <view class="page">
-    <view class="add-btn" @click="showAdd = true">+ 新建自定义题目</view>
+    <view class="add-btn" hover-class="hover-press" @click="showAdd = true">+ 新建自定义题目</view>
+
     <view class="list" v-if="list.length > 0">
       <view class="item" v-for="(item, idx) in list" :key="idx">
         <text class="item-name">{{ item.position_name }}</text>
@@ -11,20 +12,36 @@
         </view>
       </view>
     </view>
-    <empty-state v-else icon="📝" text="还没有自定义题目，创建一个开始练习" />
 
-    <!-- 新建弹窗 -->
-    <u-popup v-model="showAdd" mode="bottom" border-radius="24">
-      <view class="popup-content">
+    <!-- 空状态：不再传 emoji（项目规范禁用彩色 Unicode 表情），组件已内置 IP 吉祥物图 -->
+    <empty-state v-else text="还没有自定义题目，创建一个开始练习" />
+
+    <!-- 新建弹窗：用原生遮罩层实现。
+         原实现用 uView 的 <u-popup>，但 main.js 并未 app.use(uviewPlus)，
+         组件没有注册进 usingComponents，真机上弹窗永远打不开。 -->
+    <view v-if="showAdd" class="mask" @click="closeAdd">
+      <view class="popup" @click.stop>
         <text class="popup-title">新建自定义题目</text>
-        <input class="popup-input" v-model="newItem.position_name" placeholder="岗位/场景名称" />
-        <textarea class="popup-textarea" v-model="newQuestionsText" placeholder="每行输入一道题目" auto-height />
+        <input
+          class="popup-input"
+          v-model="newItem.position_name"
+          placeholder="岗位/场景名称"
+          maxlength="30"
+          placeholder-style="color: #B8B4CA"
+        />
+        <textarea
+          class="popup-textarea"
+          v-model="newQuestionsText"
+          placeholder="每行输入一道题目"
+          placeholder-style="color: #B8B4CA"
+          auto-height
+        />
         <view class="popup-actions">
-          <text class="popup-btn cancel" @click="showAdd = false">取消</text>
-          <text class="popup-btn confirm" @click="addItem">保存</text>
+          <view class="popup-btn cancel" hover-class="hover-press" @click="closeAdd">取消</view>
+          <view class="popup-btn confirm" hover-class="hover-press" @click="addItem">保存</view>
         </view>
       </view>
-    </u-popup>
+    </view>
   </view>
 </template>
 
@@ -32,22 +49,40 @@
 import { ref, onMounted } from 'vue'
 import EmptyState from '@/components/empty-state/empty-state.vue'
 
+const STORAGE_KEY = 'custom_questions'
+
 const list = ref([])
 const showAdd = ref(false)
 const newItem = ref({ position_name: '', questions: [] })
 const newQuestionsText = ref('')
 
 const loadData = () => {
-  const saved = uni.getStorageSync('custom_questions')
-  list.value = saved ? JSON.parse(saved) : []
+  try {
+    const saved = uni.getStorageSync(STORAGE_KEY)
+    // 本地数据可能被其他版本写坏，解析失败时降级为空列表，不能让页面崩掉
+    const parsed = saved ? (typeof saved === 'string' ? JSON.parse(saved) : saved) : []
+    list.value = Array.isArray(parsed) ? parsed : []
+  } catch (e) {
+    list.value = []
+  }
 }
 
+const closeAdd = () => { showAdd.value = false }
+
 const addItem = () => {
-  if (!newItem.value.position_name.trim()) { uni.showToast({ title: '请输入名称', icon: 'none' }); return }
-  const questions = newQuestionsText.value.split('\n').filter(q => q.trim())
+  const name = (newItem.value.position_name || '').trim()
+  if (!name) { uni.showToast({ title: '请输入名称', icon: 'none' }); return }
+  const questions = newQuestionsText.value.split('\n').map(q => q.trim()).filter(Boolean)
   if (questions.length === 0) { uni.showToast({ title: '请输入至少一道题', icon: 'none' }); return }
-  list.value.unshift({ ...newItem.value, questions })
-  uni.setStorageSync('custom_questions', JSON.stringify(list.value))
+
+  list.value.unshift({ position_name: name, questions })
+  try {
+    uni.setStorageSync(STORAGE_KEY, JSON.stringify(list.value))
+  } catch (e) {
+    uni.showToast({ title: '本地存储写入失败', icon: 'none' })
+    list.value.shift()
+    return
+  }
   showAdd.value = false
   newItem.value = { position_name: '', questions: [] }
   newQuestionsText.value = ''
@@ -55,9 +90,16 @@ const addItem = () => {
 }
 
 const deleteItem = (idx) => {
-  uni.showModal({ title: '删除', content: '确定删除这组题目吗？', success: (res) => {
-    if (res.confirm) { list.value.splice(idx, 1); uni.setStorageSync('custom_questions', JSON.stringify(list.value)) }
-  }})
+  uni.showModal({
+    title: '删除',
+    content: '确定删除这组题目吗？',
+    confirmColor: '#E63946',
+    success: (res) => {
+      if (!res.confirm) return
+      list.value.splice(idx, 1)
+      uni.setStorageSync(STORAGE_KEY, JSON.stringify(list.value))
+    }
+  })
 }
 
 const useItem = (item) => {
@@ -69,21 +111,80 @@ onMounted(loadData)
 </script>
 
 <style lang="scss" scoped>
-.page { padding: 24rpx; }
-.add-btn { background: linear-gradient(135deg, #5B8FF9, #7B61FF); color: #fff; text-align: center; padding: 24rpx; border-radius: 12rpx; font-size: 28rpx; margin-bottom: 20rpx; }
-.list { display: flex; flex-direction: column; gap: 12rpx; }
-.item { background: #fff; border-radius: 12rpx; padding: 24rpx; }
-.item-name { font-size: 30rpx; font-weight: 600; color: #1a1a1a; display: block; }
-.item-count { font-size: 24rpx; color: #999; margin-top: 6rpx; display: block; }
-.item-actions { display: flex; gap: 24rpx; margin-top: 12rpx; }
-.action-btn { font-size: 26rpx; color: #5B8FF9; }
-.action-btn.delete { color: #f44336; }
-.popup-content { padding: 32rpx; }
-.popup-title { font-size: 32rpx; font-weight: 600; display: block; margin-bottom: 20rpx; }
-.popup-input { background: #f5f6fa; border-radius: 8rpx; padding: 20rpx; font-size: 28rpx; margin-bottom: 16rpx; }
-.popup-textarea { background: #f5f6fa; border-radius: 8rpx; padding: 20rpx; font-size: 26rpx; min-height: 200rpx; width: 100%; }
-.popup-actions { display: flex; gap: 20rpx; margin-top: 24rpx; }
-.popup-btn { flex: 1; text-align: center; padding: 20rpx; border-radius: 8rpx; font-size: 28rpx; }
-.popup-btn.cancel { background: #f5f6fa; color: #666; }
-.popup-btn.confirm { background: #5B8FF9; color: #fff; }
+/* 本页使用原生导航栏，不能再叠加 status-bar 高度，否则顶部出现双重空白 */
+.page { padding: 24rpx 32rpx calc(48rpx + env(safe-area-inset-bottom)); }
+
+.add-btn {
+  background: $accent;
+  color: #fff;
+  text-align: center;
+  padding: 24rpx;
+  border-radius: $radius-md;
+  font-size: 28rpx;
+  font-weight: $weight-semibold;
+  margin-bottom: 24rpx;
+  box-shadow: $shadow-pop;
+}
+
+.list { display: flex; flex-direction: column; gap: 16rpx; }
+.item {
+  background: $bg-card;
+  border: 1rpx solid $border-glass;
+  border-radius: $radius-md;
+  padding: 28rpx;
+}
+.item-name { font-size: 30rpx; font-weight: $weight-bold; color: $ink; display: block; }
+.item-count { font-size: 24rpx; color: $text-3; margin-top: 8rpx; display: block; }
+.item-actions { display: flex; gap: 32rpx; margin-top: 20rpx; }
+.action-btn { font-size: 26rpx; color: $accent; font-weight: $weight-medium; }
+.action-btn.delete { color: $danger; }
+
+/* 原生遮罩弹窗 */
+.mask {
+  position: fixed;
+  inset: 0;
+  background: rgba(58, 58, 82, 0.35);
+  display: flex;
+  align-items: flex-end;
+  z-index: 100;
+}
+.popup {
+  width: 100%;
+  background: #FFFFFF;
+  border-radius: $radius-xl $radius-xl 0 0;
+  padding: 40rpx 32rpx calc(32rpx + env(safe-area-inset-bottom));
+  box-sizing: border-box;
+}
+.popup-title { font-size: 32rpx; font-weight: $weight-bold; color: $ink; display: block; margin-bottom: 28rpx; }
+.popup-input {
+  background: $accent-soft;
+  border-radius: $radius-sm;
+  padding: 20rpx 24rpx;
+  font-size: 28rpx;
+  color: $ink;
+  margin-bottom: 20rpx;
+}
+.popup-textarea {
+  background: $accent-soft;
+  border-radius: $radius-sm;
+  padding: 20rpx 24rpx;
+  font-size: 28rpx;
+  color: $ink;
+  min-height: 200rpx;
+  width: 100%;
+  box-sizing: border-box;
+}
+.popup-actions { display: flex; gap: 20rpx; margin-top: 32rpx; }
+.popup-btn {
+  flex: 1;
+  text-align: center;
+  padding: 24rpx;
+  border-radius: $radius-md;
+  font-size: 28rpx;
+  font-weight: $weight-semibold;
+}
+.popup-btn.cancel { background: $accent-soft; color: $text-2; }
+.popup-btn.confirm { background: $accent; color: #fff; box-shadow: $shadow-pop; }
+
+.hover-press { opacity: 0.7; }
 </style>

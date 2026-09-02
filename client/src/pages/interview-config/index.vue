@@ -1,7 +1,7 @@
 <template>
   <view class="page">
     <!-- 面试类型选择 -->
-    <view class="form-section">
+    <view class="form-section glass-panel">
       <text class="form-label">面试类型</text>
       <view class="type-tabs">
         <view
@@ -16,28 +16,63 @@
       </view>
     </view>
 
-    <!-- 目标岗位 -->
-    <view class="form-section">
+    <!-- 目标岗位：单套选择机制：点击选择器展开分类标签，点标签即选中 -->
+    <view class="form-section glass-panel">
       <text class="form-label">目标岗位/专业</text>
-      <view class="position-selector" @click="showPositionPicker = true">
+      <view class="position-selector" hover-class="hover-press" @click="toggleExpand">
         <text :class="['position-text', { placeholder: !form.position_name }]">
           {{ form.position_name || '请选择岗位' }}
         </text>
-        <text class="arrow">›</text>
+        <text class="arrow" :class="{ open: expanded }">›</text>
       </view>
-      <!-- 热门岗位标签 -->
-      <view class="hot-tags">
-        <text
-          v-for="pos in hotPositions"
-          :key="pos"
-          class="hot-tag"
-          @click="selectPosition(pos)"
-        >{{ pos }}</text>
+
+      <!-- 展开的岗位分类 + 全部岗位 -->
+      <view v-if="expanded" class="position-expanded">
+        <!-- 分类分段控件：底条内嵌浮起白块，与下方岗位胶囊在形态上拉开层级 -->
+        <view class="cat-tabs-wrap">
+          <scroll-view scroll-x class="cat-tabs" :show-scrollbar="false">
+            <view class="cat-tabs-inner">
+              <view
+                v-for="cat in categories"
+                :key="cat"
+                class="cat-tab"
+                :class="{ active: activeCategory === cat }"
+                @click="activeCategory = cat"
+              >
+                {{ cat }}
+              </view>
+            </view>
+          </scroll-view>
+        </view>
+
+        <!-- 当前分类微标注：让「先选分类、再选岗位」的层级一眼可见 -->
+        <text class="grid-label">{{ activeCategory === '全部' ? '全部岗位' : activeCategory }}</text>
+
+        <!-- 分类下的岗位 grid -->
+        <view class="position-grid">
+          <view
+            v-for="pos in displayedPositions"
+            :key="pos._id"
+            class="position-pill"
+            :class="{ active: form.position_name === pos.name }"
+            hover-class="hover-press"
+            @click="pickPosition(pos)"
+          >
+            {{ pos.name }}
+          </view>
+          <view v-if="displayedPositions.length === 0" class="empty-cat">该分类暂无岗位</view>
+        </view>
+
+        <!-- 岗位库请求失败时给重试入口，不能只是「暂无岗位」把人打发走 -->
+        <view v-if="loadError" class="reload-row">
+          <text class="reload-text">岗位加载失败</text>
+          <text class="reload-btn" @click="reloadPositions">重试</text>
+        </view>
       </view>
     </view>
 
     <!-- 难度选择 -->
-    <view class="form-section">
+    <view class="form-section glass-panel">
       <text class="form-label">难度等级</text>
       <view class="difficulty-options">
         <view
@@ -54,7 +89,7 @@
     </view>
 
     <!-- 轮次设置 -->
-    <view class="form-section">
+    <view class="form-section glass-panel">
       <view class="form-row">
         <text class="form-label">面试轮次</text>
         <view class="stepper">
@@ -66,19 +101,28 @@
     </view>
 
     <!-- 回答方式 -->
-    <view class="form-section">
+    <view class="form-section glass-panel">
       <view class="form-row">
         <text class="form-label">语音回答</text>
-        <switch :checked="form.answer_mode === 'voice'" @change="toggleAnswerMode" color="#5B8FF9" />
+        <switch
+          :checked="form.answer_mode === 'voice'"
+          :disabled="!voiceAvailable"
+          @change="toggleAnswerMode"
+          color="#C8B6FF"
+        />
       </view>
-      <text class="form-hint">开启后可按住说话，AI实时识别文字</text>
+      <text class="form-hint">
+        {{ voiceAvailable ? '开启后可按住说话，AI 实时识别文字' : '语音能力未就绪，已默认为文字作答' }}
+      </text>
     </view>
 
     <!-- 计时开关 -->
-    <view class="form-section">
+    <view class="form-section glass-panel">
       <view class="form-row">
         <text class="form-label">每题计时</text>
-        <switch :checked="form.timer_enabled" @change="form.timer_enabled = !form.timer_enabled" color="#5B8FF9" />
+        <!-- 必须以事件回传的 e.detail.value 为准：
+             用 !form.timer_enabled 取反会因连续快速切换而与真实开关状态失同步 -->
+        <switch :checked="form.timer_enabled" @change="onTimerSwitch" color="#C8B6FF" />
       </view>
     </view>
 
@@ -89,33 +133,11 @@
         开始面试
       </view>
     </view>
-
-    <!-- 岗位选择弹窗 -->
-    <u-popup v-model="showPositionPicker" mode="bottom" border-radius="24">
-      <view class="picker-content">
-        <view class="picker-header">
-          <text class="picker-title">选择岗位</text>
-          <text class="picker-close" @click="showPositionPicker = false">关闭</text>
-        </view>
-        <u-search v-model="searchKeyword" placeholder="搜索岗位" :show-action="false" />
-        <scroll-view scroll-y class="position-list">
-          <view
-            v-for="pos in filteredPositions"
-            :key="pos._id"
-            class="position-item"
-            @click="selectPosition(pos.name)"
-          >
-            <text class="pos-name">{{ pos.name }}</text>
-            <text class="pos-category">{{ pos.category }}</text>
-          </view>
-        </scroll-view>
-      </view>
-    </u-popup>
   </view>
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { useInterviewStore } from '@/store/modules/interview'
 import { getPositions } from '@/api/position'
 
@@ -135,7 +157,9 @@ const difficulties = [
   { value: 'hard', label: '困难', desc: '压力挑战' }
 ]
 
-const hotPositions = ['Java开发', '前端开发', '产品经理', '新媒体运营', '会计学', '计算机科学与技术']
+// 语音插件（WechatSI）需要在微信公众平台开通并在 manifest 声明后才可用。
+// 默认改为文字作答：旧的默认 voice 在插件不可用时，用户一进面试就撞上「语音不可用」。
+const voiceAvailable = ref(false)
 
 const form = ref({
   interview_type: '校招',
@@ -143,17 +167,20 @@ const form = ref({
   position_name: '',
   difficulty: 'medium',
   total_rounds: 8,
-  answer_mode: 'voice',
+  answer_mode: 'text',
   timer_enabled: false
 })
 
-const showPositionPicker = ref(false)
-const searchKeyword = ref('')
+const expanded = ref(false)
 const positions = ref([])
+const categories = ref(['全部'])
+const activeCategory = ref('全部')
+const loadError = ref(false)
+const starting = ref(false)
 
-const filteredPositions = computed(() => {
-  if (!searchKeyword.value) return positions.value
-  return positions.value.filter(p => p.name.includes(searchKeyword.value))
+const displayedPositions = computed(() => {
+  if (activeCategory.value === '全部') return positions.value
+  return positions.value.filter(p => p.category === activeCategory.value)
 })
 
 const canStart = computed(() => !!form.value.position_name)
@@ -164,14 +191,26 @@ const changeRounds = (delta) => {
 }
 
 const toggleAnswerMode = (e) => {
-  form.value.answer_mode = e.detail.value ? 'voice' : 'text'
+  const on = !!e.detail.value
+  if (on && !voiceAvailable.value) {
+    uni.showToast({ title: '语音能力未就绪，请先用文字作答', icon: 'none' })
+    return
+  }
+  form.value.answer_mode = on ? 'voice' : 'text'
 }
 
-const selectPosition = (name) => {
-  form.value.position_name = name
-  const pos = positions.value.find(p => p.name === name)
-  form.value.position_id = pos?._id || ''
-  showPositionPicker.value = false
+const onTimerSwitch = (e) => {
+  form.value.timer_enabled = !!e.detail.value
+}
+
+const toggleExpand = () => {
+  expanded.value = !expanded.value
+}
+
+const pickPosition = (pos) => {
+  form.value.position_name = pos.name
+  form.value.position_id = pos._id || ''
+  expanded.value = false
 }
 
 const startInterview = async () => {
@@ -179,8 +218,11 @@ const startInterview = async () => {
     uni.showToast({ title: '请选择目标岗位', icon: 'none' })
     return
   }
+  // 防重复点击：AI 生成首题较慢，连点会创建出多场面试、浪费额度也污染历史列表
+  if (starting.value) return
+  starting.value = true
   try {
-    uni.showLoading({ title: '正在准备面试...' })
+    uni.showLoading({ title: '正在准备面试...', mask: true })
     const payload = { ...form.value }
     // 若来自"自定义题目"，携带题目进入面试
     const custom = uni.getStorageSync('current_custom_questions')
@@ -192,66 +234,222 @@ const startInterview = async () => {
       uni.removeStorageSync('current_custom_questions')
     }
     await interviewStore.startInterview(payload)
-    interviewStore.answerMode = payload.answer_mode
+    // 语音不可用时强制回落文字模式，避免进入面试页后是语音盘却用不了
+    interviewStore.answerMode = voiceAvailable.value ? payload.answer_mode : 'text'
     uni.hideLoading()
     uni.redirectTo({ url: '/pages/interview/index' })
   } catch (e) {
     uni.hideLoading()
-    console.error('创建面试失败', e)
+    uni.showToast({ title: e?.message || '创建面试失败，请重试', icon: 'none' })
+  } finally {
+    starting.value = false
   }
 }
 
+const reloadPositions = async () => {
+  try {
+    const res = await getPositions({})
+    positions.value = res || []
+    const cats = Array.from(new Set((res || []).map(p => p.category).filter(Boolean)))
+    categories.value = ['全部', ...cats]
+    loadError.value = false
+  } catch (e) {
+    uni.showToast({ title: '加载失败，请检查网络', icon: 'none' })
+  }
+}
+
+// 从「岗位库」页选完岗位后回传（用事件总线，不再直接改上一页实例的 $vm）
+const onPositionSelected = (payload) => {
+  if (!payload) return
+  form.value.position_name = payload.name || ''
+  form.value.position_id = payload.id || ''
+  expanded.value = false
+}
+
 onMounted(async () => {
+  // 检测语音插件可用性：未开通/未声明时隐藏语音开关
+  // #ifdef MP-WEIXIN
+  try {
+    voiceAvailable.value = !!requirePlugin('WechatSI')
+  } catch (e) {
+    voiceAvailable.value = false
+  }
+  // #endif
+
+  uni.$on('positionSelected', onPositionSelected)
+
   // 支持从"自定义题目"页直接带入岗位名称
   const custom = uni.getStorageSync('current_custom_questions')
   if (custom) {
     try {
-      const item = JSON.parse(custom)
-      form.value.position_name = item.position_name || ''
-    } catch (e) { /* ignore */ }
+      const item = typeof custom === 'string' ? JSON.parse(custom) : custom
+      form.value.position_name = item?.position_name || ''
+    } catch (e) { /* 解析失败时忽略，用户可手动选择 */ }
   }
+
   try {
     const res = await getPositions({})
     positions.value = res || []
+    const cats = Array.from(new Set((res || []).map(p => p.category).filter(Boolean)))
+    categories.value = ['全部', ...cats]
+    loadError.value = false
   } catch (e) {
-    console.error('加载岗位失败', e)
+    loadError.value = true
   }
+})
+
+onUnmounted(() => {
+  // 必须解绑：页面销毁后仍监听会在下次进入时重复触发
+  uni.$off('positionSelected', onPositionSelected)
 })
 </script>
 
 <style lang="scss" scoped>
-.page { padding: 24rpx; padding-bottom: 200rpx; }
-.form-section { background: #fff; border-radius: 16rpx; padding: 28rpx; margin-bottom: 20rpx; }
-.form-label { font-size: 28rpx; font-weight: 600; color: #1a1a1a; display: block; margin-bottom: 20rpx; }
+/* 本页使用微信原生导航栏（pages.json 未设 custom），不加 status-bar 高度，
+   否则顶部会多出一截 44px 空白。底部留白需避开 fixed 按钮栏 + 小黑条。 */
+.page {
+  padding: 24rpx 32rpx calc(220rpx + env(safe-area-inset-bottom));
+  background: $bg-page;
+  min-height: 100vh;
+  box-sizing: border-box;
+}
+.form-section { padding: 28rpx; margin-bottom: 20rpx; }
+.form-label { font-size: 28rpx; font-weight: $weight-bold; color: $ink; display: block; margin-bottom: 20rpx; }
 .form-row { display: flex; justify-content: space-between; align-items: center; }
-.form-hint { font-size: 22rpx; color: #999; margin-top: 12rpx; }
+.form-hint { font-size: 22rpx; color: $text-3; margin-top: 12rpx; }
 .type-tabs { display: flex; flex-wrap: wrap; gap: 16rpx; }
-.type-tab { padding: 14rpx 28rpx; border-radius: 32rpx; background: #f5f6fa; font-size: 26rpx; color: #666; }
-.type-tab.active { background: #5B8FF9; color: #fff; }
-.position-selector { display: flex; justify-content: space-between; align-items: center; padding: 20rpx 0; border-bottom: 1rpx solid #f0f0f0; }
-.position-text { font-size: 30rpx; color: #1a1a1a; }
-.position-text.placeholder { color: #ccc; }
-.arrow { font-size: 36rpx; color: #ccc; }
-.hot-tags { display: flex; flex-wrap: wrap; gap: 12rpx; margin-top: 20rpx; }
-.hot-tag { padding: 10rpx 20rpx; background: #f0f5ff; border-radius: 24rpx; font-size: 22rpx; color: #5B8FF9; }
+.type-tab { padding: 14rpx 28rpx; border-radius: $radius-pill; background: $bg-muted; font-size: 26rpx; color: $text-2; border: 1rpx solid $border-glass; }
+.type-tab.active { background: $accent; color: #fff; border-color: $accent; }
+.position-selector {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 20rpx 0;
+  border-bottom: 1rpx solid $border-glass;
+}
+.position-text { font-size: 30rpx; color: $ink; }
+.position-text.placeholder { color: $text-4; }
+.arrow {
+  font-size: 36rpx;
+  color: $text-4;
+  transition: transform $motion-fast $ease-smooth;
+}
+.arrow.open { transform: rotate(90deg); color: $accent; }
+
+/* 展开的岗位区：内联在表单内，不弹窗 */
+.position-expanded {
+  margin-top: 20rpx;
+  padding-top: 20rpx;
+  border-top: 1rpx dashed $border-glass;
+}
+
+/* 分类分段控件：浅紫底条 + 选中白块浮起（iOS segmented 语言），
+   与下方岗位胶囊（白玻璃块）在形态上明确分层：上面是控制器、下面是选项 */
+.cat-tabs-wrap {
+  margin-bottom: 20rpx;
+  background: rgba(200, 182, 255, 0.14);
+  border-radius: 999rpx;
+  padding: 6rpx;
+}
+.cat-tabs {
+  white-space: nowrap;
+  width: 100%;
+  box-sizing: border-box;
+}
+.cat-tabs-inner {
+  display: inline-flex;
+  padding-right: 8rpx;
+}
+.cat-tab {
+  display: inline-block;
+  padding: 12rpx 30rpx;
+  border-radius: 999rpx;
+  background: transparent;
+  font-size: 25rpx;
+  color: $text-2;
+  transition: background 0.2s ease, color 0.2s ease, box-shadow 0.2s ease;
+}
+.cat-tab.active {
+  background: #FFFFFF;
+  color: #6E5FB8;
+  font-weight: $weight-bold;
+  box-shadow: 0 2rpx 8rpx rgba(150, 140, 180, 0.16);
+}
+
+/* 当前分类微标注 */
+.grid-label {
+  display: block;
+  font-size: 20rpx;
+  color: $text-3;
+  letter-spacing: 2rpx;
+  margin-bottom: 14rpx;
+}
+
+.position-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12rpx;
+}
+/* 岗位选项：白玻璃块（与分段控件同层级语言），选中染紫加粗 */
+.position-pill {
+  padding: 14rpx 28rpx;
+  border-radius: $radius-pill;
+  background: rgba(255, 255, 255, 0.85);
+  font-size: 25rpx;
+  color: $text-2;
+  border: 1rpx solid rgba(180, 170, 210, 0.2);
+  transition: background 0.2s ease, color 0.2s ease, border-color 0.2s ease;
+}
+.position-pill.active {
+  background: $accent-soft;
+  color: #6E5FB8;
+  border-color: rgba(200, 182, 255, 0.75);
+  font-weight: $weight-bold;
+}
+.empty-cat {
+  font-size: 24rpx;
+  color: $text-4;
+  padding: 16rpx 0;
+}
+.reload-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 20rpx;
+  padding-top: 16rpx;
+  border-top: 1rpx solid $border-glass;
+}
+.reload-text { font-size: 24rpx; color: $text-3; }
+.reload-btn { font-size: 24rpx; color: $accent; font-weight: $weight-semibold; padding: 4rpx 16rpx; }
+
 .difficulty-options { display: flex; gap: 16rpx; }
-.difficulty-option { flex: 1; padding: 20rpx; border-radius: 12rpx; border: 2rpx solid #eee; text-align: center; }
-.difficulty-option.active { border-color: #5B8FF9; background: #f0f5ff; }
-.diff-label { font-size: 28rpx; font-weight: 600; color: #1a1a1a; display: block; }
-.diff-desc { font-size: 22rpx; color: #999; margin-top: 6rpx; display: block; }
+.difficulty-option { flex: 1; padding: 20rpx; border-radius: $radius-md; border: 2rpx solid $border-glass; text-align: center; background: $bg-muted; }
+.difficulty-option.active { border-color: $accent; background: $accent-soft; }
+.diff-label { font-size: 28rpx; font-weight: $weight-bold; color: $ink; display: block; }
+.diff-desc { font-size: 22rpx; color: $text-3; margin-top: 6rpx; display: block; }
 .stepper { display: flex; align-items: center; }
-.step-btn { width: 56rpx; height: 56rpx; border-radius: 50%; background: #f5f6fa; display: flex; align-items: center; justify-content: center; font-size: 32rpx; color: #666; }
-.step-value { width: 80rpx; text-align: center; font-size: 30rpx; font-weight: 600; }
-.footer { position: fixed; bottom: 0; left: 0; right: 0; padding: 20rpx 24rpx 40rpx; background: #fff; box-shadow: 0 -2rpx 12rpx rgba(0,0,0,0.04); }
-.estimate { text-align: center; font-size: 24rpx; color: #999; margin-bottom: 16rpx; }
-.start-btn { height: 88rpx; display: flex; align-items: center; justify-content: center; }
+.step-btn { width: 56rpx; height: 56rpx; border-radius: 50%; background: $bg-muted; display: flex; align-items: center; justify-content: center; font-size: 32rpx; color: $ink; }
+.step-value { width: 80rpx; text-align: center; font-size: 30rpx; font-weight: $weight-bold; }
+.footer {
+  position: fixed;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  padding: 20rpx 32rpx calc(40rpx + env(safe-area-inset-bottom));
+  background: $bg-page;
+  box-shadow: 0 -2rpx 12rpx rgba(150,140,180,0.06);
+}
+.estimate { text-align: center; font-size: 24rpx; color: $text-3; margin-bottom: 16rpx; }
+.start-btn {
+  height: 88rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: $accent;
+  color: #fff;
+  border-radius: $radius-lg;
+  box-shadow: $shadow-pop;
+}
 .start-btn.disabled { opacity: 0.5; }
-.picker-content { padding: 24rpx; max-height: 80vh; }
-.picker-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20rpx; }
-.picker-title { font-size: 32rpx; font-weight: 600; }
-.picker-close { font-size: 28rpx; color: #999; }
-.position-list { max-height: 60vh; }
-.position-item { display: flex; justify-content: space-between; align-items: center; padding: 24rpx 0; border-bottom: 1rpx solid #f5f5f5; }
-.pos-name { font-size: 28rpx; color: #1a1a1a; }
-.pos-category { font-size: 22rpx; color: #999; }
+.hover-press { opacity: 0.65; }
 </style>

@@ -24,7 +24,7 @@
   },
   "quickapp": {},
   "mp-weixin": {
-    "appid": "touristappid",
+    "appid": "wx8b21776239af806d",
     "setting": {
       "urlCheck": false,
       "es6": true,
@@ -32,12 +32,24 @@
       "postcss": true
     },
     "usingComponents": true,
-    "permission": {
-      "scope.record": {
-        "desc": "用于语音回答面试问题"
-      }
-    },
-    "lazyCodeLoading": "requiredComponents"
+    "lazyCodeLoading": "requiredComponents",
+    /*
+     * __usePrivacyCheck__：开启微信隐私保护强制校验。
+     * 上线必读（缺一项都可能导致审核被拒或功能被拦截）：
+     *   1) 微信公众平台 → 设置 → 服务内容声明 → 配置《小程序用户隐私保护指引》；
+     *      本项目用到 chooseImage（更换头像）与录音（语音作答），未配置时这两个隐私接口会被微信直接拦截。
+     *   2) 公众平台 → 开发管理 → 开发设置 → 服务器域名 → request 合法域名，加入 api/request.js 中的生产域名。
+     *   3) 如需语音能力，先在公众平台开通「微信同声传译」插件，再取消下方 plugins 注释；
+     *      未开通就声明插件会导致小程序启动失败，所以默认保持注释（代码已做降级，转为纯文字作答）。
+     */
+    "__usePrivacyCheck__": true,
+    "requiredPrivateInfos": []
+    // "plugins": {
+    //   "WechatSI": {
+    //     "version": "0.3.5",
+    //     "provider": "wx8497d7ecacb440077"
+    //   }
+    // }
   },
   "h5": {
     "title": "面霸AI",

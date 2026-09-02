@@ -7,7 +7,8 @@ export const useInterviewStore = defineStore('interview', {
     currentRound: 0,           // 当前轮次（1-based）
     rounds: [],                // 轮次列表
     isLoading: false,          // AI处理中
-    answerMode: 'voice',       // 回答方式 voice/text
+    // WechatSI 语音插件恢复授权前，语音识别不可用，默认走文字模式
+    answerMode: 'text',        // 回答方式 voice/text
     config: null,              // 面试配置
     awaitingFollowUp: false,   // 当前问题是否为追问（决定用户回答归属）
     followUpIndex: -1,         // 当前追问在 followUps 中的下标
@@ -37,10 +38,16 @@ export const useInterviewStore = defineStore('interview', {
 
     // 提交回答（SSE 流式，解析反馈类型驱动状态机）
     async submitAnswer(answer, answerDuration) {
+      if (this.isLoading) throw new Error('上一条回答还在处理中，请稍候')
+      if (!this.currentInterview?.interview_id) throw new Error('面试会话已失效，请重新开始')
       this.isLoading = true
 
       // 将回答挂到正确的位置（主问题 or 追问）
       const currentRoundObj = this.rounds[this.currentRound - 1]
+      if (!currentRoundObj) {
+        this.isLoading = false
+        throw new Error('会话进度异常，请退出后从历史记录继续')
+      }
       if (this.awaitingFollowUp && this.followUpIndex >= 0) {
         const fu = currentRoundObj.followUps[this.followUpIndex]
         if (fu) {
@@ -110,9 +117,13 @@ export const useInterviewStore = defineStore('interview', {
       const type = result.feedback_type || result.type
       const content = result.content
       const round = this.rounds[this.currentRound - 1]
+      if (!round) return
+      // 内容为空直接丢弃（服务端兜底流程会保证有 content，这里只防脏数据渲染出空气泡）
+      if (!content || typeof content !== 'string') return
 
-      if (type === 'follow_up' && result.should_follow_up) {
+      if (type === 'follow_up') {
         // 追问：追加到当前轮的追问列表，用户继续作答同一轮
+        // （不再依赖 should_follow_up：服务端已做追问上限钳制，漏返回该字段曾导致无人接盘、面试静默卡死）
         if (!round.followUps) round.followUps = []
         round.followUps.push({ question: content, userAnswer: '', answerDuration: 0 })
         this.followUpIndex = round.followUps.length - 1
@@ -136,11 +147,15 @@ export const useInterviewStore = defineStore('interview', {
         this.awaitingFollowUp = false
         this.followUpIndex = -1
         this.interviewEnded = true
+      } else {
+        // 兜底：未知类型按下一题处理，保证面试流程不中断
+        this.applyAIResult({ ...result, feedback_type: 'next_question' })
       }
     },
 
     // 结束面试（用户主动结束）
     async finishInterview() {
+      if (!this.currentInterview?.interview_id) throw new Error('没有进行中的面试')
       const res = await completeInterview(this.currentInterview.interview_id)
       return res
     },
@@ -151,7 +166,7 @@ export const useInterviewStore = defineStore('interview', {
       this.currentRound = 0
       this.rounds = []
       this.isLoading = false
-      this.answerMode = 'voice'
+      this.answerMode = 'text'
       this.config = null
       this.awaitingFollowUp = false
       this.followUpIndex = -1

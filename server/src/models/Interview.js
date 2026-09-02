@@ -21,7 +21,7 @@ const interviewSchema = new mongoose.Schema({
   grade: { type: String, enum: ['S', 'A', 'B', 'C', 'D'] }
 })
 
-interviewSchema.index({ user_id: 1, created_at: -1 })
+interviewSchema.index({ user_id: 1, started_at: -1 })
 interviewSchema.index({ status: 1 })
 
 module.exports = mongoose.model('Interview', interviewSchema)

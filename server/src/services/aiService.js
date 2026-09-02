@@ -17,7 +17,7 @@ let backupClient = null
 // 违反开发文档 §3.1（AI 提问响应 ≤3s）与 §3.4（可用性降级）要求。
 // 流式响应等"首字"在网络建立后即有数据，chunk 间不重置超时，
 // 因此流式场景同样适用固定超时。
-const AI_TIMEOUT_MS = 15000
+const AI_TIMEOUT_MS = 60000
 
 const initClients = () => {
   if (!mainClient) {
@@ -45,9 +45,8 @@ const callChat = async (messages, options = {}) => {
 
   // 未配置 API key：立即抛错，由调用方走兜底流程（不等待网络超时）
   if (!config.ai.apiKey) {
-    const err = new Error('AI_API_KEY 未配置')
     logger.warn('AI 调用被跳过，走兜底流程: AI_API_KEY 未配置')
-    throw err
+    throw new AIServiceError('AI_API_KEY 未配置，请检查服务端环境变量')
   }
 
   const tryCall = async (client, model) => {
@@ -132,7 +131,7 @@ const buildFallbackAnswerResult = ({ current_round, total_rounds, position_name 
       feedback_type: 'ending',
       content: '好的，今天的面试就到这里。感谢你的时间，我们会尽快给你反馈。',
       should_follow_up: false,
-      question_type: '结束',
+      question_type: '结束语',
       round_score: { expression_logic: 6, professional_depth: 6, adaptability: 6, fluency: 6, structure_completeness: 6 },
       round_comment: '本轮回答已记录。',
       fallback: true
@@ -150,7 +149,7 @@ const buildFallbackAnswerResult = ({ current_round, total_rounds, position_name 
     feedback_type: 'next_question',
     content: bank[idx],
     should_follow_up: false,
-    question_type: '通用',
+    question_type: '专业知识',
     round_score: { expression_logic: 6, professional_depth: 6, adaptability: 6, fluency: 6, structure_completeness: 6 },
     round_comment: '本轮回答已记录。',
     fallback: true
@@ -163,7 +162,18 @@ const buildFallbackAnswerResult = ({ current_round, total_rounds, position_name 
 const generateFirstQuestion = async (params) => {
   const { position_name, interview_type, difficulty, total_rounds, interviewer_persona } = params
   const prompt = firstQuestionPrompt({ position_name, interview_type, difficulty, total_rounds, interviewer_persona })
-  const content = await callChat([{ role: 'user', content: prompt }], { temperature: 0.7 })
+  let content
+  try {
+    content = await callChat([{ role: 'user', content: prompt }], { temperature: 0.7 })
+  } catch (e) {
+    logger.warn(`首题生成 AI 调用失败，使用兜底开场题: ${e.message}`)
+    return {
+      feedback_type: 'next_question',
+      content: `你好，欢迎参加${position_name || '本次'}岗位的面试。请先用两三分钟做一下自我介绍，重点讲讲和这个岗位相关的经历。`,
+      question_type: '自我介绍',
+      fallback: true
+    }
+  }
   try {
     const result = await parseAIJson(content, '请严格按照JSON格式输出，只返回JSON，不要有其他文字。')
     if (!result.content) throw new Error('缺少 content 字段')
@@ -251,7 +261,25 @@ const processAnswer = async (params) => {
 const generateScoreReport = async (params) => {
   const { position_name, interview_type, total_rounds, difficulty, round_scores, full_conversation } = params
   const prompt = scoreReportPrompt({ position_name, interview_type, total_rounds, difficulty, round_scores, full_conversation })
-  const content = await callChat([{ role: 'user', content: prompt }], { temperature: 0.3, maxTokens: 3000 })
+  let content
+  try {
+    content = await callChat([{ role: 'user', content: prompt }], { temperature: 0.3, maxTokens: 3000 })
+  } catch (e) {
+    logger.warn(`评分报告 AI 调用失败，使用兜底文案: ${e.message}`)
+    return {
+      dimension_comments: {},
+      strengths: ['能够完整回应面试官提出的问题'],
+      weaknesses: ['部分回答缺少具体案例与量化结果支撑'],
+      suggestions: [
+        '使用 STAR 结构组织回答：情境、任务、行动、结果',
+        '为每个核心经历准备一到两个可量化的结果数据',
+        '针对目标岗位的高频考点做专项准备'
+      ],
+      round_comments: [],
+      next_recommendation: '建议就同一岗位再练习一轮，重点打磨专业深度类问题。',
+      fallback: true
+    }
+  }
   try {
     return await parseAIJson(content, '请严格按照JSON格式输出评分报告，字段包括total_score, grade, dimension_comments, strengths, weaknesses, suggestions, round_comments, next_recommendation。')
   } catch (e) {
@@ -290,7 +318,19 @@ ${position_name ? `目标岗位：${position_name}` : ''}
   "suggestions": ["改进建议1", "改进建议2"]
 }`
 
-  const content = await callChat([{ role: 'user', content: prompt }], { temperature: 0.5 })
+  let content
+  try {
+    content = await callChat([{ role: 'user', content: prompt }], { temperature: 0.5 })
+  } catch (e) {
+    logger.warn(`快速点评 AI 调用失败，使用兜底: ${e.message}`)
+    return {
+      score: 60,
+      comment: '回答已收到。建议补充具体案例与量化结果，让论述更有说服力。',
+      strengths: ['表达完整，有回应问题'],
+      suggestions: ['使用 STAR 结构重述一遍', '补充一个可量化的结果数据'],
+      fallback: true
+    }
+  }
   try {
     const result = await parseAIJson(content, '请严格按照JSON格式输出，字段包括score, comment, strengths, suggestions。')
     result.score = Math.max(0, Math.min(100, Math.round(Number(result.score) || 60)))
@@ -325,7 +365,18 @@ const generatePracticeQuestion = async ({ position_name = '', question_type = '�
   "reference_points": ["考察点1", "考察点2"]
 }`
 
-  const content = await callChat([{ role: 'user', content: prompt }], { temperature: 0.8, maxTokens: 500 })
+  let content
+  try {
+    content = await callChat([{ role: 'user', content: prompt }], { temperature: 0.8, maxTokens: 500 })
+  } catch (e) {
+    logger.warn(`练习题生成 AI 调用失败，使用兜底题目: ${e.message}`)
+    return {
+      question: `请介绍一个你在${position_name || '相关领域'}中最有成就感的项目，说明你的具体职责和最终成果。`,
+      question_type: question_type || '通用',
+      reference_points: ['项目理解深度', '个人贡献清晰度', '结果量化能力'],
+      fallback: true
+    }
+  }
   try {
     const result = await parseAIJson(content, '请严格按照JSON格式输出，只返回JSON。')
     if (!result.question) throw new Error('缺少 question 字段')

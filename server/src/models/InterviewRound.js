@@ -20,7 +20,7 @@ const interviewRoundSchema = new mongoose.Schema({
   interview_id: { type: mongoose.Schema.Types.ObjectId, ref: 'Interview', required: true, index: true },
   round_number: { type: Number, required: true },
   question: { type: String, required: true },
-  question_type: { type: String, enum: ['自我介绍', '项目经历', '专业知识', '情景题', 'HR问题', '追问', '反问', '结束语'], default: '专业知识' },
+  question_type: { type: String, enum: ['自我介绍', '项目经历', '专业知识', '情景题', 'HR问题', '追问', '反问', '结束语', '通用', '结束', '自定义'], default: '专业知识' },
   user_answer: { type: String, default: '' },
   user_answer_audio_url: { type: String },
   answer_duration_seconds: { type: Number, default: 0 },

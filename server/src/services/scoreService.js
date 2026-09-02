@@ -97,7 +97,7 @@ exports.generateReport = async (interview_id, user_id) => {
   let total_score = 0
   if (scoredRounds.length > 0) {
     const weightedSum = DIMENSIONS.reduce((sum, dim) => sum + dimensionAverages[dim] * WEIGHTS[dim], 0)
-    total_score = Math.min(100, Math.max(0, Math.round(weightedSum * 10)))
+    total_score = Math.min(100, Math.max(0, Math.round(weightedSum)))
   } else if (Number.isFinite(Number(aiReport.total_score))) {
     // 无有效轮次评分时回退到 AI 给出的总分
     total_score = Math.min(100, Math.max(0, Math.round(Number(aiReport.total_score))))
@@ -182,7 +182,7 @@ exports.calculateTotalScore = (rounds) => {
 
   const averages = calcDimensionAverages(scoredRounds)
   const weightedSum = DIMENSIONS.reduce((sum, dim) => sum + averages[dim] * WEIGHTS[dim], 0)
-  return Math.min(100, Math.max(0, Math.round(weightedSum * 10)))
+  return Math.min(100, Math.max(0, Math.round(weightedSum)))
 }
 
 exports.resolveGrade = resolveGrade

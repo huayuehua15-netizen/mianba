@@ -67,22 +67,29 @@ const main = async () => {
   assert(interviewId, '返回 interview_id')
   assert(typeof create.json?.data?.first_question === 'string' && create.json.data.first_question.length > 0, '返回首题 first_question')
 
-  console.log('\n=== 4. 多轮回答（SSE 流式）===')
-  const answers = [
+  console.log('\n=== 4. 多轮回答（SSE 流式，遵循前端「追问同轮」契约）===')
+  // 真实前端契约：follow_up 时轮次不变（同轮追问），next_question 才轮次+1。
+  // 测试脚本此前盲目 round=i+1 导致 follow_up 后 round 越界 -> 「轮次不存在」。
+  const answerPool = [
     '我叫张三，本科计算机科学，有过两年 Java 后端开发经验，主要做过订单系统、支付网关两个项目，对高并发和缓存有实践。',
     '我最近的项目是订单系统重构，把核心表从单机 MySQL 迁到分库分表，用 Redis 做热点缓存，压测 QPS 从 800 提到 3000。我在其中负责缓存设计与数据一致性方案。',
-    '我认为遇到难题要先拆解问题定位瓶颈，我一般会先看监控指标，再结合代码走查，必要时做最小复现实验验证假设。'
+    '我认为遇到难题要先拆解问题定位瓶颈，我一般会先看监控指标，再结合代码走查，必要时做最小复现实验验证假设。',
+    '当时雪崩的根因是热点 key 集中失效，我通过本地缓存 + 分布式锁 + 随机过期时间三重防护，把缓存击穿率降到接近 0，接口 P99 从 1.2s 降到 120ms。'
   ]
+  let currentRound = 1
   let lastFeedback = 'next_question'
-  for (let i = 0; i < answers.length && lastFeedback !== 'ending'; i++) {
-    const round = i + 1
+  let iter = 0
+  const MAX_ITER = 12
+  while (iter < MAX_ITER && lastFeedback !== 'ending') {
+    iter++
+    const answer = answerPool[(iter - 1) % answerPool.length]
     const res = await fetch(`${API_BASE}/interviews/${interviewId}/answer`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ round_number: round, answer: answers[i], answer_mode: 'text', answer_duration: 25 })
+      body: JSON.stringify({ round_number: currentRound, answer, answer_mode: 'text', answer_duration: 25 })
     })
     const text = await res.text()
-    assert(res.headers.get('content-type')?.includes('text/event-stream'), `第${round}轮响应为 SSE (${res.headers.get('content-type')})`)
+    assert(res.headers.get('content-type')?.includes('text/event-stream'), `第${iter}次提交(轮${currentRound})响应为 SSE (${res.headers.get('content-type')})`)
     // 标准 SSE 解析：按空行分隔事件块，每块内取 event:（可缺省）与 data:（可能多行）配对
     const events = []
     for (const block of text.split(/\r?\n\r?\n/)) {
@@ -100,14 +107,18 @@ const main = async () => {
         events.push({ event: evt, data: parsed })
       }
     }
-    assert(events.length > 0, `第${round}轮收到 SSE 事件，数量=${events.length}`)
+    assert(events.length > 0, `第${iter}次提交(轮${currentRound})收到 SSE 事件，数量=${events.length}`)
     const completeEvent = events.find(e => e.event === 'complete')
-    assert(!!completeEvent, `第${round}轮收到 complete 事件`)
+    assert(!!completeEvent, `第${iter}次提交(轮${currentRound})收到 complete 事件`)
     const fb = completeEvent?.data
     if (fb?.feedback_type) lastFeedback = fb.feedback_type
-    console.log(`  · 第${round}轮 -> ${fb?.feedback_type ?? '?'} | ${String(fb?.content || JSON.stringify(fb) || '').slice(0, 40)}...`)
+    console.log(`  · 第${iter}次提交(轮${currentRound}) -> ${fb?.feedback_type ?? '?'} | ${String(fb?.content || JSON.stringify(fb) || '').slice(0, 40)}...`)
+    if (lastFeedback === 'follow_up') continue      // 同轮追问，轮次不变
+    if (lastFeedback === 'next_question') { currentRound++; continue }  // 进入下一轮
+    // ending 或未知：退出循环
+    break
   }
-  assert(lastFeedback === 'ending', `末轮 feedback_type=ending，实际=${lastFeedback}`)
+  assert(lastFeedback === 'ending', `末轮 feedback_type=ending，实际=${lastFeedback}（迭代${iter}次，末轮号${currentRound}）`)
 
   console.log('\n=== 5. 结束面试 + 报告 ===')
   // 最后一轮回答返回 ending 时，后端已自动结束面试并异步生成报告（无需再调 complete）。

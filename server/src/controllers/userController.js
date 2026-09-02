@@ -109,10 +109,11 @@ exports.getStats = async (req, res, next) => {
 
 exports.updateProfile = async (req, res, next) => {
   try {
-    const { nickname, avatar_url, target_positions, education_stage } = req.body
+    const { nickname, avatar_url, bio, target_positions, education_stage } = req.body
     const update = {}
-    if (nickname !== undefined) update.nickname = nickname
-    if (avatar_url !== undefined) update.avatar_url = avatar_url
+    if (nickname !== undefined) update.nickname = String(nickname).slice(0, 30)
+    if (avatar_url !== undefined) update.avatar_url = String(avatar_url).slice(0, 500000) // 限制 base64 体积
+    if (bio !== undefined) update.bio = String(bio).slice(0, 200)
     if (target_positions !== undefined) update.target_positions = target_positions
     if (education_stage !== undefined) update.education_stage = education_stage
 
@@ -121,6 +122,7 @@ exports.updateProfile = async (req, res, next) => {
       id: user._id,
       nickname: user.nickname,
       avatar_url: user.avatar_url,
+      bio: user.bio || '',
       target_positions: user.target_positions,
       education_stage: user.education_stage
     }))

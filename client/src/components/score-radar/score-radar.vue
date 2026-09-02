@@ -1,6 +1,6 @@
 <template>
   <view class="score-radar">
-    <echart :option="radarOption" :height="260" />
+    <echart :option="radarOption" :height="280" />
   </view>
 </template>
 

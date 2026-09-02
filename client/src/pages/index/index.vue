@@ -3,7 +3,7 @@
     <!-- 顶部用户信息 -->
     <view class="header">
       <view class="user-info">
-        <image class="avatar" :src="userStore.userInfo?.avatar_url || '/static/default-avatar.png'" mode="aspectFill" />
+        <image class="avatar" :src="userStore.userInfo?.avatar_url || '/static/default-avatar.png'" mode="aspectFill" @error="onAvatarError" />
         <view class="user-detail">
           <text class="nickname">{{ userStore.userInfo?.nickname || '未登录' }}</text>
           <text class="streak" v-if="userStore.stats?.streak_days">连续练习 {{ userStore.stats.streak_days }} 天</text>
@@ -12,7 +12,7 @@
     </view>
 
     <!-- 核心数据卡片 -->
-    <view class="stats-card">
+    <view class="stats-card glass-panel">
       <view class="stat-item">
         <text class="stat-num">{{ userStore.stats?.total_interviews || 0 }}</text>
         <text class="stat-label">面试次数</text>
@@ -32,7 +32,6 @@
     <!-- 主操作区 -->
     <view class="action-area">
       <view class="btn-primary main-btn" @click="goToConfig">
-        <text class="btn-icon">🎯</text>
         <text class="btn-text">开始面试</text>
       </view>
       <view class="btn-secondary" @click="goToQuickPractice">
@@ -55,7 +54,7 @@
     </view>
 
     <!-- 空状态 -->
-    <empty-state v-else icon="📝" text="还没有面试记录，开始你的第一场模拟面试吧" />
+    <empty-state v-else text="还没有面试记录，开始你的第一场模拟面试吧" />
   </view>
 </template>
 
@@ -69,6 +68,10 @@ import { getInterviewList } from '@/api/interview'
 
 const userStore = useUserStore()
 const recentInterviews = ref([])
+
+const onAvatarError = (e) => {
+  // 图片加载失败时用默认首字头像兜底由 image 组件处理，此处不报错
+}
 
 const loadData = async () => {
   try {
@@ -94,25 +97,62 @@ onPullDownRefresh(async () => {
 </script>
 
 <style lang="scss" scoped>
-.page { padding: 24rpx; }
-.header { padding: 20rpx 0; }
+.page {
+  min-height: 100vh;
+  padding: calc(var(--status-bar-height) + 24rpx) 32rpx 48rpx;
+  background: $bg-page;
+}
+.header { padding: 20rpx 0 32rpx; }
 .user-info { display: flex; align-items: center; }
-.avatar { width: 96rpx; height: 96rpx; border-radius: 50%; margin-right: 20rpx; }
+.avatar {
+  width: 96rpx;
+  height: 96rpx;
+  border-radius: 50%;
+  margin-right: 20rpx;
+  background: $accent-soft;
+}
 .user-detail { display: flex; flex-direction: column; }
-.nickname { font-size: 34rpx; font-weight: 600; color: #1a1a1a; }
-.streak { font-size: 24rpx; color: #5B8FF9; margin-top: 6rpx; }
-.stats-card { display: flex; align-items: center; background: #fff; border-radius: 16rpx; padding: 32rpx; margin-bottom: 32rpx; box-shadow: 0 2rpx 12rpx rgba(0,0,0,0.04); }
+.nickname { font-size: 34rpx; font-weight: $weight-bold; color: $ink; }
+.streak { font-size: 24rpx; color: $accent; margin-top: 6rpx; }
+
+.stats-card {
+  display: flex;
+  align-items: center;
+  padding: 32rpx;
+  margin-bottom: 32rpx;
+}
 .stat-item { flex: 1; display: flex; flex-direction: column; align-items: center; }
-.stat-num { font-size: 40rpx; font-weight: 700; color: #1a1a1a; }
-.stat-label { font-size: 24rpx; color: #999; margin-top: 8rpx; }
-.stat-divider { width: 1rpx; height: 60rpx; background: #eee; }
+.stat-num { font-size: 44rpx; font-weight: $weight-heavy; color: $accent; font-family: $font-serif; }
+.stat-label { font-size: 24rpx; color: $text-3; margin-top: 8rpx; }
+.stat-divider { width: 1rpx; height: 60rpx; background: $border-glass; }
+
 .action-area { margin-bottom: 32rpx; }
-.main-btn { display: flex; align-items: center; justify-content: center; height: 96rpx; margin-bottom: 20rpx; }
-.btn-icon { font-size: 36rpx; margin-right: 12rpx; }
-.btn-text { font-size: 32rpx; }
-.btn-secondary { background: #fff; color: #5B8FF9; border-radius: 48rpx; height: 80rpx; display: flex; align-items: center; justify-content: center; font-size: 28rpx; border: 1rpx solid #5B8FF9; }
+.main-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 96rpx;
+  margin-bottom: 20rpx;
+  background: $accent;
+  color: #fff;
+  border-radius: $radius-lg;
+  box-shadow: $shadow-pop;
+}
+.btn-text { font-size: 32rpx; font-weight: $weight-semibold; }
+.btn-secondary {
+  background: $bg-muted;
+  color: $accent;
+  border-radius: $radius-lg;
+  height: 80rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 28rpx;
+  border: 1rpx solid $border-glass;
+}
+
 .section { margin-bottom: 24rpx; }
 .section-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16rpx; }
-.section-title { font-size: 30rpx; font-weight: 600; color: #1a1a1a; }
-.section-more { font-size: 24rpx; color: #999; }
+.section-title { font-size: 30rpx; font-weight: $weight-bold; color: $ink; }
+.section-more { font-size: 24rpx; color: $text-3; }
 </style>

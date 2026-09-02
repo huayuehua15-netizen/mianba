@@ -1,6 +1,8 @@
 module.exports = {
   port: process.env.PORT || 3000,
   nodeEnv: process.env.NODE_ENV || 'development',
+  // 本地开发调试用模拟登录（默认关闭，避免静默降级；设为 true 才走模拟账号）
+  devMockLogin: String(process.env.DEV_MOCK_LOGIN || 'false') === 'true',
   mongodbUri: process.env.MONGODB_URI || 'mongodb://localhost:27017/mianba_ai',
   redisUrl: process.env.REDIS_URL || 'redis://localhost:6379',
   jwt: {

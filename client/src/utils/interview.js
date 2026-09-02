@@ -9,7 +9,9 @@ export const saveInterviewProgress = (data) => {
 
 export const getInterviewProgress = () => {
   const data = uni.getStorageSync(INTERVIEW_PROGRESS_KEY)
-  return data ? JSON.parse(data) : null
+  if (!data) return null
+  // 兼容两种存储形态：早期直接存对象、统一工具会 stringify 后再存
+  return typeof data === 'string' ? JSON.parse(data) : data
 }
 
 export const clearInterviewProgress = () => {

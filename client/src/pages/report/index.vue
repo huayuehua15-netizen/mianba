@@ -1,9 +1,26 @@
 <template>
   <view class="report-page">
-    <view v-if="loading" class="loading">加载中...</view>
+    <!-- 加载态 -->
+    <view v-if="loading" class="state-block">
+      <text class="state-title">正在生成报告...</text>
+      <text class="state-tip">AI 正在回顾你的作答，通常需要几秒</text>
+    </view>
+
+    <!-- 错误态：报告生成失败/尚未生成完时，必须有可恢复的出口，
+         否则用户会卡在白屏且无从重试（报告是异步生成的，首次进入常常还没好） -->
+    <view v-else-if="!report" class="state-block">
+      <image class="state-mascot" src="/static/ip_mianba_smile.png" mode="aspectFit" />
+      <text class="state-title">报告还没准备好</text>
+      <text class="state-tip">面试报告由 AI 异步生成，请稍等几秒后重试</text>
+      <view class="state-btns">
+        <view class="state-btn primary" hover-class="hover-press" @click="loadData">重新加载</view>
+        <view class="state-btn" hover-class="hover-press" @click="goToHistory">返回历史</view>
+      </view>
+    </view>
+
     <template v-else>
       <!-- 总分区域 -->
-      <view class="score-header">
+      <view class="score-header glass-panel">
         <view class="score-circle-wrap">
           <score-circle :score="report.total_score" :grade="report.grade" />
         </view>
@@ -16,7 +33,7 @@
       </view>
 
       <!-- 五维雷达图 -->
-      <view class="card">
+      <view class="card glass-panel">
         <text class="card-title">能力分析</text>
         <score-radar :scores="dimensionScores" />
         <view class="dimension-list">
@@ -31,8 +48,8 @@
       </view>
 
       <!-- 核心优点 -->
-      <view class="card">
-        <text class="card-title">✨ 核心优点</text>
+      <view class="card glass-panel">
+        <text class="card-title">核心优点</text>
         <view v-for="(item, idx) in report.strengths" :key="idx" class="list-item">
           <text class="item-index">{{ idx + 1 }}</text>
           <text class="item-text">{{ item }}</text>
@@ -40,8 +57,8 @@
       </view>
 
       <!-- 待改进 -->
-      <view class="card">
-        <text class="card-title">📌 待改进</text>
+      <view class="card glass-panel">
+        <text class="card-title">待改进</text>
         <view v-for="(item, idx) in report.weaknesses" :key="idx" class="list-item">
           <text class="item-index weakness">{{ idx + 1 }}</text>
           <text class="item-text">{{ item }}</text>
@@ -49,7 +66,7 @@
       </view>
 
       <!-- Tab切换：逐题点评 / 改进建议 -->
-      <view class="card">
+      <view class="card glass-panel">
         <view class="tab-bar">
           <text
             class="tab-item"
@@ -75,7 +92,6 @@
 
         <view v-else class="tab-content">
           <view v-for="(item, idx) in report.suggestions" :key="idx" class="suggestion-item">
-            <text class="suggestion-icon">💡</text>
             <text class="suggestion-text">{{ item }}</text>
           </view>
           <view class="next-recommendation" v-if="report.next_recommendation">
@@ -125,16 +141,25 @@ const dimensionScores = computed(() => {
 })
 
 const loadData = async () => {
+  // 缺少 interviewId 时不要发起无效请求，否则会命中 /interviews/undefined/report
+  if (!interviewId.value) {
+    loading.value = false
+    report.value = null
+    uni.showToast({ title: '链接缺少场次信息', icon: 'none' })
+    return
+  }
+  loading.value = true
   try {
+    // 报告与详情分开请求：报告可能尚未生成完（404/业务码非 0），
+    // 不应因此连带丢掉面试详情，否则页面连岗位名都显示不出来
     const [reportData, interviewData] = await Promise.all([
-      getReport(interviewId.value),
-      getInterviewDetail(interviewId.value)
+      getReport(interviewId.value).catch(() => null),
+      getInterviewDetail(interviewId.value).catch(() => null)
     ])
-    report.value = reportData
-    interviewInfo.value = interviewData
+    report.value = reportData || null
+    interviewInfo.value = interviewData || null
   } catch (e) {
-    console.error('加载报告失败', e)
-    uni.showToast({ title: '加载失败', icon: 'none' })
+    report.value = null
   } finally {
     loading.value = false
   }
@@ -154,41 +179,81 @@ onLoad((options) => {
 </script>
 
 <style lang="scss" scoped>
-.report-page { padding: 24rpx; padding-bottom: 160rpx; }
-.loading { text-align: center; padding: 100rpx 0; color: #999; }
-.score-header { display: flex; align-items: center; background: #fff; border-radius: 16rpx; padding: 32rpx; margin-bottom: 20rpx; }
+/* 本页使用微信原生导航栏（pages.json 未设 navigationStyle: custom），
+   不能再叠加 --status-bar-height，否则顶部会出现「导航栏 + 44px」的双重空白。
+   只有 navigationStyle: custom 的页面才需要自己补状态栏高度。 */
+.report-page {
+  padding: 24rpx 32rpx calc(180rpx + env(safe-area-inset-bottom));
+  background: $bg-page;
+  min-height: 100vh;
+  box-sizing: border-box;
+}
+.loading { text-align: center; padding: 100rpx 0; color: $text-3; }
+.score-header { display: flex; align-items: center; padding: 32rpx; margin-bottom: 20rpx; }
 .score-circle-wrap { width: 180rpx; height: 180rpx; margin-right: 24rpx; }
 .score-meta { flex: 1; display: flex; flex-direction: column; }
-.position-name { font-size: 32rpx; font-weight: 600; color: #1a1a1a; margin-bottom: 12rpx; }
-.score-comparison { font-size: 24rpx; color: #5B8FF9; }
-.card { background: #fff; border-radius: 16rpx; padding: 28rpx; margin-bottom: 20rpx; }
-.card-title { font-size: 30rpx; font-weight: 600; color: #1a1a1a; display: block; margin-bottom: 20rpx; }
+.position-name { font-size: 32rpx; font-weight: $weight-bold; color: $ink; margin-bottom: 12rpx; }
+.score-comparison { font-size: 24rpx; color: $accent; }
+.card { padding: 28rpx; margin-bottom: 20rpx; }
+.card-title { font-size: 30rpx; font-weight: $weight-bold; color: $ink; display: block; margin-bottom: 20rpx; }
 .dimension-list { margin-top: 20rpx; }
 .dimension-item { display: flex; align-items: center; margin-bottom: 16rpx; }
-.dim-name { width: 140rpx; font-size: 24rpx; color: #666; }
-.dim-bar-wrap { flex: 1; height: 12rpx; background: #f0f0f0; border-radius: 6rpx; margin: 0 16rpx; overflow: hidden; }
-.dim-bar { height: 100%; background: linear-gradient(90deg, #5B8FF9, #7B61FF); border-radius: 6rpx; }
-.dim-score { width: 80rpx; text-align: right; font-size: 24rpx; color: #333; font-weight: 600; }
+.dim-name { width: 140rpx; font-size: 24rpx; color: $text-2; }
+.dim-bar-wrap { flex: 1; height: 12rpx; background: $bg-muted; border-radius: $radius-pill; margin: 0 16rpx; overflow: hidden; }
+.dim-bar { height: 100%; background: $accent; border-radius: $radius-pill; }
+.dim-score { width: 80rpx; text-align: right; font-size: 24rpx; color: $ink; font-weight: $weight-semibold; }
 .list-item { display: flex; align-items: flex-start; margin-bottom: 16rpx; }
-.item-index { width: 40rpx; height: 40rpx; border-radius: 50%; background: #e8f5e9; color: #4caf50; display: flex; align-items: center; justify-content: center; font-size: 24rpx; font-weight: 600; margin-right: 16rpx; flex-shrink: 0; }
-.item-index.weakness { background: #fff3e0; color: #ff9800; }
-.item-text { flex: 1; font-size: 26rpx; color: #333; line-height: 1.6; }
-.tab-bar { display: flex; border-bottom: 1rpx solid #eee; margin-bottom: 20rpx; }
-.tab-item { flex: 1; text-align: center; padding: 16rpx 0; font-size: 28rpx; color: #999; }
-.tab-item.active { color: #5B8FF9; font-weight: 600; border-bottom: 4rpx solid #5B8FF9; }
-.round-comment { margin-bottom: 20rpx; padding-bottom: 20rpx; border-bottom: 1rpx solid #f5f5f5; }
+.item-index { width: 40rpx; height: 40rpx; border-radius: 50%; background: $success-soft; color: #3a9b6e; display: flex; align-items: center; justify-content: center; font-size: 24rpx; font-weight: $weight-semibold; margin-right: 16rpx; flex-shrink: 0; }
+.item-index.weakness { background: $danger-soft; color: #d56b80; }
+.item-text { flex: 1; font-size: 26rpx; color: $ink; line-height: 1.6; }
+.tab-bar { display: flex; border-bottom: 1rpx solid $border-glass; margin-bottom: 20rpx; }
+.tab-item { flex: 1; text-align: center; padding: 16rpx 0; font-size: 28rpx; color: $text-3; }
+.tab-item.active { color: $accent; font-weight: $weight-semibold; border-bottom: 4rpx solid $accent; }
+.round-comment { margin-bottom: 20rpx; padding-bottom: 20rpx; border-bottom: 1rpx solid $border-glass; }
 .round-header { margin-bottom: 10rpx; }
-.round-num { font-size: 24rpx; color: #5B8FF9; font-weight: 600; margin-right: 12rpx; }
-.round-question { font-size: 26rpx; color: #333; }
-.round-comment-text { font-size: 26rpx; color: #666; line-height: 1.6; }
+.round-num { font-size: 24rpx; color: $accent; font-weight: $weight-semibold; margin-right: 12rpx; }
+.round-question { font-size: 26rpx; color: $ink; }
+.round-comment-text { font-size: 26rpx; color: $text-2; line-height: 1.6; }
 .suggestion-item { display: flex; align-items: flex-start; margin-bottom: 16rpx; }
-.suggestion-icon { margin-right: 12rpx; font-size: 28rpx; }
-.suggestion-text { flex: 1; font-size: 26rpx; color: #333; line-height: 1.6; }
-.next-recommendation { margin-top: 20rpx; padding: 16rpx; background: #f0f5ff; border-radius: 12rpx; }
-.rec-label { font-size: 24rpx; color: #5B8FF9; font-weight: 600; }
-.rec-text { font-size: 26rpx; color: #333; }
-.footer { position: fixed; bottom: 0; left: 0; right: 0; display: flex; gap: 20rpx; padding: 20rpx 24rpx 40rpx; background: #fff; }
-.footer .btn-primary, .footer .btn-secondary { flex: 1; height: 80rpx; display: flex; align-items: center; justify-content: center; border-radius: 40rpx; font-size: 28rpx; }
-.footer .btn-primary { background: linear-gradient(135deg, #5B8FF9, #7B61FF); color: #fff; }
-.footer .btn-secondary { background: #f5f6fa; color: #666; }
+.suggestion-text { flex: 1; font-size: 26rpx; color: $ink; line-height: 1.6; }
+.next-recommendation { margin-top: 20rpx; padding: 16rpx; background: $accent-soft; border-radius: $radius-sm; }
+.rec-label { font-size: 24rpx; color: $accent; font-weight: $weight-semibold; }
+.rec-text { font-size: 26rpx; color: $ink; }
+/* fixed 底栏必须避开 iPhone 底部小黑条，否则按钮被 home indicator 压住 */
+.footer {
+  position: fixed;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  display: flex;
+  gap: 20rpx;
+  padding: 20rpx 32rpx calc(20rpx + env(safe-area-inset-bottom));
+  background: $bg-page;
+}
+
+/* 加载/错误态占位 */
+.state-block {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 120rpx 48rpx;
+  text-align: center;
+}
+.state-mascot { width: 200rpx; height: 200rpx; margin-bottom: 32rpx; }
+.state-title { font-size: 32rpx; font-weight: $weight-bold; color: $ink; }
+.state-tip { font-size: 24rpx; color: $text-3; margin-top: 12rpx; line-height: 1.6; }
+.state-btns { display: flex; gap: 20rpx; margin-top: 40rpx; }
+.state-btn {
+  padding: 18rpx 40rpx;
+  border-radius: $radius-pill;
+  font-size: 28rpx;
+  color: $text-2;
+  background: $bg-card;
+  border: 1rpx solid $border-glass;
+}
+.state-btn.primary { background: $accent; color: #fff; border-color: transparent; }
+.hover-press { opacity: 0.7; }
+.footer .btn-primary, .footer .btn-secondary { flex: 1; height: 80rpx; display: flex; align-items: center; justify-content: center; border-radius: $radius-lg; font-size: 28rpx; }
+.footer .btn-primary { background: $accent; color: #fff; box-shadow: $shadow-pop; }
+.footer .btn-secondary { background: $bg-muted; color: $accent; border: 1rpx solid $border-glass; }
 </style>

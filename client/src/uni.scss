@@ -1,38 +1,164 @@
+/* ===== uView Plus 主题变量（覆盖为白底马卡龙玻璃风 v9，必须在引入前定义） ===== */
+$u-primary: #C8B6FF;             // 浅紫主色（马卡龙）
+$u-primary-dark: #B5A1F0;
+$u-primary-disabled: #E5DFF6;
+$u-primary-light: #F3EEFF;
+
+@import 'uview-plus/theme.scss';
+
 /**
- * 全局SCSS变量
+ * 面霸AI 设计系统 v9 —— 白底马卡龙玻璃风
+ * 突破点：纯白底 + 极淡马卡龙色块层（背景层让玻璃透出彩光） + 半透明磨砂玻璃卡
+ * 参考：iOS 26 Lock Screen Liquid Glass / 日系 LINE 手绘感 / 小红书马卡龙卡组
+ * 核心原则：
+ *   1. 纯白底 #FFFFFF，绝无深色 / 渐变 / 光斑
+ *   2. 背景层（fixed）：4 个超大超淡马卡龙圆形色块（奶白/浅粉/淡蓝/浅紫）
+ *      —— 让玻璃透出彩光，不再依赖 backdrop-filter 在小程序 WXSS 上的不稳定支持
+ *   3. 玻璃面板：半透明白叠 1rpx 极浅灰描边，blur(20rpx) 渐进增强，
+ *      无 blur 时淡彩底+半透明叠层依然成立
+ *   4. 主色板：浅紫 #C8B6FF、粉 #FFB5C5、蓝 #A8D8FF、紫 #D6BBFF、奶 #FFE9C0
+ *   5. 文字主黑 (#3A3A52)、文字灰 (#8E8AA3)、极浅灰 (#D6D2E2)
+ *   6. 阴影：仅用于极浅 lift `0 4rpx 16rpx rgba(150,140,180,0.08)`，无 glow
+ *   7. 圆角 24-32rpx 柔圆角，无胶囊按钮
+ *   8. 图标统一 #C8B6FF（主）或 #8E8AA3（次），危险 #FFB5C5
  */
 
-/* 主题色 */
-$primary-color: #5B8FF9;
-$primary-gradient: linear-gradient(135deg, #5B8FF9 0%, #7B61FF 100%);
-$success-color: #4caf50;
-$warning-color: #ff9800;
-$danger-color: #f44336;
+/* ===== 字体栈（保留系统栈，无衬线优先） ===== */
+$font-sans: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Noto Sans SC', 'Helvetica Neue', 'Microsoft YaHei', sans-serif;
+$font-serif: 'Songti SC', 'STSong', 'SimSun', Georgia, serif;  // 用于巨数字与衬线强调
+$font-mono: 'SF Mono', 'Menlo', 'Consolas', monospace;
 
-/* 文字颜色 */
-$text-primary: #1a1a1a;
-$text-secondary: #666666;
-$text-placeholder: #999999;
+/* ===== 马卡龙主色板（低饱和） ===== */
+$ink: #3A3A52;                    // 主文字（深灰蓝紫）
+$ink-soft: #5A5A72;               // 次文字
+$mauve: #8E8AA3;                  // 辅助文字
+$ash: #B8B4CA;                    // 极浅灰（描边/禁用）
+$hint: #D6D2E2;                   // 占位符
 
-/* 背景色 */
-$bg-page: #f5f6fa;
-$bg-card: #ffffff;
+/* 马卡龙色板 */
+$cream: #FFE9C0;                  // 奶黄
+$pink: #FFB5C5;                   // 浅粉
+$blue: #A8D8FF;                   // 淡蓝
+$purple: #C8B6FF;                 // 浅紫
+$mint: #B8E8D0;                   // 薄荷（轻点缀）
+$peach: #FFCBA4;                  // 蜜桃
 
-/* 圆角 */
-$radius-sm: 8rpx;
-$radius-md: 16rpx;
-$radius-lg: 24rpx;
-$radius-full: 999rpx;
+$accent: $purple;                 // 主强调：浅紫
+$accent-deep: #B5A1F0;            // 深一档（按下）
+$accent-soft: #F3EEFF;            // 浅紫底
 
-/* 间距 */
+$danger: #FFB5C5;                 // 危险用浅粉
+$danger-soft: #FFEEF2;
+$success: #B8E8D0;                // 成功用薄荷
+$success-soft: #ECF8F1;
+$warning: $cream;                 // 警告用奶黄
+$warning-soft: #FFF7E6;
+
+/* 兼容旧变量名 */
+$primary-color: $accent;
+$primary: $accent;
+$primary-deep: $accent-deep;
+$primary-light: $accent-soft;
+$aurora-violet: $accent;
+$aurora-indigo: $accent-deep;
+$aurora-azure: $blue;
+$aurora-cyan: $blue;
+$aurora-pink: $pink;
+$mianba-blue: $accent;
+$mianba-blue-light: $accent-deep;
+$mianba-blue-pale: $accent-soft;
+$mianba-blue-dark: $accent-deep;
+$warm-orange: $cream;
+$coral-red: $danger;
+$gold: $cream;
+$gold-soft: $warning-soft;
+$cyan: $blue;
+$cyan-soft: #EAF4FF;
+
+/* 旧渐变：禁用，全部降级为实色/浅底 */
+$brand-gradient: $accent;
+$brand-gradient-soft: $accent-soft;
+$primary-gradient: $accent;
+$aurora-glow: none;
+$glow-cyan: none;
+
+/* ===== 文字色阶 ===== */
+$text-primary: #3A3A52;
+$text-secondary: #5A5A72;
+$text-placeholder: #B8B4CA;
+$text-1: #3A3A52;
+$text-2: #5A5A72;
+$text-3: #8E8AA3;
+$text-4: #B8B4CA;
+$text-on-accent: #FFFFFF;
+$text-on-gold: #3A3A52;
+
+/* ===== 背景与表面 ===== */
+$bg-page: #FFFFFF;                // 纯白
+$bg-space: #FFFFFF;
+$bg-space-2: #FAF8FF;
+$bg-card: rgba(255, 255, 255, 0.55);   // 玻璃面板：半透明白
+$bg-card-solid: #FFFFFF;
+$bg-muted: rgba(255, 255, 255, 0.65);  // 次级玻璃
+$bg-dark: #F7F5FE;
+$input-bg: rgba(255, 255, 255, 0.7);
+$surface-glass: rgba(255, 255, 255, 0.6);
+$surface-glass-2: rgba(255, 255, 255, 0.45);
+$border-glass: rgba(180, 170, 210, 0.18);   // 玻璃描边（极浅紫灰）
+$border-ink: #3A3A52;
+$border-glass-strong: rgba(150, 140, 180, 0.3);
+
+/* ===== 阴影（极浅 lift，无 glow） ===== */
+$shadow-soft: 0 4rpx 16rpx rgba(150, 140, 180, 0.08);
+$shadow-card: 0 4rpx 16rpx rgba(150, 140, 180, 0.08);
+$shadow-float: 0 8rpx 24rpx rgba(150, 140, 180, 0.12);
+$shadow-glow: none;               // 主按钮/强调：无 glow
+$shadow-pop: 0 6rpx 20rpx rgba(200, 182, 255, 0.25); // 浅紫浮起（仅主按钮轻提）
+
+/* ===== 圆角（柔圆角 24-32rpx） ===== */
+$radius-xs: 12rpx;
+$radius-sm: 16rpx;
+$radius-md: 24rpx;
+$radius-lg: 28rpx;
+$radius-xl: 32rpx;
+$radius-pill: 999rpx;
+
+/* ===== 间距 ===== */
 $spacing-xs: 8rpx;
 $spacing-sm: 16rpx;
 $spacing-md: 24rpx;
 $spacing-lg: 32rpx;
+$spacing-xl: 48rpx;
+$spacing-2xl: 64rpx;
+$spacing-3xl: 96rpx;
+$sp-xl: 48rpx;
+$page-padding: 32rpx;
+$card-padding: 32rpx;
 
-/* 字号 */
+/* ===== 字号 ===== */
 $font-xs: 20rpx;
 $font-sm: 24rpx;
 $font-md: 28rpx;
 $font-lg: 32rpx;
 $font-xl: 40rpx;
+$font-2xl: 48rpx;
+$font-3xl: 56rpx;
+$font-4xl: 72rpx;
+$font-5xl: 96rpx;
+$font-6xl: 120rpx;
+
+/* ===== 字重 ===== */
+$weight-regular: 400;
+$weight-medium: 500;
+$weight-semibold: 600;
+$weight-bold: 700;
+$weight-heavy: 800;
+$weight-black: 900;
+
+/* ===== 动效 ===== */
+$motion-fast: 0.15s;
+$motion-base: 0.25s;
+$motion-slow: 0.4s;
+$ease-smooth: cubic-bezier(0.4, 0, 0.2, 1);
+$ease-bounce: cubic-bezier(0.34, 1.56, 0.64, 1);
+$brand-angle: 135deg;
