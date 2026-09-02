@@ -2,10 +2,30 @@
 
 > 本文件是会话交接的核心文档：**每次上下文窗口快满时，必须压缩更新本文件**。
 > 新会话开始后先读本文件 + `PROGRESS.md` + `AGENTS.md`。
-> 最后更新：2026-09-02 17:30（**发布前清理：删设置页「规划中」假条目 + 检查更新改真 + 报告页接分享海报**，见下方「0.6」）
+> 最后更新：2026-09-02 18:20（**修复 checkUpdate 报错 + 帮助/关于独立成页 + 我的页彻底推翻重做**）
+> 前情：2026-09-02 17:30（删除设置页「规划中」假条目、检查更新改 getUpdateManager、报告页接入分享海报）
 > 前情：2026-09-02 14:30（**三处界面精修（用户 5 截图点单，范围外不许动）**：①岗位选择分类行改 iOS 分段控件（浅紫底条+白块浮起选中）+ 岗位 pill 白玻璃 + 当前分类微标注，两层一眼分层；②面试页气泡节奏收紧（轮 48/问答 24/28）+ 名字徽标缩小 + 气泡对比度提升，**输入栏三件套 88 正圆→80rpx/26rpx 圆角方块 + 输入框聚焦白底紫描边柔光态**（inputFocused 接 @focus/@blur），voice-button 同步；③我的页 hero+stats 合并一张身份卡（细分隔线），三组标题统一 22rpx 小标题风，宫格容器 100rpx/圆角 30/图标 48，退出登录改居中红字文字钮。build 通过 46s。后端环境：上午已拉起 mianba-mongo/redis 容器 + server:3100（npm run dev 后台））
 > 前情：2026-09-02 12:40（**修复开发者工具全请求 ERR_NAME_NOT_RESOLVED**：build:mp-weixin 是生产构建必走 PROD_BASE_URL，而它一直是云托管占位符 `https://REPLACE_WITH_CLOUDRUN_DOMAIN/api/v1` → DNS 解析失败。已把 PROD_BASE_URL 临时指回 `http://127.0.0.1:3100/api/v1` 并重建产物（占位符 0 残留）。**部署铁律：云托管上线前必须把 PROD_BASE_URL 换成 run.tcloudbase.com 域名再 build**；临时联调可用 storage `api_base_url` 覆盖，见 request.js 顶部注释）
 > 前情：2026-08-29 15:10（**输入托盘设计重做（用户反馈"太丑，要参赛"）**：①模式切换去文字标签改 88rpx 纯图标正圆玻璃钮（40rpx 图标）；②发送键从灰色大块文字改 88rpx 正圆白色上箭头（新增 arrow-up 图标），激活浅紫实底 + $shadow-pop 轻浮起，AI 对话产品标准构图；③按住说话图标 32rpx/文字 30rpx/字距 4rpx，录音实底紫；④输入框 88rpx 等高节奏统一 + placeholder 调淡 #B8B4CA。svg-icons 库增至 19 图标，19/19 校验合法。build 通过，dist-preview 已同步。注意：用户明确禁止我操控其电脑，视觉验证只能靠用户截图反馈。历史坑备忘：devtools 样式缓存会导致「改了没变」，需清缓存+重新编译；小程序 css 的 --status-bar-height 是 App.vue 写死的 44px，面试页已改 JS 实测注入）
+
+---
+
+## 0.7. 修复 checkUpdate 报错 + 帮助/关于独立成页 + 我的页彻底推翻重做（2026-09-02）
+
+**用户反馈**：①「检查更新」点击报 `TypeError: n.checkUpdate is not a function`（我此前错误调用了不存在的 API）；**②「帮助与反馈」「关于面霸」只有弹窗，要求独立页面**；③我的页要求完全重新设计布局。
+
+### 已交付
+1. **修复 checkUpdate**（settings/index.vue）：微信 `UpdateManager` 并无 `checkUpdate()` 方法（更新是启动时自动检查）。重写为仅挂 onCheckForUpdate / onUpdateReady / onUpdateFailed + 3s 超时兜底复位按钮 + applyUpdate 重启；开发者工具内检查通常静默（真机生效），点击提示「已触发检查」。
+2. **新建独立「帮助与反馈」页** `pages/help/index.vue`（custom nav）：
+   - 「联系微信客服」按钮 `open-type=contact`、「意见反馈」`open-type=feedback` —— 微信原生真实入口，无需后端。
+   - 6 条 FAQ 手风琴展开。
+3. **新建独立「关于面霸AI」页** `pages/about/index.vue`（custom nav）：品牌 logo（ip_mianba_smile.png）+ slogan + 版本徽章 + 「我们是谁」+ 五维评分权重列表 + 版权。
+4. **我的页彻底推翻重做**（profile/index.vue）：2×2 信息图统计宫格（面试次数/平均分/练习时长/连续天数，各自彩色图标块）替代原单行三栏；未登录态引导文案；常用功能宫格 4 项（新增统计分析入口）；设置与偏好 / 服务与支持 / 数据管理 三组菜单；帮助与反馈、关于面霸AI 改跳转独立页面；删除原 showAbout 弹窗逻辑。
+5. pages.json 注册 help、about 两页（navigationStyle: custom）；build:mp-weixin 通过，产物已确认（help/about 编译生成、checkUpdate() 0 残留、open-type 生效）。
+
+### C. 环境事实
+- 微信 `getUpdateManager` 只有 onCheckForUpdate/onUpdateReady/onUpdateFailed/applyUpdate 四个方法，**没有 checkUpdate()**（易踩坑）。
+- open-type="contact"/"feedback" 在小程序端原生可用，H5 端 button 静默无效（不影响小程序主体）。
 
 ---
 

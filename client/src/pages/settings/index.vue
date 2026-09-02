@@ -161,7 +161,7 @@
         <view class="menu-group">
           <text class="group-title">关于</text>
           <view class="menu-list glass-panel">
-            <view class="menu-item" @click="showHelp">
+            <view class="menu-item" @click="goHelp">
               <image class="row-icon" :src="ICONS['help-circle']" mode="aspectFit" />
               <view class="menu-text-wrap">
                 <text class="menu-text">帮助与反馈</text>
@@ -335,43 +335,38 @@ const showPrivacy = () => {
     showCancel: false
   })
 }
-const showHelp = () => {
-  uni.showModal({
-    title: '帮助与反馈',
-    content: '遇到问题或有建议？\n\n1. 面试卡顿：检查网络连接后重试\n2. 语音不可用：需在微信公众平台开通「微信同声传译」插件\n3. 数据异常：尝试清除缓存或重新登录',
-    showCancel: false
-  })
-}
+const goHelp = () => uni.navigateTo({ url: '/pages/help/index' })
 
 const checkUpdate = () => {
   if (checkingUpdate.value) return
   checkingUpdate.value = true
   // #ifdef MP-WEIXIN
-  // 微信小程序原生更新检查：发现新版本 → 触发下载 → 提示重启生效
+  // 微信小程序没有手动 checkUpdate API（UpdateManager 无此方法），
+  // 更新是微信自动检查的。这里仅做“触发检查 + 监听结果”：
+  // 有新版时 onUpdateReady/onUpdateFailed 会回调；实时提示用户重启。
+  // 开发者工具中 onCheckForUpdate 通常静默，属正常（真机才是真正检查）。
   const um = uni.getUpdateManager()
-  um.onCheckForUpdate((res) => {
-    // 检查动作已完成，先复位待命状态；若有新版本，下载进度走 onUpdateReady/onUpdateFailed
-    checkingUpdate.value = false
-    if (res && res.hasUpdate === false) {
-      uni.showToast({ title: '已是最新版本', icon: 'none' })
-    }
-  })
+  const done = () => { checkingUpdate.value = false }
+  // 微信会在合适时机自动回调，这里用超时兜底保证按钮状态复位
+  const timer = setTimeout(done, 3000)
+  um.onCheckForUpdate(() => { clearTimeout(timer); done() })
   um.onUpdateReady(() => {
-    checkingUpdate.value = false
+    clearTimeout(timer); done()
     uni.showModal({
       title: '发现新版本',
-      content: '新版本已下载完成，重启后即可体验。',
+      content: '新版本已准备好，是否立即重启并应用？',
       success: (r) => { if (r.confirm) um.applyUpdate() }
     })
   })
   um.onUpdateFailed(() => {
-    checkingUpdate.value = false
+    clearTimeout(timer); done()
     uni.showToast({ title: '新版本下载失败，请稍后再试', icon: 'none' })
   })
-  um.checkUpdate()
+  // 提示正在检查；微信侧并不能强制触发一次新检查，这里仅告知已发起
+  uni.showToast({ title: '已触发检查，请留意提示', icon: 'none' })
   // #endif
   // #ifndef MP-WEIXIN
-  // H5 环境无小程序更新机制，展示版本信息即可
+  // H5 环境无小程序更新机制，仅展示版本信息
   setTimeout(() => {
     checkingUpdate.value = false
     uni.showToast({ title: '当前已是最新版本', icon: 'none' })

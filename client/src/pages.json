@@ -63,6 +63,18 @@
       }
     },
     {
+      "path": "pages/help/index",
+      "style": {
+        "navigationStyle": "custom"
+      }
+    },
+    {
+      "path": "pages/about/index",
+      "style": {
+        "navigationStyle": "custom"
+      }
+    },
+    {
       "path": "pages/quick-practice/index",
       "style": { "navigationBarTitleText": "快速练习" }
     },
