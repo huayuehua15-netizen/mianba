@@ -2,9 +2,35 @@
 
 > 本文件是会话交接的核心文档：**每次上下文窗口快满时，必须压缩更新本文件**。
 > 新会话开始后先读本文件 + `PROGRESS.md` + `AGENTS.md`。
-> 最后更新：2026-09-02 14:30（**三处界面精修（用户 5 截图点单，范围外不许动）**：①岗位选择分类行改 iOS 分段控件（浅紫底条+白块浮起选中）+ 岗位 pill 白玻璃 + 当前分类微标注，两层一眼分层；②面试页气泡节奏收紧（轮 48/问答 24/28）+ 名字徽标缩小 + 气泡对比度提升，**输入栏三件套 88 正圆→80rpx/26rpx 圆角方块 + 输入框聚焦白底紫描边柔光态**（inputFocused 接 @focus/@blur），voice-button 同步；③我的页 hero+stats 合并一张身份卡（细分隔线），三组标题统一 22rpx 小标题风，宫格容器 100rpx/圆角 30/图标 48，退出登录改居中红字文字钮。build 通过 46s。后端环境：上午已拉起 mianba-mongo/redis 容器 + server:3100（npm run dev 后台））
+> 最后更新：2026-09-02 17:30（**发布前清理：删设置页「规划中」假条目 + 检查更新改真 + 报告页接分享海报**，见下方「0.6」）
+> 前情：2026-09-02 14:30（**三处界面精修（用户 5 截图点单，范围外不许动）**：①岗位选择分类行改 iOS 分段控件（浅紫底条+白块浮起选中）+ 岗位 pill 白玻璃 + 当前分类微标注，两层一眼分层；②面试页气泡节奏收紧（轮 48/问答 24/28）+ 名字徽标缩小 + 气泡对比度提升，**输入栏三件套 88 正圆→80rpx/26rpx 圆角方块 + 输入框聚焦白底紫描边柔光态**（inputFocused 接 @focus/@blur），voice-button 同步；③我的页 hero+stats 合并一张身份卡（细分隔线），三组标题统一 22rpx 小标题风，宫格容器 100rpx/圆角 30/图标 48，退出登录改居中红字文字钮。build 通过 46s。后端环境：上午已拉起 mianba-mongo/redis 容器 + server:3100（npm run dev 后台））
 > 前情：2026-09-02 12:40（**修复开发者工具全请求 ERR_NAME_NOT_RESOLVED**：build:mp-weixin 是生产构建必走 PROD_BASE_URL，而它一直是云托管占位符 `https://REPLACE_WITH_CLOUDRUN_DOMAIN/api/v1` → DNS 解析失败。已把 PROD_BASE_URL 临时指回 `http://127.0.0.1:3100/api/v1` 并重建产物（占位符 0 残留）。**部署铁律：云托管上线前必须把 PROD_BASE_URL 换成 run.tcloudbase.com 域名再 build**；临时联调可用 storage `api_base_url` 覆盖，见 request.js 顶部注释）
 > 前情：2026-08-29 15:10（**输入托盘设计重做（用户反馈"太丑，要参赛"）**：①模式切换去文字标签改 88rpx 纯图标正圆玻璃钮（40rpx 图标）；②发送键从灰色大块文字改 88rpx 正圆白色上箭头（新增 arrow-up 图标），激活浅紫实底 + $shadow-pop 轻浮起，AI 对话产品标准构图；③按住说话图标 32rpx/文字 30rpx/字距 4rpx，录音实底紫；④输入框 88rpx 等高节奏统一 + placeholder 调淡 #B8B4CA。svg-icons 库增至 19 图标，19/19 校验合法。build 通过，dist-preview 已同步。注意：用户明确禁止我操控其电脑，视觉验证只能靠用户截图反馈。历史坑备忘：devtools 样式缓存会导致「改了没变」，需清缓存+重新编译；小程序 css 的 --status-bar-height 是 App.vue 写死的 44px，面试页已改 JS 实测注入）
+
+---
+
+## 0.6. 发布前清理：删除假条目 / 真实化检查更新 / 接入分享海报（2026-09-02）
+
+**本轮目标**：响应"设置页各种设置项到发布标准了吗"，全面审计后清理前端全部占位项。
+
+### 已交付
+1. **「我的」页布局重构**（profile/index.vue）：加页头大标题「我的+副文案」；身份卡瘦身（数据移出）；成长数据独立成卡（3 栏 + 查看统计入口，点卡跳统计 tab）；「偏好设置」→「全部设置」（原名与设置页内容不符）；「账号」组改「账号与数据」。
+2. **设置页删假条目**（settings/index.vue）：移除「通知」组的「练习提醒」、移除「更多能力」组的「主题外观/语言/两步验证」全部「规划中」假开关（与 AGENTS.md「不放假开关」一致）；清理残留 onComingSoon 函数与 .soon-tag 样式。
+3. **检查更新改真实逻辑**：弃用 setTimeout 假提示，改用微信原生 `uni.getUpdateManager()`（onCheckForUpdate/onUpdateReady/onUpdateFailed/checkUpdate + applyUpdate），H5 端条件编译降级提示。
+4. **分享海报接入**（report/index.vue）：此前 share-poster 组件已存在但零引用；现于报告页底部操作栏新增「分享成绩海报」按钮 + 遮罩弹出层（仅 MP-WEIXIN 条件编译），透传 score/grade/positionName/dimensionScores/percentile，保存到相册带权限兜底。
+
+### B. 审计结论（其余项均为真接线，无需改）
+- 设置项 fontSize/voiceBroadcast/haptic/keepProgress 全部真实持久化并在面试页/voice-button/question-bubble 生效。
+- TTS（audio.js textToSpeech）依赖「微信同声传译」插件，manifest 中按注释保持关闭（未开通就声明会导致启动失败），代码已做降级——上线前若开通插件需取消 plugins 注释。
+- 隐私合规完整：utils/privacy.js 四件报告（applyPrivacyAuthorize）+ App.vue 注册 wx.onNeedPrivacyAuthorize，覆盖 chooseImage/录音。
+- 后端内容安全 msgSecCheck 已闭环（见 0.5）；AI_API_KEY 未配时走服务端兜底题。
+- build:mp-weixin 构建通过（含 settings/report 改动），「规划中」文案编译产物 0 残留。
+
+### C. 剩余待办（上线前）
+- 填 `server/.env` 的 `AI_API_KEY`（当前走兜底）；配 `WX_APPID/WX_SECRET` 供 msgSecCheck。
+- 公众平台：request 合法域名 → PROD_BASE_URL 云托管域名；开通云托管后再执行「部署铁律」替换 PROD_BASE_URL 并 build（见 request.js 顶部注释）。
+- 注册 WechatSI 插件（如需自动播报）+ 取消 manifest plugins 注释。
+- 主题 visual 层（PROGRESS 待办）未做——设置页已不暴露入口，功能性重构前不再承诺。
 
 ---
 

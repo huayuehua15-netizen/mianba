@@ -1,8 +1,14 @@
 <template>
   <view class="page">
-    <!-- 顶部身份卡：头像 + 昵称 + 签名 + 连续天数 + 核心数据（一张卡讲完「我是谁 + 我的数据」） -->
-    <view class="hero-card glass-panel">
-      <view class="hero-top" @click="goEditProfile">
+    <!-- 页头：大标题 + 副文案，明确页面身份 -->
+    <view class="page-head">
+      <text class="page-title">我的</text>
+      <text class="page-sub">记录每一次学习成长</text>
+    </view>
+
+    <!-- 身份卡：只讲「我是谁」，统计不外溢 -->
+    <view class="hero-card glass-panel" @click="goEditProfile">
+      <view class="hero-top">
         <view class="avatar-wrap">
           <view v-if="!effectiveAvatar" class="avatar-letter">{{ avatarLetter }}</view>
           <image v-else class="avatar-img" :src="effectiveAvatar" mode="aspectFill" @error="onAvatarError" />
@@ -10,8 +16,7 @@
         </view>
         <view class="hero-info">
           <text class="nickname">{{ userStore.userInfo?.nickname || '未登录' }}</text>
-          <text class="bio" v-if="userStore.userInfo?.bio">{{ userStore.userInfo.bio }}</text>
-          <text class="bio" v-else>这个人很懒，什么都没留下~</text>
+          <text class="bio">{{ userStore.userInfo?.bio || '这个人很懒，什么都没留下~' }}</text>
         </view>
         <text class="hero-arrow">›</text>
       </view>
@@ -21,11 +26,19 @@
         <image class="streak-icon" :src="ICONS.calendar" mode="aspectFit" />
         <text class="streak-text">已连续练习 {{ userStore.stats.streak_days }} 天</text>
       </view>
+    </view>
 
-      <!-- 核心数据：细分隔线下半区 -->
-      <view class="hero-divider"></view>
+    <!-- 成长数据卡：独立展示，点击进统计页 -->
+    <view class="stats-card glass-panel" @click="goStats">
+      <view class="stats-head">
+        <text class="stats-title">成长数据</text>
+        <view class="stats-entry">
+          <text class="stats-entry-text">查看统计</text>
+          <text class="stats-entry-arrow">›</text>
+        </view>
+      </view>
       <view class="stats-row">
-        <view class="stat-cell" @click.stop="goHistory">
+        <view class="stat-cell">
           <text class="stat-num">{{ userStore.stats?.total_interviews || 0 }}</text>
           <text class="stat-label">面试次数</text>
         </view>
@@ -42,7 +55,7 @@
       </view>
     </view>
 
-    <!-- 常用功能宫格（只放别处没有的独立入口，避免与头像卡/设置组/tab 重复） -->
+    <!-- 常用功能宫格（独立入口，避免与身份卡/设置组/tab 重复） -->
     <view class="section">
       <view class="section-head">
         <text class="section-title">常用功能</text>
@@ -72,7 +85,7 @@
       <text class="group-title">设置</text>
       <view class="menu-list glass-panel">
         <view class="menu-item" @click="goSettings">
-          <view class="menu-lead"><image class="menu-icon" :src="ICONS.setting" mode="aspectFit" /><text class="menu-text">偏好设置</text></view>
+          <view class="menu-lead"><image class="menu-icon" :src="ICONS.setting" mode="aspectFit" /><text class="menu-text">全部设置</text></view>
           <view class="menu-extra">
             <text class="menu-extra-text">{{ settingsHint }}</text>
             <text class="menu-arrow">›</text>
@@ -91,7 +104,7 @@
 
     <!-- 账号 -->
     <view class="menu-group">
-      <text class="group-title">账号</text>
+      <text class="group-title">账号与数据</text>
       <view class="menu-list glass-panel">
         <view class="menu-item" @click="clearCache">
           <view class="menu-lead"><image class="menu-icon" :src="ICONS.trash" mode="aspectFit" /><text class="menu-text">清除缓存</text></view>
@@ -130,7 +143,7 @@ const userStore = useUserStore()
 const voiceBroadcast = ref(true)
 const haptic = ref(true)
 const avatarError = ref(false)
-const cacheSize = ref('0 KB')
+const cacheSize = ref('0 B')
 
 const effectiveAvatar = computed(() => {
   if (avatarError.value) return ''
@@ -144,7 +157,7 @@ const settingsHint = computed(() => {
   const parts = []
   if (!voiceBroadcast.value) parts.push('静音')
   if (!haptic.value) parts.push('无震动')
-  return parts.length ? parts.join(' · ') : '已开启'
+  return parts.length ? parts.join(' · ') : ''
 })
 
 const onAvatarError = () => { avatarError.value = true }
@@ -164,6 +177,7 @@ const onSwitchHaptic = (e) => { haptic.value = e.detail.value; persistHaptic() }
 const goEditProfile = () => uni.navigateTo({ url: '/pages/profile-edit/index' })
 const goCustomQuestions = () => uni.navigateTo({ url: '/pages/custom-questions/index' })
 const goHistory = () => uni.switchTab({ url: '/pages/history/index' })
+const goStats = () => uni.switchTab({ url: '/pages/stats/index' })
 const goSettings = () => uni.navigateTo({ url: '/pages/settings/index' })
 const goQuickPractice = () => uni.navigateTo({ url: '/pages/quick-practice/index' })
 const goPositions = () => uni.navigateTo({ url: '/pages/positions/index' })
@@ -199,7 +213,7 @@ const clearCache = () => {
       if (!res.confirm) return
       try {
         // 仅清理非业务 key（保留登录态、用户设置、自定义题目等）
-        const safeKeys = ['token', 'userInfo', 'voiceBroadcast', 'haptic', 'fontSize', 'theme', 'current_custom_questions', 'interview_progress', 'wxUserInfo']
+        const safeKeys = ['token', 'userInfo', 'voiceBroadcast', 'haptic', 'fontSize', 'theme', 'keepProgress', 'current_custom_questions', 'interview_progress', 'wxUserInfo']
         const info = uni.getStorageInfoSync()
         ;(info.keys || []).forEach(k => { if (!safeKeys.includes(k)) try { uni.removeStorageSync(k) } catch (e) {} })
         calcCacheSize()
@@ -215,7 +229,7 @@ const onClearMyData = () => {
   uni.showModal({
     title: '清空我的数据',
     content: '将永久删除你在面霸AI的全部面试记录与评分报告，且不可恢复。确定继续吗？',
-    confirmColor: '#E63946',
+    confirmColor: '#E0637A',
     success: async (res) => {
       if (!res.confirm) return
       try {
@@ -273,12 +287,34 @@ onMounted(() => {
 </script>
 
 <style lang="scss" scoped>
-.page { padding: calc(var(--status-bar-height) + 24rpx) 32rpx 48rpx; background: $bg-page; min-height: 100vh; }
+.page {
+  min-height: 100vh;
+  padding: calc(var(--status-bar-height) + 24rpx) 32rpx 48rpx;
+  background: $bg-page;
+}
 
-/* 顶部身份卡：上半身份信息 + 细分隔线 + 下半核心数据 */
+/* 页头 */
+.page-head { padding: 20rpx 8rpx 32rpx; }
+.page-title {
+  display: block;
+  font-family: $font-serif;
+  font-size: 56rpx;
+  font-weight: $weight-black;
+  color: $ink;
+  letter-spacing: -1rpx;
+  line-height: 1.1;
+}
+.page-sub {
+  display: block;
+  font-size: 24rpx;
+  color: $text-3;
+  margin-top: 12rpx;
+}
+
+/* 身份卡：头像 + 信息 + 连续天数 */
 .hero-card {
-  padding: 32rpx 28rpx 8rpx;
-  margin-bottom: 28rpx;
+  padding: 32rpx 28rpx;
+  margin-bottom: 24rpx;
   border-radius: $radius-lg;
 }
 .hero-top { display: flex; align-items: center; }
@@ -348,20 +384,31 @@ onMounted(() => {
   background: $accent-soft;
   border-radius: $radius-pill;
 }
+.streak-icon { width: 28rpx; height: 28rpx; flex-shrink: 0; }
 .streak-text { font-size: 22rpx; color: $accent; font-weight: $weight-medium; }
 
-/* 身份信息与数据区的分隔线 */
-.hero-divider {
-  height: 1rpx;
-  background: rgba(180, 170, 210, 0.18);
-  margin: 24rpx -8rpx 0;
+/* 成长数据卡：头部标题 + 统计入口，下方三栏数据 */
+.stats-card {
+  padding: 28rpx;
+  margin-bottom: 32rpx;
+  border-radius: $radius-lg;
 }
-
-/* 核心数据（并入身份卡下半区） */
+.stats-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 4rpx;
+}
+.stats-title { font-size: 26rpx; font-weight: $weight-bold; color: $ink; }
+.stats-entry { display: flex; align-items: center; gap: 4rpx; }
+.stats-entry-text { font-size: 22rpx; color: $accent; }
+.stats-entry-arrow { font-size: 26rpx; color: $accent; line-height: 1; }
 .stats-row {
   display: flex;
   align-items: center;
-  padding: 24rpx 0;
+  margin-top: 28rpx;
+  padding-top: 24rpx;
+  border-top: 1rpx solid rgba(180, 170, 210, 0.18);
 }
 .stat-cell {
   flex: 1;
@@ -369,7 +416,6 @@ onMounted(() => {
   flex-direction: column;
   align-items: center;
 }
-.stat-cell:active { opacity: 0.6; }
 .stat-num {
   font-family: $font-serif;
   font-size: 52rpx;
@@ -383,7 +429,7 @@ onMounted(() => {
 .stat-label { font-size: 22rpx; color: $text-3; margin-top: 10rpx; }
 .stat-divider { width: 1rpx; height: 56rpx; background: $border-glass; }
 
-/* 区块通用：三组标题统一 22rpx 小标题风（iOS grouped 语言），页面层级靠卡片与留白表达 */
+/* 区块通用标题 */
 .section { margin-bottom: 28rpx; }
 .section-head {
   display: flex;
@@ -401,7 +447,6 @@ onMounted(() => {
   letter-spacing: 2rpx;
   padding: 0 8rpx 0;
 }
-.section-more { font-size: 24rpx; color: $accent; }
 
 /* 功能宫格 */
 .grid {
@@ -445,7 +490,6 @@ onMounted(() => {
 .menu-item:active { background: rgba(200, 182, 255, 0.1); }
 .menu-lead { flex: 1; display: flex; align-items: center; gap: 20rpx; min-width: 0; }
 .menu-icon { width: 38rpx; height: 38rpx; flex-shrink: 0; }
-.streak-icon { width: 28rpx; height: 28rpx; flex-shrink: 0; }
 .menu-text { font-size: 30rpx; color: $ink; font-weight: $weight-medium; }
 /* $danger(#FFB5C5) 做文字在白卡上对比度不足，文字场景用深玫瑰 */
 .menu-text.danger { color: #E0637A; }

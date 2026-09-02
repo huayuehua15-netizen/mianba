@@ -105,7 +105,28 @@
       <view class="footer">
         <view class="btn-secondary" @click="goToHistory">查看历史</view>
         <view class="btn-primary" @click="practiceAgain">再练一次</view>
+        <!-- 分享海报：占满一整行，复用 glass 卡片风格 -->
+        <view class="btn-secondary share-poster-btn" @click="showPoster = true">分享成绩海报</view>
       </view>
+
+      <!-- 分享海报弹出层（仅微信小程序端可用，Canvas 2D 绘制） -->
+      <!-- #ifdef MP-WEIXIN -->
+      <view class="poster-mask" v-if="showPoster" @click.self="showPoster = false">
+        <view class="poster-panel">
+          <view class="poster-head">
+            <text class="poster-head-title">面试成绩海报</text>
+            <text class="poster-head-close" @click="showPoster = false">×</text>
+          </view>
+          <share-poster
+            :score="report.total_score"
+            :grade="report.grade"
+            :position-name="interviewInfo?.position_name || ''"
+            :dimension-scores="dimensionScores"
+            :percentile="report.comparison?.percentile || null"
+          />
+        </view>
+      </view>
+      <!-- #endif -->
     </template>
   </view>
 </template>
@@ -115,6 +136,9 @@ import { ref, computed, onMounted } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import ScoreCircle from '@/components/score-circle/score-circle.vue'
 import ScoreRadar from '@/components/score-radar/score-radar.vue'
+// #ifdef MP-WEIXIN
+import SharePoster from '@/components/share-poster/share-poster.vue'
+// #endif
 import { getReport } from '@/api/report'
 import { getInterviewDetail } from '@/api/interview'
 
@@ -123,6 +147,7 @@ const report = ref(null)
 const interviewInfo = ref(null)
 const activeTab = ref('comments')
 const interviewId = ref('')
+const showPoster = ref(false)
 
 const dimensionLabels = {
   expression_logic: '表达逻辑',
@@ -256,4 +281,42 @@ onLoad((options) => {
 .footer .btn-primary, .footer .btn-secondary { flex: 1; height: 80rpx; display: flex; align-items: center; justify-content: center; border-radius: $radius-lg; font-size: 28rpx; }
 .footer .btn-primary { background: $accent; color: #fff; box-shadow: $shadow-pop; }
 .footer .btn-secondary { background: $bg-muted; color: $accent; border: 1rpx solid $border-glass; }
+/* 分享海报按钮占一整行，与上方两按钮用间距隔开 */
+.footer { flex-wrap: wrap; }
+.footer .share-poster-btn { flex-basis: 100%; margin-top: 4rpx; }
+
+/* 分享海报弹出层 */
+.poster-mask {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: rgba(20, 18, 30, 0.55);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 999;
+}
+.poster-panel {
+  width: 640rpx;
+  background: $bg-card;
+  border-radius: $radius-lg;
+  padding: 28rpx;
+  box-sizing: border-box;
+}
+.poster-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 16rpx;
+  padding: 0 8rpx;
+}
+.poster-head-title { font-size: 30rpx; font-weight: $weight-bold; color: $ink; }
+.poster-head-close {
+  font-size: 44rpx;
+  color: $text-3;
+  line-height: 1;
+  padding: 4rpx 12rpx;
+}
 </style>
