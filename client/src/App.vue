@@ -19,6 +19,11 @@ onLaunch(async () => {
   // 若用户未授权会统一弹窗（配合 manifest 的 __usePrivacyCheck__: true）
   registerPrivacyInterceptor()
 
+  // 登录态自愈：任何接口 401 时（token 过期/被顶号），除了清 storage，
+  // 还要清掉 store 内存里的 token，否则 isLoggedIn 一直为 true、wxLogin 也放行不了重新登录。
+  // 监听由 request.js 的 clearAuth() 广播，注册一次（App 单例）。
+  uni.$on('auth:invalid', () => userStore.logout())
+
   // 恢复本地登录态；未登录则静默走微信登录（真机/开发者工具均走真实 code2session）
   userStore.checkLogin()
   if (!userStore.isLoggedIn) {
@@ -153,13 +158,14 @@ page::before {
 }
 
 /* ===== 玻璃面板（v9 核心） ===== */
+/* 性能铁律：不在 WXSS 用 backdrop-filter——小程序 WebView 对 blur 逐帧重绘开销极大，
+   页面切换卡顿的元凶。玻璃感由「半透明白 + 1rpx 描边 + 顶部高光」仅靠颜色叠层实现，
+   背景彩光由 page::before 的固定色块透出。 */
 .glass-panel {
   position: relative;
   background: $bg-card;
   border: 1rpx solid $border-glass;
   border-radius: $radius-lg;
-  backdrop-filter: blur(20rpx) saturate(180%);
-  -webkit-backdrop-filter: blur(20rpx) saturate(180%);
   box-shadow: $shadow-card;
 }
 /* 顶部 1px 高光线：玻璃边缘反光 */
@@ -189,8 +195,6 @@ page::before {
 /* 底部固定栏：玻璃板 + 顶部描边 */
 .glass {
   background: rgba(255, 255, 255, 0.78);
-  backdrop-filter: blur(20rpx) saturate(180%);
-  -webkit-backdrop-filter: blur(20rpx) saturate(180%);
   border-top: 1rpx solid $border-glass;
   border-radius: 0;
 }
@@ -264,8 +268,6 @@ page::before {
   background: $bg-card;
   color: $text-1;
   border: 1rpx solid $border-glass-strong;
-  backdrop-filter: blur(16rpx);
-  -webkit-backdrop-filter: blur(16rpx);
 }
 
 /* 次级入口 */
@@ -313,8 +315,6 @@ page::before {
   color: $text-2;
   font-size: 28rpx;
   transition: all $motion-fast $ease-smooth;
-  backdrop-filter: blur(12rpx);
-  -webkit-backdrop-filter: blur(12rpx);
 }
 .chip:active { opacity: 0.7; }
 .chip.active {
@@ -524,8 +524,6 @@ page::before {
   border: 1rpx solid $border-glass;
   border-radius: $radius-pill;
   padding: 6rpx;
-  backdrop-filter: blur(16rpx);
-  -webkit-backdrop-filter: blur(16rpx);
 }
 .seg-item {
   flex: 1;

@@ -1,0 +1,32 @@
+# 依赖与缓存
+node_modules
+npm-debug.log
+package-lock.json.bak
+
+# 密钥与环境（镜像内由云托管控制台注入 env，绝不打进镜像）
+.env
+.env.example
+
+# 本地日志与临时文件
+*.log
+docker-*.log
+docker-*.yml
+server-run*.log
+env-probe-result.json
+login-test.json
+mock-ai.log
+port3000-result.txt
+redis-*.log
+docker-images.log
+docker-info.log
+docker-ps.log
+docker-up.log
+docker-down.log
+mirrors.log
+
+# 打包产物与杂项
+hpa706
+hpa706.tgz
+.git
+.gitignore
+.DS_Store

@@ -11,7 +11,13 @@ export const getInterviewProgress = () => {
   const data = uni.getStorageSync(INTERVIEW_PROGRESS_KEY)
   if (!data) return null
   // 兼容两种存储形态：早期直接存对象、统一工具会 stringify 后再存
-  return typeof data === 'string' ? JSON.parse(data) : data
+  try {
+    return typeof data === 'string' ? JSON.parse(data) : data
+  } catch (e) {
+    // 本地数据可能被旧版本写坏或半途写入中断，坏数据直接按无进度处理并清掉，避免页面崩
+    try { uni.removeStorageSync(INTERVIEW_PROGRESS_KEY) } catch (_) { /* 忽略 */ }
+    return null
+  }
 }
 
 export const clearInterviewProgress = () => {

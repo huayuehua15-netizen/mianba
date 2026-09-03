@@ -34,10 +34,13 @@ const DEFAULT_TIMEOUT = 15000
 // AI 流式回答耗时较长，单独放宽
 const STREAM_TIMEOUT = 60000
 
-// 统一的登录态清理
+// 统一的登录态清理。
+// 除清 storage 外必须通知 store 清内存态：401 后若 pinia 里的 token 还是旧值，
+// isLoggedIn 仍为 true、wxLogin() 也会因「已有 token」直接返回，整场会话无法自愈，只能杀进程重进。
 const clearAuth = () => {
   uni.removeStorageSync('token')
   uni.removeStorageSync('userInfo')
+  uni.$emit('auth:invalid')
 }
 
 const request = (options) => {
@@ -106,9 +109,12 @@ const request = (options) => {
 const streamRequest = (options) => {
   // #ifdef MP-WEIXIN
   // 兼容性：微信基础库 <2.24 或部分模拟器环境无 TextDecoder，需降级 UTF-8 解码
+  // 关键：必须用同一个 TextDecoder 实例跨 chunk 连续解码（stream 模式），
+  // 否则中文多字节字符在 chunk 边界被拆散会输出 U+FFFD，导致 JSON.parse 失败、数据损坏。
+  let utf8Decoder = typeof TextDecoder !== 'undefined' ? new TextDecoder('utf-8', { stream: true }) : null
   const decodeChunk = (buffer) => {
-    if (typeof TextDecoder !== 'undefined') {
-      return new TextDecoder('utf-8').decode(buffer)
+    if (utf8Decoder) {
+      try { return utf8Decoder.decode(buffer, { stream: true }) } catch (e) { return utf8Decoder.decode(buffer) }
     }
     // 降级：逐字节解码 UTF-8（含多字节中文），不依赖全局 TextDecoder
     const bytes = new Uint8Array(buffer)
@@ -128,6 +134,7 @@ const streamRequest = (options) => {
   return new Promise((resolve, reject) => {
     const token = uni.getStorageSync('token')
     let settled = false
+    let timer = null
     const requestTask = uni.request({
       url: BASE_URL + options.url,
       method: options.method || 'POST',
@@ -138,26 +145,54 @@ const streamRequest = (options) => {
         'Authorization': token ? `Bearer ${token}` : '',
         'Accept': 'text/event-stream'
       },
-      responseType: 'text',
+      // 流式响应必须用 arraybuffer 才能走 onChunkReceived 拿到二进制分块
+      responseType: 'arraybuffer',
       enableChunked: true,
-      success: (res) => { settled = true; resolve(res) },
-      fail: (err) => { settled = true; reject(err) }
+      success: (res) => {
+        if (settled) return
+        settled = true
+        clearTimeout(timer)
+        // 校验 HTTP 状态码：流式接口出错时（400/401/500）success 也会触发，不能当成功处理
+        if (res.statusCode !== 200) {
+          if (res.statusCode === 401) clearAuth()
+          const msg = (res.data && res.data.message)
+            ? res.data.message
+            : (res.statusCode >= 500 ? '服务暂时不可用，请稍后重试' : '请求失败，请重试')
+          if (!options.silent) uni.showToast({ title: msg, icon: 'none' })
+          reject(Object.assign({}, res.data, { statusCode: res.statusCode, message: msg }))
+          return
+        }
+        resolve(res)
+      },
+      fail: (err) => {
+        if (settled) return
+        settled = true
+        clearTimeout(timer)
+        reject(err)
+      }
     })
+
+    // 兜底超时：AI 卡死时 onChunk 可能既不 success 也不 fail，
+    // 必须主动 abort，否则页面 isLoading 永远为 true，用户彻底卡在「思考中」。
+    // 关键：每收到一个 chunk 就重置计时——只要流还在推进，就不该因上游慢被掐断。
+    const startTimeout = () => {
+      clearTimeout(timer)
+      timer = setTimeout(() => {
+        if (settled) return
+        settled = true
+        try { requestTask.abort && requestTask.abort() } catch (e) { /* 已结束时忽略 */ }
+        reject(new Error('AI 响应超时，请重试'))
+      }, options.timeout || STREAM_TIMEOUT)
+    }
 
     // 监听流式数据
     requestTask.onChunkReceived && requestTask.onChunkReceived((res) => {
       const chunk = decodeChunk(res.data)
       if (options.onChunk) options.onChunk(chunk)
+      startTimeout()
     })
 
-    // 兜底超时：AI 卡死时 onChunkReceived 可能既不 success 也不 fail，
-    // 必须主动 abort，否则页面 isLoading 永远为 true，用户彻底卡在「思考中」
-    setTimeout(() => {
-      if (settled) return
-      settled = true
-      try { requestTask.abort && requestTask.abort() } catch (e) { /* 已结束时忽略 */ }
-      reject(new Error('AI 响应超时，请重试'))
-    }, options.timeout || STREAM_TIMEOUT)
+    startTimeout()
   })
   // #endif
   // #ifndef MP-WEIXIN
@@ -174,11 +209,12 @@ const streamRequest = (options) => {
     signal: controller ? controller.signal : undefined
   }).then(async (res) => {
     const reader = res.body.getReader()
-    const decoder = new TextDecoder()
+    // 跨 chunk 连续解码：中文多字节字符跨分片时不产生 U+FFFD
+    const decoder = new TextDecoder('utf-8', { stream: true })
     while (true) {
       const { done, value } = await reader.read()
       if (done) break
-      const chunk = decoder.decode(value)
+      const chunk = decoder.decode(value, { stream: true })
       if (options.onChunk) options.onChunk(chunk)
     }
   }).finally(() => clearTimeout(timer))

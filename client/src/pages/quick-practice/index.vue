@@ -56,6 +56,11 @@
         <text class="action-link" @click="goFullInterview">开始完整模拟面试</text>
       </view>
     </view>
+
+    <!-- AI 免责声明 -->
+    <view class="ai-disclaimer" v-if="result">
+      <text>AI 点评由大模型生成，仅供学习参考</text>
+    </view>
   </view>
 </template>
 
@@ -154,14 +159,6 @@ onLoad((options = {}) => {
   if (options.question_type) questionType.value = decodeURIComponent(options.question_type)
   if (options.position_name) positionName.value = decodeURIComponent(options.position_name)
 
-  // 安全提示：从 URL 参数接收 token 属于敏感做法（token 会残留在分享链接与日志中）。
-  // 这里仅在本地无任何登录态时接受，并做基本格式校验，避免被随意覆盖。
-  // 若不需要 Skill 带参接入，建议直接删除这段。
-  if (options.token && !uni.getStorageSync('token')) {
-    const t = String(options.token)
-    if (/^[\w-]{20,}$/.test(t)) uni.setStorageSync('token', t)
-  }
-
   if (!question.value) loadQuestion()
 })
 
@@ -229,6 +226,19 @@ onMounted(initVoice)
   border-top: 1rpx solid $border-glass;
 }
 .action-link { font-size: 27rpx; color: $accent; font-weight: $weight-medium; }
+
+/* AI 免责声明：灰字置底 */
+.ai-disclaimer {
+  margin-top: 20rpx;
+  text-align: center;
+  padding-bottom: 24rpx;
+}
+.ai-disclaimer text {
+  font-size: 20rpx;
+  color: #B8B4CA;
+  line-height: 1.5;
+  letter-spacing: 0.5rpx;
+}
 
 .loading { text-align: center; padding: 120rpx 0; color: $text-3; font-size: 26rpx; }
 .hover-press { opacity: 0.7; }

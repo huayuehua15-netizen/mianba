@@ -1,48 +1,87 @@
 <template>
   <view class="page">
-    <view class="card glass-panel" v-for="item in list" :key="item._id" @click="goDetail(item._id)">
-      <view class="card-header">
-        <text class="position">{{ item.position_name }}</text>
-        <text class="type">{{ item.interview_type }}</text>
-      </view>
-      <view class="card-meta">
-        <text>{{ item.completed_rounds }}/{{ item.total_rounds }}轮</text>
-        <text>{{ formatDate(item.started_at) }}</text>
-      </view>
-      <view class="card-footer">
-        <text class="card-status" :class="item.status">{{ statusText(item.status) }}</text>
-        <view class="card-actions">
-          <view class="card-score" v-if="item.total_score != null">
-            <text class="score-num">{{ item.total_score }}</text>
-            <text class="score-grade" :class="'g-' + item.grade">{{ item.grade }}</text>
+    <!-- 首屏加载失败：可重试，不让用户卡在空态误以为没有记录 -->
+    <view v-if="loadError && list.length === 0" class="error-block">
+      <text class="error-tip">加载失败，请检查网络</text>
+      <view class="error-btn" hover-class="hover-press" @click="loadData">重新加载</view>
+    </view>
+
+    <template v-else>
+      <view class="card glass-panel" v-for="item in list" :key="item._id" @click="goDetail(item._id)">
+        <view class="card-header">
+          <text class="position">{{ item.position_name }}</text>
+          <text class="type">{{ item.interview_type }}</text>
+        </view>
+        <view class="card-meta">
+          <text>{{ item.completed_rounds }}/{{ item.total_rounds }}轮</text>
+          <text>{{ formatDate(item.started_at) }}</text>
+        </view>
+        <view class="card-footer">
+          <text class="card-status" :class="item.status">{{ statusText(item.status) }}</text>
+          <view class="card-actions">
+            <view class="card-score" v-if="item.total_score != null">
+              <text class="score-num">{{ item.total_score }}</text>
+              <text class="score-grade" :class="'g-' + item.grade">{{ item.grade }}</text>
+            </view>
+            <text class="card-del" @click.stop="onDelete(item)">删除</text>
           </view>
-          <text class="card-del" @click.stop="onDelete(item)">删除</text>
         </view>
       </view>
-    </view>
-    <empty-state v-if="!loading && list.length === 0" text="还没有面试记录" />
-    <view v-if="loading" class="loading">加载中...</view>
+
+      <empty-state v-if="!loading && list.length === 0" text="还没有面试记录" />
+      <view v-if="loading && list.length === 0" class="loading">加载中...</view>
+      <view v-if="loadingMore" class="loading">加载更多...</view>
+      <view v-else-if="list.length > 0 && !hasMore" class="loading end-tip">没有更多了</view>
+    </template>
   </view>
 </template>
 
 <script setup>
-import { ref, onMounted } from 'vue'
-import { onShow } from '@dcloudio/uni-app'
+import { ref } from 'vue'
+import { onShow, onReachBottom, onPullDownRefresh } from '@dcloudio/uni-app'
 import EmptyState from '@/components/empty-state/empty-state.vue'
 import { getInterviewList, deleteInterview } from '@/api/interview'
 
 const list = ref([])
 const loading = ref(true)
+const loadingMore = ref(false)
+const hasMore = ref(true)
+const loadError = ref(false)
+const PAGE_SIZE = 10
 
 const loadData = async () => {
+  loadError.value = false
+  loading.value = true
   try {
-    loading.value = true
-    const res = await getInterviewList({ page: 1, page_size: 50 })
+    const res = await getInterviewList({ page: 1, page_size: PAGE_SIZE })
     list.value = res?.list || []
+    hasMore.value = (res?.total || 0) > list.value.length
   } catch (e) {
-    console.error(e)
+    loadError.value = true
+    if (list.value.length === 0) uni.showToast({ title: '加载失败，请检查网络', icon: 'none' })
   } finally {
     loading.value = false
+  }
+}
+
+// 触底加载下一页
+const loadMore = async () => {
+  if (loading.value || loadingMore.value || !hasMore.value) return
+  const page = Math.floor(list.value.length / PAGE_SIZE) + 1
+  loadingMore.value = true
+  try {
+    const res = await getInterviewList({ page, page_size: PAGE_SIZE })
+    const more = res?.list || []
+    if (more.length === 0) {
+      hasMore.value = false
+    } else {
+      list.value = list.value.concat(more)
+      hasMore.value = (res?.total || 0) > list.value.length
+    }
+  } catch (e) {
+    uni.showToast({ title: '加载更多失败', icon: 'none' })
+  } finally {
+    loadingMore.value = false
   }
 }
 
@@ -78,6 +117,11 @@ const statusText = (s) => ({ completed: '已完成', in_progress: '进行中', i
 // 仅用 onShow：uni-app 中 onShow 在首次进入时也会触发，
 // 若同时挂 onMounted 会导致首屏重复请求两次接口（已验证）。
 onShow(loadData)
+onReachBottom(loadMore)
+onPullDownRefresh(async () => {
+  await loadData()
+  uni.stopPullDownRefresh()
+})
 </script>
 
 <style lang="scss" scoped>
@@ -106,4 +150,16 @@ onShow(loadData)
 .score-grade.g-C { background: $ash; }
 .score-grade.g-D { background: #D6D2E2; }
 .loading { text-align: center; padding: 60rpx; color: $text-3; }
+.end-tip { padding: 30rpx; font-size: 24rpx; }
+.error-block { display: flex; flex-direction: column; align-items: center; padding: 120rpx 40rpx; }
+.error-tip { font-size: 26rpx; color: $text-3; margin-bottom: 32rpx; }
+.error-btn {
+  padding: 16rpx 48rpx;
+  border-radius: $radius-pill;
+  background: $accent;
+  color: #fff;
+  font-size: 28rpx;
+  font-weight: $weight-semibold;
+}
+.hover-press { opacity: 0.7; }
 </style>

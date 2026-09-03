@@ -15,15 +15,17 @@ const connectDB = async () => {
   if (dbConnection) return dbConnection
 
   mongoose.set('strictQuery', true)
+  // 断连后立即抛错而非缓冲 30s：配合 app.js 的降级 503 护栏，用户感知的是「瞬时错误」而非「假挂起」
+  mongoose.set('bufferCommands', false)
 
-  // 5 秒超时：避免 Mongo 未启动时挂起 30 秒（mongoose 默认 serverSelectionTimeoutMS=30000）
+  // 5 秒连接超时：避免 Mongo 未启动时挂起 30 秒（mongoose 默认 serverSelectionTimeoutMS=30000）
   const timeout = new Promise((resolve) => {
     setTimeout(() => resolve(null), Number(config.mongodbConnectTimeoutMs || 5000))
   })
 
   try {
     const conn = await Promise.race([
-      mongoose.connect(config.mongodbUri),
+      mongoose.connect(config.mongodbUri, { serverSelectionTimeoutMS: 5000 }),
       timeout
     ])
     if (!conn) {

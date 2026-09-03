@@ -6,6 +6,10 @@
         <text class="meta">
           {{ detail.interview_type }} · 完成 {{ detail.completed_rounds }} 轮 · 用时 {{ formatDuration(detail.duration_seconds) }}
         </text>
+        <!-- 进行中的面试可以直接回到会话，避免用户只能看不能继续 -->
+        <view v-if="detail.status === 'in_progress'" class="resume-btn" hover-class="hover-press" @click="goResume">
+          继续这场面试
+        </view>
       </view>
 
       <view class="round-card glass-panel" v-for="round in rounds" :key="round.round_number">
@@ -61,6 +65,12 @@ const loadData = async () => {
   }
 }
 
+const goResume = () => {
+  // 必须带上本场 id：本地进度丢失（换设备/清缓存）时，
+  // 面试页仍可按 id 从服务端 Redis/DB 重建会话，而不是落在空白会话页
+  uni.navigateTo({ url: `/pages/interview/index?id=${interviewId.value}` })
+}
+
 onLoad((options = {}) => {
   interviewId.value = options.id || ''
   loadData()
@@ -78,6 +88,17 @@ onLoad((options = {}) => {
 .header-card { padding: 32rpx; margin-bottom: 20rpx; }
 .position { font-size: 36rpx; font-weight: $weight-bold; color: $ink; display: block; margin-bottom: 12rpx; }
 .meta { font-size: 24rpx; color: $text-3; }
+.resume-btn {
+  margin-top: 20rpx;
+  padding: 20rpx 0;
+  text-align: center;
+  border-radius: $radius-lg;
+  background: $accent;
+  color: #fff;
+  font-size: 28rpx;
+  font-weight: $weight-semibold;
+  box-shadow: $shadow-pop;
+}
 
 .round-card { padding: 28rpx; margin-bottom: 20rpx; }
 .round-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16rpx; }

@@ -44,7 +44,7 @@ exports.create = async (req, res, next) => {
 exports.submitAnswer = async (req, res, next) => {
   try {
     const { id } = req.params
-    const { round_number, answer, answer_mode, answer_duration } = req.body
+    const { round_number, answer, answer_mode, answer_duration, answer_role, follow_up_index } = req.body
 
     if (!answer || !answer.trim()) {
       return res.status(400).json(error(CODES.BAD_REQUEST, '回答内容不能为空'))
@@ -67,6 +67,9 @@ exports.submitAnswer = async (req, res, next) => {
       answer,
       answer_mode,
       answer_duration,
+      answer_role,
+      // 注意：不能用 `Number(x) || -1`，追问下标 0 是合法值，会被误转成 -1
+      follow_up_index: follow_up_index === undefined || follow_up_index === null ? -1 : Number(follow_up_index),
       onChunk: (chunk) => {
         res.write(`data: ${JSON.stringify(chunk)}\n\n`)
       }

@@ -4,7 +4,7 @@
       <view class="stat-item glass-panel"><text class="num">{{ stats?.total_interviews || 0 }}</text><text class="label">面试次数</text></view>
       <view class="stat-item glass-panel"><text class="num">{{ stats?.total_practice_minutes || 0 }}</text><text class="label">练习分钟</text></view>
       <view class="stat-item glass-panel"><text class="num">{{ stats?.total_questions_answered || 0 }}</text><text class="label">答题总数</text></view>
-      <view class="stat-item glass-panel"><text class="num">{{ stats?.average_score || '--' }}</text><text class="label">平均分</text></view>
+      <view class="stat-item glass-panel"><text class="num">{{ stats?.average_score != null ? stats.average_score : '--' }}</text><text class="label">平均分</text></view>
     </view>
     <view class="card glass-panel">
       <text class="card-title">能力雷达</text>
@@ -27,12 +27,17 @@
       </view>
     </view>
 
-    <view v-if="!stats" class="loading">加载中...</view>
+    <view v-if="loadError" class="error-block">
+      <text class="error-tip">统计加载失败，请检查网络</text>
+      <view class="error-btn" hover-class="hover-press" @click="loadData">重新加载</view>
+    </view>
+    <view v-else-if="!stats" class="loading">加载中...</view>
   </view>
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed } from 'vue'
+import { onShow, onPullDownRefresh } from '@dcloudio/uni-app'
 import { useUserStore } from '@/store/modules/user'
 import ScoreRadar from '@/components/score-radar/score-radar.vue'
 import CalendarHeatmap from '@/components/calendar-heatmap/calendar-heatmap.vue'
@@ -41,6 +46,16 @@ import { getLineOption } from '@/utils/charts'
 
 const userStore = useUserStore()
 const stats = ref(null)
+const loadError = ref(false)
+
+const loadData = async () => {
+  loadError.value = false
+  try {
+    stats.value = await userStore.fetchStats()
+  } catch (e) {
+    loadError.value = true
+  }
+}
 
 const radarData = computed(() => {
   if (!stats.value?.dimension_scores) return []
@@ -67,8 +82,11 @@ const heatmapData = computed(() => {
 })
 const hasHeatmapData = computed(() => Object.keys(heatmapData.value).length > 0)
 
-onMounted(async () => {
-  stats.value = await userStore.fetchStats()
+// tab 页 onShow 每次切回都刷新（首页/我的统一行为），避免刚结束面试却看到旧数据
+onShow(loadData)
+onPullDownRefresh(async () => {
+  await loadData()
+  uni.stopPullDownRefresh()
 })
 </script>
 
@@ -84,4 +102,15 @@ onMounted(async () => {
 .heatmap-empty { margin-top: 16rpx; padding: 24rpx; text-align: center; background: $bg-muted; border-radius: $radius-sm; }
 .placeholder-text { font-size: 24rpx; color: $text-4; }
 .loading { text-align: center; padding: 100rpx; color: $text-3; }
+.error-block { display: flex; flex-direction: column; align-items: center; padding: 140rpx 40rpx; }
+.error-tip { font-size: 26rpx; color: $text-3; margin-bottom: 32rpx; }
+.error-btn {
+  padding: 16rpx 48rpx;
+  border-radius: $radius-pill;
+  background: $accent;
+  color: #fff;
+  font-size: 28rpx;
+  font-weight: $weight-semibold;
+}
+.hover-press { opacity: 0.7; }
 </style>

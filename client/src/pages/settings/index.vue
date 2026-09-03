@@ -306,7 +306,7 @@ const clearCache = () => {
       if (!res.confirm) return
       try {
         // 保留业务 key，只清临时数据
-        const safeKeys = ['token', 'userInfo', 'voiceBroadcast', 'haptic', 'fontSize', 'keepProgress', 'current_custom_questions', 'interview_progress', 'wxUserInfo']
+        const safeKeys = ['token', 'userInfo', 'voiceBroadcast', 'haptic', 'fontSize', 'keepProgress', 'current_custom_questions', 'custom_questions', 'mianba_privacy_agreed', 'interview_progress', 'wxUserInfo']
         const info = uni.getStorageInfoSync()
         ;(info.keys || []).forEach(k => {
           if (!safeKeys.includes(k)) { try { uni.removeStorageSync(k) } catch (e) {} }

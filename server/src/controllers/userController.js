@@ -2,34 +2,42 @@ const User = require('../models/User')
 const Interview = require('../models/Interview')
 const InterviewRound = require('../models/InterviewRound')
 const ScoreReport = require('../models/ScoreReport')
+const CustomQuestion = require('../models/CustomQuestion')
 const { success } = require('../utils/response')
 const aiService = require('../services/aiService')
 const logger = require('../utils/logger')
 
-/** 将日期转为 YYYY-MM-DD（本地时区） */
+// 统一按东八区（小程序用户所在时区）计算日期，避免 server 部署在 UTC 时统计日历/连续天数错位一天
+const TZ_OFFSET_MS = 8 * 60 * 60 * 1000
+
+/** 将日期转为东八区 YYYY-MM-DD */
 const toDateKey = (d) => {
   const date = d instanceof Date ? d : new Date(d)
-  const y = date.getFullYear()
-  const m = String(date.getMonth() + 1).padStart(2, '0')
-  const day = String(date.getDate()).padStart(2, '0')
+  const shifted = new Date(date.getTime() + TZ_OFFSET_MS)
+  const y = shifted.getUTCFullYear()
+  const m = String(shifted.getUTCMonth() + 1).padStart(2, '0')
+  const day = String(shifted.getUTCDate()).padStart(2, '0')
   return `${y}-${m}-${day}`
 }
 
 /**
  * 计算连续练习天数
- * 规则：若今天有练习则从今天起算，否则从昨天起算；向前连续存在则累加
+ * 规则：东八区「今天」有练习则从今天起算，否则从昨天起算；向前连续存在则累加
  */
 const calcStreak = (dateSet) => {
   if (!dateSet || dateSet.size === 0) return 0
-  const cursor = new Date()
-  if (!dateSet.has(toDateKey(cursor))) {
-    cursor.setDate(cursor.getDate() - 1)
-    if (!dateSet.has(toDateKey(cursor))) return 0
+  // 以东八区“今天”为基准（getUTCDate 前先把本地时间进位 +8h，等价于取 UTC+8 零点）
+  const cursor = new Date(Date.now() + TZ_OFFSET_MS)
+  cursor.setUTCHours(0, 0, 0, 0)
+  const toKey = (d) => `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`
+  if (!dateSet.has(toKey(cursor))) {
+    cursor.setUTCDate(cursor.getUTCDate() - 1)
+    if (!dateSet.has(toKey(cursor))) return 0
   }
   let streak = 0
-  while (dateSet.has(toDateKey(cursor))) {
+  while (dateSet.has(toKey(cursor))) {
     streak += 1
-    cursor.setDate(cursor.getDate() - 1)
+    cursor.setUTCDate(cursor.getUTCDate() - 1)
   }
   return streak
 }
@@ -112,7 +120,17 @@ exports.updateProfile = async (req, res, next) => {
     const { nickname, avatar_url, bio, target_positions, education_stage } = req.body
     const update = {}
     if (nickname !== undefined) update.nickname = String(nickname).slice(0, 30)
-    if (avatar_url !== undefined) update.avatar_url = String(avatar_url).slice(0, 500000) // 限制 base64 体积
+    if (avatar_url !== undefined) {
+      const avatar = String(avatar_url)
+      // 体积校验：超过 750KB（base64 字符数）直接拒绝。
+      // 再大就逼近 express.json 的 1mb body 上限，会在到达这里之前 413，给不了友好提示。
+      if (avatar.length > 750000) {
+        return res.status(400).json({
+          code: 400, message: '头像图片过大，请更换更小的图片', data: null
+        })
+      }
+      update.avatar_url = avatar.slice(0, 500000) // 双重保险限制 base64 体积
+    }
     if (bio !== undefined) update.bio = String(bio).slice(0, 200)
     if (target_positions !== undefined) update.target_positions = target_positions
     if (education_stage !== undefined) update.education_stage = education_stage
@@ -143,7 +161,9 @@ exports.clearMyData = async (req, res, next) => {
     await Promise.all([
       InterviewRound.deleteMany({ interview_id: { $in: ids } }),
       ScoreReport.deleteMany({ user_id: userId }),
-      Interview.deleteMany({ user_id: userId })
+      Interview.deleteMany({ user_id: userId }),
+      // 自定义题目也属用户数据，一并清空（隐私合规：可删除全部数据）
+      CustomQuestion.deleteMany({ user_id: userId })
     ])
 
     // 清理 Redis 中残留的进行中会话

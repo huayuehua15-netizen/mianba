@@ -1,8 +1,10 @@
 /**
- * 极简 Mock OpenAI 兼容服务（仅用于本地冒烟测试）
+ * 极简 Mock OpenAI 兼容服务（仅用于本地冒烟测试 / scripts/apiSmoke.js）
  * 监听指定端口，对 /v1/chat/completions 返回可解析的合法 JSON，
  * 用于验证 aiService.callChat -> openai SDK -> JSON 解析 -> 业务装配 的完整链路，
  * 不替换任何业务逻辑（prompts 中的真实逻辑由大模型在生产环境执行）。
+ *
+ * 本地启动后端指向它：AI_BASE_URL=http://127.0.0.1:8899/v1 npm run dev
  */
 const http = require('http')
 
@@ -36,17 +38,37 @@ const buildResponse = (messages) => {
     }
   }
 
-  // 回答处理：根据轮次决定 next_question / ending
-  if (last.includes('反馈类型') || last.includes('下一题') || last.includes('追问') || last.includes('feedback_type')) {
-    const isLast = last.includes('最后一轮') || /第\s*(\d+)\s*轮/.test(last) === false
+  // 回答处理：根据当前问题判定 next_question / ending / follow_up
+  if (last.includes('追问：')) {
+    // 用户在回答追问：返回 follow_up，验证「追问同轮」状态机
     return {
-      feedback_type: 'next_question',
-      content: '好的，接下来请谈谈你解决过的一个具体技术难点，以及你采取的措施和最终结果。',
-      should_follow_up: false,
-      question_type: '项目经历',
+      feedback_type: 'follow_up',
+      content: '不错，那如果再追问一层：这个方案的风险点和应急预案是什么？',
+      should_follow_up: true,
+      question_type: '追问',
       round_score: dims(),
-      round_comment: '回答结构清晰，建议补充量化结果。'
+      round_comment: '回答完整，可再补充风险预案。'
     }
+  }
+  if (last.includes('技术难点')) {
+    // 第2轮（技术难点题）：结束面试
+    return {
+      feedback_type: 'ending',
+      content: '好的，今天的面试就到这里。感谢你的时间，我们会尽快给你反馈。',
+      should_follow_up: false,
+      question_type: '结束语',
+      round_score: dims(),
+      round_comment: '回答结构清晰。'
+    }
+  }
+  // 其他（第1轮自我介绍等）：进入下一题
+  return {
+    feedback_type: 'next_question',
+    content: '好的，接下来请谈谈你解决过的一个具体技术难点，以及你采取的措施和最终结果。',
+    should_follow_up: false,
+    question_type: '项目经历',
+    round_score: dims(),
+    round_comment: '回答结构清晰，建议补充量化结果。'
   }
 
   // 默认：首题

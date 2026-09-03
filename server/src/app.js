@@ -41,6 +41,15 @@ app.get('/health', (req, res) => {
   })
 })
 
+// 数据库降级护栏：MongoDB 不可用时业务接口瞬时返回 503，
+// 避免 mongoose 默认 buffer 30s 后才报错的「假挂起」（用户看到的是长时间无响应）
+app.use('/api/v1', (req, res, next) => {
+  if (isDBDegraded()) {
+    return res.status(503).json({ code: 503, message: '服务正在连接数据库，请稍后重试', data: null })
+  }
+  next()
+})
+
 // 路由
 app.use('/api/v1', routes)
 

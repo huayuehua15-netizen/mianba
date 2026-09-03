@@ -138,6 +138,7 @@
 
 <script setup>
 import { ref, computed, onMounted, onUnmounted } from 'vue'
+import { onLoad } from '@dcloudio/uni-app'
 import { useInterviewStore } from '@/store/modules/interview'
 import { getPositions } from '@/api/position'
 
@@ -177,6 +178,8 @@ const categories = ref(['全部'])
 const activeCategory = ref('全部')
 const loadError = ref(false)
 const starting = ref(false)
+// 分类兜底：接口失败/数据为空时也至少有完整分类可点，避免只剩「全部」一个空壳
+const FALLBACK_CATEGORIES = ['全部', '技术', '产品', '运营', '市场', '专升本专业', '考研专业']
 
 const displayedPositions = computed(() => {
   if (activeCategory.value === '全部') return positions.value
@@ -187,7 +190,7 @@ const canStart = computed(() => !!form.value.position_name)
 
 const changeRounds = (delta) => {
   const next = form.value.total_rounds + delta
-  if (next >= 3 && next <= 20) form.value.total_rounds = next
+  if (next >= 3 && next <= 15) form.value.total_rounds = next
 }
 
 const toggleAnswerMode = (e) => {
@@ -224,16 +227,24 @@ const startInterview = async () => {
   try {
     uni.showLoading({ title: '正在准备面试...', mask: true })
     const payload = { ...form.value }
-    // 若来自"自定义题目"，携带题目进入面试
+    // 若来自"自定义题目"，携带题目进入面试。
+    // 注意：只读不删——创建成功后才清，创建失败（网络/超时）时保留题组便于重试，避免用户重填
+    let usedCustomQuestions = false
     const custom = uni.getStorageSync('current_custom_questions')
     if (custom) {
       try {
-        payload.custom_questions = JSON.parse(custom)
-        payload.position_name = payload.custom_questions.position_name || payload.position_name
+        const item = typeof custom === 'string' ? JSON.parse(custom) : custom
+        // 后端期望 string[]，自定义题页存的是 { position_name, questions: [] }，这里只取数组
+        if (Array.isArray(item?.questions) && item.questions.length > 0) {
+          payload.custom_questions = item.questions
+          payload.position_name = item.position_name || payload.position_name
+          usedCustomQuestions = true
+        }
       } catch (e) { /* 忽略解析异常 */ }
-      uni.removeStorageSync('current_custom_questions')
     }
     await interviewStore.startInterview(payload)
+    // 创建成功：本次题组已随面试提交，清掉本地暂存
+    if (usedCustomQuestions) uni.removeStorageSync('current_custom_questions')
     // 语音不可用时强制回落文字模式，避免进入面试页后是语音盘却用不了
     interviewStore.answerMode = voiceAvailable.value ? payload.answer_mode : 'text'
     uni.hideLoading()
@@ -251,9 +262,12 @@ const reloadPositions = async () => {
     const res = await getPositions({})
     positions.value = res || []
     const cats = Array.from(new Set((res || []).map(p => p.category).filter(Boolean)))
-    categories.value = ['全部', ...cats]
+    categories.value = cats.length ? ['全部', ...cats] : FALLBACK_CATEGORIES
     loadError.value = false
   } catch (e) {
+    // 接口失败：分类仍有完整兜底，岗位重试按钮继续可点
+    categories.value = FALLBACK_CATEGORIES
+    loadError.value = true
     uni.showToast({ title: '加载失败，请检查网络', icon: 'none' })
   }
 }
@@ -265,6 +279,18 @@ const onPositionSelected = (payload) => {
   form.value.position_id = payload.id || ''
   expanded.value = false
 }
+
+// AI Skill 等外部入口带参直达（如 ?position_name=Java开发&difficulty=hard&total_rounds=5）：
+// 旧实现只读 storage（quick_position），URL 参数全部丢弃，跳转后表单仍是空的
+onLoad((options = {}) => {
+  if (options.position_name) form.value.position_name = decodeURIComponent(options.position_name)
+  if (options.interview_type && interviewTypes.some(t => t.value === options.interview_type)) {
+    form.value.interview_type = options.interview_type
+  }
+  if (['easy', 'medium', 'hard'].includes(options.difficulty)) form.value.difficulty = options.difficulty
+  const rounds = Number(options.total_rounds)
+  if (rounds >= 3 && rounds <= 15) form.value.total_rounds = rounds
+})
 
 onMounted(async () => {
   // 检测语音插件可用性：未开通/未声明时隐藏语音开关
@@ -291,10 +317,27 @@ onMounted(async () => {
     const res = await getPositions({})
     positions.value = res || []
     const cats = Array.from(new Set((res || []).map(p => p.category).filter(Boolean)))
-    categories.value = ['全部', ...cats]
+    categories.value = cats.length ? ['全部', ...cats] : FALLBACK_CATEGORIES
     loadError.value = false
   } catch (e) {
     loadError.value = true
+    categories.value = FALLBACK_CATEGORIES
+  }
+
+  // 首页「热门岗位」直达：自动选中并展开，少一步“重新选岗”
+  const quick = uni.getStorageSync('quick_position')
+  if (quick) {
+    try {
+      const item = typeof quick === 'string' ? JSON.parse(quick) : quick
+      if (item?.name) {
+        form.value.position_name = item.name
+        form.value.position_id = item.id || ''
+        // 尝试把分类也切到该岗位对应分类，让列表聚焦
+        const p = positions.value.find(x => x._id === item.id || x.name === item.name)
+        if (p?.category) activeCategory.value = p.category
+      }
+    } catch (e) { /* 解析失败忽略 */ }
+    uni.removeStorageSync('quick_position')
   }
 })
 

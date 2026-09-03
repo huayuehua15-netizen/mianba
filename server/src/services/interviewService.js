@@ -87,9 +87,15 @@ exports.createInterview = async (params) => {
 
 /**
  * 处理用户回答
+ * @param {Object} params
+ * @param {string} params.answer_role  'main'（主问题回答，默认）| 'follow_up'（追问回答）
+ * @param {number} params.follow_up_index  answer_role='follow_up' 时的追问下标
  */
 exports.processAnswer = async (params) => {
-  const { interview_id, user_id, round_number, answer, answer_mode, answer_duration, onChunk } = params
+  const {
+    interview_id, user_id, round_number, answer, answer_mode, answer_duration,
+    answer_role = 'main', follow_up_index = -1, onChunk
+  } = params
 
   // 获取面试信息
   const interview = await Interview.findById(interview_id)
@@ -113,7 +119,8 @@ exports.processAnswer = async (params) => {
         question: r.question,
         question_type: r.question_type,
         user_answer: r.user_answer,
-        follow_up_count: r.follow_up_count || 0
+        follow_up_count: r.follow_up_count || 0,
+        follow_ups: r.follow_ups || []
       })),
       custom_questions: [],
       history_summary: ''
@@ -122,6 +129,34 @@ exports.processAnswer = async (params) => {
 
   const currentRoundData = session.rounds[round_number - 1]
   if (!currentRoundData) throw new BadRequestError('轮次不存在')
+  // 轮次一致性校验：只接受「当前轮次」的作答，杜绝跳轮/乱序提交覆盖数据。
+  // 追问属于同一轮（round_number 不变），此判断天然兼容。
+  if (Number(round_number) !== Number(session.current_round)) {
+    throw new BadRequestError('轮次不匹配，请刷新后重试')
+  }
+
+  // 追问回答：确定本轮要接到的追问问题（AI 上下文用追问本身，而非主问题）
+  let answerQuestion = currentRoundData.question
+  let answerQuestionType = currentRoundData.question_type
+  if (answer_role === 'follow_up') {
+    let fu = Array.isArray(currentRoundData.follow_ups)
+      ? currentRoundData.follow_ups[follow_up_index]
+      : null
+    // 兜底：会话（Redis）可能是旧快照、或进程重启后从 DB 重建时漏了本轮追问，
+    // 直接查 DB 的最新 follow_ups，避免「追问不存在」误杀正常作答
+    if (!fu) {
+      const dbRound = await InterviewRound.findOne({ interview_id, round_number })
+      const dbFu = dbRound?.follow_ups?.[follow_up_index]
+      if (dbFu) {
+        fu = dbFu
+        if (!Array.isArray(currentRoundData.follow_ups)) currentRoundData.follow_ups = []
+        currentRoundData.follow_ups[follow_up_index] = dbFu
+      }
+    }
+    if (!fu) throw new BadRequestError('追问不存在，请刷新后重试')
+    answerQuestion = fu.question
+    answerQuestionType = '追问'
+  }
 
   // 调用AI处理回答
   const aiResult = await aiService.processAnswer({
@@ -132,8 +167,8 @@ exports.processAnswer = async (params) => {
     interview_type: interview.interview_type,
     difficulty: interview.difficulty,
     interviewer_persona: interview.interviewer_persona,
-    question: currentRoundData.question,
-    question_type: currentRoundData.question_type,
+    question: answerQuestion,
+    question_type: answerQuestionType,
     user_answer: answer,
     answer_duration,
     follow_up_count: currentRoundData.follow_up_count || 0,
@@ -155,35 +190,47 @@ exports.processAnswer = async (params) => {
     aiResult.question_type = '自定义'
   }
 
-  // 更新当前轮次
-  await InterviewRound.findOneAndUpdate(
-    { interview_id, round_number },
-    {
-      user_answer: answer,
-      answer_duration_seconds: answer_duration,
-      ai_feedback: aiResult.content,
-      round_score: aiResult.round_score,
-      round_comment: aiResult.round_comment
-    }
-  )
-  currentRoundData.user_answer = answer
-
-  // 流式推送结果
-  if (onChunk) {
-    onChunk({ type: aiResult.feedback_type, content: aiResult.content, round_number })
+  // 更新答案：追问回答只写回 follow_ups[].user_answer，主回答才更新主字段与评分
+  if (answer_role === 'follow_up') {
+    const target = Array.isArray(currentRoundData.follow_ups) ? currentRoundData.follow_ups[follow_up_index] : null
+    if (!target) throw new BadRequestError('追问不存在，请刷新后重试')
+    target.user_answer = answer
+    await InterviewRound.findOneAndUpdate(
+      { interview_id, round_number },
+      { $set: { [`follow_ups.${follow_up_index}.user_answer`]: answer } }
+    )
+  } else {
+    // 更新当前轮次（主回答）
+    await InterviewRound.findOneAndUpdate(
+      { interview_id, round_number },
+      {
+        user_answer: answer,
+        answer_duration_seconds: answer_duration,
+        ai_feedback: aiResult.content,
+        round_score: aiResult.round_score,
+        round_comment: aiResult.round_comment
+      }
+    )
+    currentRoundData.user_answer = answer
   }
 
-  // 根据反馈类型处理
-  if (aiResult.feedback_type === 'follow_up' && aiResult.should_follow_up) {
-    // 追问：添加到当前轮次的追问列表
+  // 流式推送结果（触发前端状态机）。
+  // 注意带上 question_type：前端按此展示题目类型标签并写报告，缺少会全部落入「专业知识」
+  if (onChunk) {
+    onChunk({ type: aiResult.feedback_type, content: aiResult.content, round_number, question_type: aiResult.question_type || null })
+  }
+
+  // 根据反馈类型处理（追问/主回答统一走这里）
+  if (aiResult.feedback_type === 'follow_up') {
+    // 追问：添加到当前轮次的追问列表（AI 内部已做每轮最多 2 次追问的钳制）
     currentRoundData.follow_up_count = (currentRoundData.follow_up_count || 0) + 1
     currentRoundData.follow_ups = currentRoundData.follow_ups || []
-    currentRoundData.follow_ups.push({ question: aiResult.content })
+    currentRoundData.follow_ups.push({ question: aiResult.content, user_answer: '' })
 
     await InterviewRound.findOneAndUpdate(
       { interview_id, round_number },
       {
-        $push: { follow_ups: { question: aiResult.content } },
+        $push: { follow_ups: { question: aiResult.content, user_answer: '' } },
         $inc: { follow_up_count: 1 }
       }
     )
@@ -194,14 +241,15 @@ exports.processAnswer = async (params) => {
       logger.warn(`轮次已达上限，强制结束: interview=${interview_id}, round=${round_number}/${interview.total_rounds}`)
       aiResult.feedback_type = 'ending'
       aiResult.content = aiResult.content || '好的，今天的面试到此结束。感谢你的回答，请稍候查看你的面试报告。'
-      await Interview.findByIdAndUpdate(interview_id, {
-        status: 'completed',
-        completed_rounds: round_number,
-        completed_at: new Date(),
-        duration_seconds: Math.floor((Date.now() - interview.started_at.getTime()) / 1000)
-      })
-      // 异步生成评分报告
-      scoreService.generateReport(interview_id, user_id).catch(err => logger.error('生成报告失败', err))
+      // 与普通 ending 一致：先出报告，报告成功后才标记 completed（失败保留 in_progress 可重试）
+      scoreService.generateReport(interview_id, user_id)
+        .then(() => Interview.findByIdAndUpdate(interview_id, {
+          status: 'completed',
+          completed_rounds: round_number,
+          completed_at: new Date(),
+          duration_seconds: Math.floor((Date.now() - interview.started_at.getTime()) / 1000)
+        }))
+        .catch(err => logger.error(`强制结束时报告生成失败，面试保持进行中可重试: interview=${interview_id}, ${err.message}`))
     } else {
       // 下一题：创建新一轮
       const nextRound = round_number + 1
@@ -209,28 +257,37 @@ exports.processAnswer = async (params) => {
       session.rounds.push({
         question: aiResult.content,
         question_type: aiResult.question_type,
-        follow_up_count: 0
+        follow_up_count: 0,
+        follow_ups: []
       })
 
-      await InterviewRound.create({
-        interview_id,
-        round_number: nextRound,
-        question: aiResult.content,
-        question_type: aiResult.question_type
-      })
+      // 并发防重：双提交（连点/断线重发）可能同时对同一轮次 create 撞唯一索引 E11000。
+      // 用 upsert + $setOnInsert 保证轮次只创建一次，先到的写入生效，后续请求静默复用。
+      await InterviewRound.updateOne(
+        { interview_id, round_number: nextRound },
+        {
+          $setOnInsert: {
+            question: aiResult.content,
+            question_type: aiResult.question_type || '专业知识'
+          }
+        },
+        { upsert: true }
+      )
 
       await Interview.findByIdAndUpdate(interview_id, { completed_rounds: round_number })
     }
   } else if (aiResult.feedback_type === 'ending') {
-    // 结束面试
-    await Interview.findByIdAndUpdate(interview_id, {
-      status: 'completed',
-      completed_rounds: round_number,
-      completed_at: new Date(),
-      duration_seconds: Math.floor((Date.now() - interview.started_at.getTime()) / 1000)
-    })
-    // 异步生成评分报告
-    scoreService.generateReport(interview_id, user_id).catch(err => logger.error('生成报告失败', err))
+    // 结束面试：先异步生成报告，报告成功后再把面试标记为 completed。
+    // 若报告生成失败，面试保持「进行中」，用户可重新结束/从报告页重试，
+    // 避免出现「状态已完成但报告永远缺失」的悬挂态。
+    scoreService.generateReport(interview_id, user_id)
+      .then(() => Interview.findByIdAndUpdate(interview_id, {
+        status: 'completed',
+        completed_rounds: round_number,
+        completed_at: new Date(),
+        duration_seconds: Math.floor((Date.now() - interview.started_at.getTime()) / 1000)
+      }))
+      .catch(err => logger.error(`结束流程报告生成失败，面试保持进行中可重试: interview=${interview_id}, ${err.message}`))
   }
 
   // 更新历史摘要（简化：保留最近3轮问答）
@@ -251,18 +308,23 @@ exports.completeInterview = async (interview_id, user_id) => {
   if (!interview) throw new NotFoundError('面试不存在')
   if (interview.user_id.toString() !== user_id.toString()) throw new ForbiddenError('无权访问')
 
+  // 核心顺序：先成功生成报告，再标记 completed。
+  // 报告生成失败时保持 in_progress，用户可重新点击结束重试，
+  // 避免「状态已结束但报告永远缺失」的悬挂态（旧实现在改状态后才生成报告）。
   if (interview.status === 'in_progress') {
+    const report = await scoreService.generateReport(interview_id, user_id)
     await Interview.findByIdAndUpdate(interview_id, {
       status: 'completed',
       completed_at: new Date(),
       duration_seconds: Math.floor((Date.now() - interview.started_at.getTime()) / 1000)
     })
+    await aiService.sessionManager.deleteSession(interview_id)
+    return { interview_id, report_id: report._id, status: 'completed' }
   }
 
-  // 生成报告
+  // 已结束但报告缺失（历史遗留/上次生成失败）：补一次生成
   const report = await scoreService.generateReport(interview_id, user_id)
   await aiService.sessionManager.deleteSession(interview_id)
-
   return { interview_id, report_id: report._id, status: 'completed' }
 }
 
@@ -270,16 +332,19 @@ exports.completeInterview = async (interview_id, user_id) => {
  * 获取面试列表
  */
 exports.getInterviewList = async (user_id, page, page_size) => {
-  const skip = (page - 1) * page_size
+  // 钳制分页参数：防止异常入参（page=0 负偏移、page_size 过大拖垮查询）
+  const safePage = Math.max(1, Number(page) || 1)
+  const safeSize = Math.min(50, Math.max(1, Number(page_size) || 20))
+  const skip = (safePage - 1) * safeSize
   const [list, total] = await Promise.all([
     Interview.find({ user_id })
       .sort({ started_at: -1 })
       .skip(skip)
-      .limit(page_size)
+      .limit(safeSize)
       .select('_id position_name interview_type difficulty total_rounds completed_rounds status started_at duration_seconds total_score grade'),
     Interview.countDocuments({ user_id })
   ])
-  return { list, total, page, page_size }
+  return { list, total, page: safePage, page_size: safeSize }
 }
 
 /**
@@ -308,6 +373,7 @@ exports.deleteInterview = async (interview_id, user_id) => {
     ScoreReport.deleteOne({ interview_id }),
     Interview.deleteOne({ _id: interview_id })
   ])
-  await aiService.sessionManager.deleteSession(interview_id)
+  // Redis 会话清理失败不应让删除接口报错（DB 已删，仅残留缓存）
+  await aiService.sessionManager.deleteSession(interview_id).catch(() => {})
   return { interview_id, deleted: true }
 }

@@ -3,6 +3,7 @@ const Interview = require('../models/Interview')
 const InterviewRound = require('../models/InterviewRound')
 const aiService = require('./aiService')
 const logger = require('../utils/logger')
+const { ForbiddenError, NotFoundError } = require('../utils/errors')
 
 // 五维权重（文档 §7.5.2）：表达逻辑25% 专业深度30% 应变能力20% 流畅度15% 结构完整性10%
 const DIMENSIONS = ['expression_logic', 'professional_depth', 'adaptability', 'fluency', 'structure_completeness']
@@ -50,10 +51,35 @@ const calcDimensionAverages = (scoredRounds) => {
 /**
  * 生成评分报告
  */
+// 进程内「报告生成中」集合：并发请求避免重复触发 AI 生成（多实例部署下唯一索引仍为最后防线）
+const generatingReports = new Set()
+
 exports.generateReport = async (interview_id, user_id) => {
   // 检查是否已存在报告
   const existing = await ScoreReport.findOne({ interview_id })
   if (existing) return existing
+
+  // 并发防重：同一 interview 同一时刻只允许一个生成任务
+  if (generatingReports.has(String(interview_id))) {
+    // 稍候片刻再查一次（生成通常 30-60s，这里等 1.5s 后重试）
+    await new Promise(resolve => setTimeout(resolve, 1500))
+    const retried = await ScoreReport.findOne({ interview_id })
+    if (retried) return retried
+    // 仍在生成中则直接抛错，提示用户稍后查看，避免无限等
+    throw new Error('报告正在生成中，请稍后查看')
+  }
+  generatingReports.add(String(interview_id))
+  try {
+    return await _generateReport(interview_id, user_id)
+  } finally {
+    generatingReports.delete(String(interview_id))
+  }
+}
+
+/**
+ * 真正执行报告生成（generateReport 已做并发防重）
+ */
+const _generateReport = async (interview_id, user_id) => {
 
   const interview = await Interview.findById(interview_id)
   if (!interview) throw new Error('面试不存在')
@@ -165,11 +191,20 @@ exports.generateReport = async (interview_id, user_id) => {
  * 获取报告
  */
 exports.getReport = async (interview_id, user_id) => {
+  // 归属校验：报告/面试必须属于该用户，防止越权读取他人报告（分享链接/ID 透传）
+  const interview = await Interview.findById(interview_id)
+  if (!interview) throw new NotFoundError('面试不存在')
+  if (interview.user_id.toString() !== user_id.toString()) {
+    throw new ForbiddenError('无权访问此报告')
+  }
+
   let report = await ScoreReport.findOne({ interview_id })
-  if (!report) {
-    // 报告尚未生成，触发生成
+  if (!report && interview.status === 'completed') {
+    // 面试已结束但报告缺失（上次生成失败 / 历史遗留）：触发生成
     report = await exports.generateReport(interview_id, user_id)
   }
+  // 面试进行中：不生成，避免用不完整对话产出「半成品报告」且之后永不重算。
+  // 报告页本身有「报告还没准备好 → 重新加载」的恢复出口。
   return report
 }
 

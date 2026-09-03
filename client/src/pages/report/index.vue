@@ -40,9 +40,10 @@
           <view v-for="(dim, key) in report.dimension_scores" :key="key" class="dimension-item">
             <text class="dim-name">{{ dimensionLabels[key] }}</text>
             <view class="dim-bar-wrap">
-              <view class="dim-bar" :style="{ width: (dim.score * 10) + '%' }"></view>
+              <!-- 防御：个别维度缺分时按 0 渲染，避免空条宽或 NaN 撑爆布局 -->
+              <view class="dim-bar" :style="{ width: Math.min(100, Math.max(0, Number(dim.score) || 0) * 10) + '%' }"></view>
             </view>
-            <text class="dim-score">{{ dim.score }}/10</text>
+            <text class="dim-score">{{ dim.score || 0 }}/10</text>
           </view>
         </view>
       </view>
@@ -50,6 +51,9 @@
       <!-- 核心优点 -->
       <view class="card glass-panel">
         <text class="card-title">核心优点</text>
+        <view v-if="!report.strengths || report.strengths.length === 0" class="tab-empty">
+          <text class="tab-empty-text">暂无内容</text>
+        </view>
         <view v-for="(item, idx) in report.strengths" :key="idx" class="list-item">
           <text class="item-index">{{ idx + 1 }}</text>
           <text class="item-text">{{ item }}</text>
@@ -59,6 +63,9 @@
       <!-- 待改进 -->
       <view class="card glass-panel">
         <text class="card-title">待改进</text>
+        <view v-if="!report.weaknesses || report.weaknesses.length === 0" class="tab-empty">
+          <text class="tab-empty-text">暂无内容</text>
+        </view>
         <view v-for="(item, idx) in report.weaknesses" :key="idx" class="list-item">
           <text class="item-index weakness">{{ idx + 1 }}</text>
           <text class="item-text">{{ item }}</text>
@@ -81,6 +88,10 @@
         </view>
 
         <view v-if="activeTab === 'comments'" class="tab-content">
+          <!-- AI 偶发不返回逐题点评时给出空态，而不是一片空白 -->
+          <view v-if="!report.round_comments || report.round_comments.length === 0" class="tab-empty">
+            <text class="tab-empty-text">暂无逐题点评，看看下面的改进建议吧</text>
+          </view>
           <view v-for="item in report.round_comments" :key="item.round_number" class="round-comment">
             <view class="round-header">
               <text class="round-num">第{{ item.round_number }}题</text>
@@ -91,6 +102,9 @@
         </view>
 
         <view v-else class="tab-content">
+          <view v-if="!report.suggestions || report.suggestions.length === 0" class="tab-empty">
+            <text class="tab-empty-text">暂无建议</text>
+          </view>
           <view v-for="(item, idx) in report.suggestions" :key="idx" class="suggestion-item">
             <text class="suggestion-text">{{ item }}</text>
           </view>
@@ -99,6 +113,11 @@
             <text class="rec-text">{{ report.next_recommendation }}</text>
           </view>
         </view>
+      </view>
+
+      <!-- AI 免责声明：报告为 AI 生成内容，仅作学习参考 -->
+      <view class="ai-disclaimer">
+        <text>本报告由 AI 生成，仅供学习参考，不构成任何录用或评价依据</text>
       </view>
 
       <!-- 底部操作 -->
@@ -132,7 +151,7 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import ScoreCircle from '@/components/score-circle/score-circle.vue'
 import ScoreRadar from '@/components/score-radar/score-radar.vue'
@@ -161,7 +180,7 @@ const dimensionScores = computed(() => {
   if (!report.value?.dimension_scores) return []
   return Object.entries(report.value.dimension_scores).map(([key, val]) => ({
     name: dimensionLabels[key] || key,
-    score: val.score
+    score: Number(val?.score) || 0
   }))
 })
 
@@ -244,6 +263,20 @@ onLoad((options) => {
 .next-recommendation { margin-top: 20rpx; padding: 16rpx; background: $accent-soft; border-radius: $radius-sm; }
 .rec-label { font-size: 24rpx; color: $accent; font-weight: $weight-semibold; }
 .rec-text { font-size: 26rpx; color: $ink; }
+.tab-empty { padding: 40rpx 0; text-align: center; }
+.tab-empty-text { font-size: 26rpx; color: $text-3; }
+
+/* AI 免责声明：页脚上方灰字 */
+.ai-disclaimer {
+  padding: 24rpx 48rpx 8rpx;
+  text-align: center;
+}
+.ai-disclaimer text {
+  font-size: 20rpx;
+  color: #B8B4CA;
+  line-height: 1.5;
+  letter-spacing: 0.5rpx;
+}
 /* fixed 底栏必须避开 iPhone 底部小黑条，否则按钮被 home indicator 压住 */
 .footer {
   position: fixed;

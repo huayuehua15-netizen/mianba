@@ -16,6 +16,12 @@ const logger = require('../../utils/logger')
 
 const run = async () => {
   try {
+    // 安全保护：种子脚本会清空重建岗位/题库，禁止在意外环境（生产）执行
+    if (process.env.NODE_ENV === 'production') {
+      logger.error('禁止在生产环境运行种子脚本（会清空线上岗位与题库）')
+      process.exit(1)
+    }
+
     await connectDB()
     logger.info('开始导入种子数据...')
 

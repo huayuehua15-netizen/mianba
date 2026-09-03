@@ -78,7 +78,9 @@ export const useInterviewStore = defineStore('interview', {
           })
           if (!dataStr) continue
           let parsed
-          try { parsed = JSON.parse(dataStr) } catch (e) { return }
+          // 单帧解析失败只跳过该帧（continue），不能 return 中断后续帧，
+          // 否则一个坏帧会吞掉后面的 complete 事件，面试静默卡住
+          try { parsed = JSON.parse(dataStr) } catch (e) { continue }
           if (eventName === 'complete') {
             completeResult = parsed
           } else if (eventName === 'error') {
@@ -91,14 +93,18 @@ export const useInterviewStore = defineStore('interview', {
       }
 
       try {
+        // 追问回答：明确告诉后端是 follow_up 答案，后端据此写 follow_ups[].user_answer，不覆盖主问题答案
+        const payload = {
+          round_number: this.currentRound,
+          answer,
+          answer_mode: this.answerMode,
+          answer_duration: answerDuration,
+          answer_role: this.awaitingFollowUp && this.followUpIndex >= 0 ? 'follow_up' : 'main',
+          follow_up_index: this.awaitingFollowUp && this.followUpIndex >= 0 ? this.followUpIndex : -1
+        }
         await submitAnswer(
           this.currentInterview.interview_id,
-          {
-            round_number: this.currentRound,
-            answer,
-            answer_mode: this.answerMode,
-            answer_duration: answerDuration
-          },
+          payload,
           parseSSE
         )
 

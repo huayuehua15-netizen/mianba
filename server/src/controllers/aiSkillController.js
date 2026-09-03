@@ -13,8 +13,6 @@
  * 身份解析：微信 AI 平台会透传 openid（body.openid / body.params.openid / header x-wx-openid）。
  * 解析不到时按「游客态」处理，仅返回跳转指令，让用户在小程序内完成登录后继续。
  */
-const jwt = require('jsonwebtoken')
-const config = require('../config')
 const User = require('../models/User')
 const Interview = require('../models/Interview')
 const ScoreReport = require('../models/ScoreReport')
@@ -42,8 +40,15 @@ const pickParams = (req) => ({
 
 /**
  * 解析调用方身份
+ *
+ * 安全说明：openid 必须来自微信 AI 平台透传（header x-wx-openid / body.openid）。
+ * 生产部署时本组接口必须只暴露在微信 AI 平台校验过的网关上（云托管/API 网关），
+ * 禁止把该路由裸露在公网直连，否则他人可伪造 openid 越权读取/代付 token。
+ * 这里再加一道格式校验：微信 openid 为 28 位左右的字母数字组合，非该格式一律按游客处理。
  * @returns {Promise<{ user: Object|null, openid: string }>}
  */
+const WX_OPENID_RE = /^[a-zA-Z0-9_-]{16,64}$/
+
 const resolveUser = async (req) => {
   const params = pickParams(req)
   const openid =
@@ -52,7 +57,7 @@ const resolveUser = async (req) => {
     params.user_openid ||
     ''
 
-  if (!openid) return { user: null, openid: '' }
+  if (!openid || !WX_OPENID_RE.test(openid)) return { user: null, openid: '' }
 
   // 已存在则复用，不存在则创建（微信AI入口首次触达即建档）
   let user = await User.findOne({ openid })
@@ -62,10 +67,6 @@ const resolveUser = async (req) => {
   }
   return { user, openid }
 }
-
-/** 生成小程序登录态 token，便于跳转后免登录续接 */
-const signToken = (userId) =>
-  jwt.sign({ userId: String(userId) }, config.jwt.secret, { expiresIn: config.jwt.expiresIn })
 
 const difficultyLabel = (d) => ({ easy: '简单', medium: '中等', hard: '困难' }[d] || '中等')
 
@@ -120,8 +121,7 @@ exports.startInterview = async (req, res) => {
       page_path: `/pages/interview/index?id=${result.interview_id}`,
       params: {
         interview_id: String(result.interview_id),
-        first_question: result.first_question,
-        token: signToken(user._id)
+        first_question: result.first_question
       },
       reply: `好的，已为你创建${position}的模拟面试，共${rounds}轮，${difficultyLabel(difficulty)}难度。第一个问题是：${result.first_question}`
     })
@@ -173,16 +173,13 @@ exports.quickPractice = async (req, res) => {
       question_type = generated.question_type || question_type
     }
 
-    const { user } = await resolveUser(req)
-
     res.json({
       action: 'navigate',
       page_path: `/pages/quick-practice/index?question=${encodeURIComponent(question)}&question_type=${encodeURIComponent(question_type)}&position_name=${encodeURIComponent(position)}`,
       params: {
         question,
         question_type,
-        position_name: position,
-        ...(user ? { token: signToken(user._id) } : {})
+        position_name: position
       },
       reply: `来练一道${position ? position + '的' : ''}${question_type}题：${question}\n\n你可以直接在这里说出答案，我来点评；也可以点击卡片进入小程序练习。`
     })
@@ -307,8 +304,7 @@ exports.getPracticeStats = async (req, res) => {
       params: {
         total_interviews: interviews.length,
         average_score: avgScore,
-        total_practice_minutes: totalMinutes,
-        token: signToken(user._id)
+        total_practice_minutes: totalMinutes
       },
       reply: parts.filter(Boolean).join('')
     })

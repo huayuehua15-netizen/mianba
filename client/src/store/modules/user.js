@@ -4,6 +4,11 @@ import { login as apiLogin, getUserStats, updateProfile } from '@/api/user'
 // 并发去重：多个页面同时触发登录时，共享同一次请求，避免重复 wx.login / 重复建号
 let loginPromise = null
 
+// 「已退出登录」标记：设置后不再静默自动登录（微信 openid 无感重登会让「退出登录」形同虚设），
+// 直到用户显式登录（wxLogin(true)）才会清除标记重新建档
+const LOGGED_OUT_KEY = 'mianba_logged_out'
+const isLoggedOutMarked = () => uni.getStorageSync(LOGGED_OUT_KEY) === '1'
+
 export const useUserStore = defineStore('user', {
   state: () => ({
     userInfo: null,
@@ -27,9 +32,13 @@ export const useUserStore = defineStore('user', {
     },
 
     // 微信登录（真机/开发者工具：wx.login 拿 code → 后端换 openid → 拿 JWT）
-    async wxLogin() {
+    // force=true 表示「用户显式操作登录」：清除退出标记，重新走登录流程
+    async wxLogin(force = false) {
       if (this.token) return { token: this.token, user: this.userInfo }
       if (loginPromise) return loginPromise
+
+      // 用户手动退出后：未显式操作前，不再无感自动登录（force 由登录按钮/取消退出跳转触发）
+      if (!force && isLoggedOutMarked()) return null
 
       // 真机调试/弱网下常见 ERR_NETWORK_CHANGED / request:fail，仅对网络类错误自动重试（最多 3 次、指数退避）
       const isNetworkError = (err) => {
@@ -61,6 +70,7 @@ export const useUserStore = defineStore('user', {
             this.userInfo = res.user
             uni.setStorageSync('token', res.token)
             uni.setStorageSync('userInfo', res.user)
+            uni.removeStorageSync(LOGGED_OUT_KEY) // 登录成功即清除「已退出」标记
             return res
           } catch (err) {
             lastErr = err
@@ -112,6 +122,8 @@ export const useUserStore = defineStore('user', {
       this.stats = null
       uni.removeStorageSync('token')
       uni.removeStorageSync('userInfo')
+      // 标记退出：本次会话内（App 未冷启动）不再无感自动登录，除非用户显式登录
+      uni.setStorageSync(LOGGED_OUT_KEY, '1')
     }
   }
 })

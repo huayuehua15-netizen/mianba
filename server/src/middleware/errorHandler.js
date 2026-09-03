@@ -24,6 +24,11 @@ module.exports = function errorHandler(err, req, res, next) {
     return res.status(400).json(error(CODES.BAD_REQUEST, '无效的ID格式'))
   }
 
+  // 请求体超限（express.json limit）：413，给用户可操作的提示而非笼统的服务器错误
+  if (err.type === 'entity.too.large' || err.status === 413) {
+    return res.status(413).json(error(CODES.BAD_REQUEST, '上传内容过大，请压缩后重试'))
+  }
+
   // Mongo 唯一索引冲突
   if (err.code === 11000) {
     return res.status(400).json(error(CODES.BAD_REQUEST, '数据已存在'))

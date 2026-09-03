@@ -46,6 +46,11 @@
         <text class="empty-tip">面霸君正在准备开场白...</text>
       </view>
 
+      <!-- AI 免责声明：置顶常驻，回答由大模型实时生成，仅供模拟练习参考 -->
+      <view class="ai-disclaimer">
+        <text>AI 模拟面试 · 以上回复与评分由 AI 生成，仅供学习参考，不构成任何官方录用依据</text>
+      </view>
+
       <view
         v-for="(round, idx) in interviewStore.rounds"
         :key="idx"
@@ -136,14 +141,15 @@
         <text class="timer-text">{{ formatTime(timer) }}</text>
       </view>
 
-      <!-- 主输入行：[模式切换 icon] [输入/按住说话] [发送]
+      <!-- 统一输入条：一个圆角胶囊内排 模式钮 + 输入/语音 + 发送键（AI 对话产品标准构图）。
            关键：input 必须用 <view> 包一层，否则微信小程序原生 input 在 flex 容器里会换行独占一行 -->
-      <view class="input-row">
-        <!-- 模式切换：纯图标圆钮（无文字标签），文字模式显示话筒（点击转语音），语音模式显示键盘（点击转文字） -->
+      <view class="composer" :class="{ focused: inputFocused }">
+        <!-- 模式切换：文字模式显示话筒（点击转语音），语音模式显示键盘（点击转文字）；AI 处理期间禁用防误触 -->
         <view
           class="mode-btn"
+          :class="{ disabled: interviewStore.isLoading }"
           hover-class="hover-press"
-          @click="setMode(interviewStore.answerMode === 'text' ? 'voice' : 'text')"
+          @click="!interviewStore.isLoading && setMode(interviewStore.answerMode === 'text' ? 'voice' : 'text')"
         >
           <image
             class="mode-icon"
@@ -152,10 +158,9 @@
           />
         </view>
 
-        <!-- 输入区域（用 view 包 input，确保作为 flex 子元素排在一行；聚焦时容器提亮描边） -->
-        <view class="input-wrapper" :class="{ focused: inputFocused }">
+        <!-- 输入/语音主体（用 view 包 input，确保作为 flex 子元素排在一行） -->
+        <view v-if="interviewStore.answerMode === 'text'" class="input-wrapper">
           <input
-            v-if="interviewStore.answerMode === 'text'"
             v-model="inputText"
             class="text-input"
             placeholder="输入你的回答..."
@@ -166,12 +171,12 @@
             @blur="inputFocused = false"
             @confirm="sendAnswer"
           />
-          <view v-else class="voice-area">
-            <voice-button @result="onVoiceResult" @error="onVoiceError" />
-          </view>
+        </view>
+        <view v-else class="voice-area">
+          <voice-button :disabled="interviewStore.isLoading" @result="onVoiceResult" @error="onVoiceError" />
         </view>
 
-        <!-- 发送键：88rpx 正圆上箭头，激活浅紫实底（AI 对话产品标准构图） -->
+        <!-- 发送键：胶囊内整圆，无输入时浅灰底灰箭头，有输入时紫实底白箭头（激活态才提亮） -->
         <view
           v-if="interviewStore.answerMode === 'text'"
           class="send-btn"
@@ -179,7 +184,7 @@
           hover-class="hover-press"
           @click="sendAnswer"
         >
-          <image class="send-icon" :src="ICONS['arrow-up']" mode="aspectFit" />
+          <image class="send-icon" :src="inputText.trim() && !interviewStore.isLoading ? ICONS['arrow-up'] : ICONS['arrow-up-muted']" mode="aspectFit" />
         </view>
       </view>
 
@@ -197,8 +202,9 @@
 
 <script setup>
 import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
-import { onShow, onHide } from '@dcloudio/uni-app'
+import { onShow, onHide, onLoad } from '@dcloudio/uni-app'
 import { useInterviewStore } from '@/store/modules/interview'
+import { getInterviewDetail } from '@/api/interview'
 import { ICONS } from '@/utils/svg-icons'
 
 const interviewStore = useInterviewStore()
@@ -258,10 +264,12 @@ const navBarStyle = computed(() => ({ paddingRight: navMetrics.value.capsuleGap 
 /* 自动滚动到底部：scroll-into-view 只在值变化时触发，
    必须「清空 → 下一帧再赋值」才能在每条新消息后重新生效（旧实现是常量，只滚一次） */
 const scrollToId = ref('chat-bottom')
+let scrollTimer = null
 const scrollToBottom = async () => {
   scrollToId.value = ''
   await nextTick()
-  setTimeout(() => { scrollToId.value = 'chat-bottom' }, 60)
+  clearTimeout(scrollTimer)
+  scrollTimer = setTimeout(() => { scrollToId.value = 'chat-bottom' }, 60)
 }
 watch(() => interviewStore.rounds.length, scrollToBottom)
 watch(() => {
@@ -321,19 +329,25 @@ const submitAnswer = async (answer) => {
     uni.showToast({ title: '面试官正在思考，请稍候', icon: 'none' })
     return
   }
+  const duration = timer.value
+  resetTimer()
   try {
-    const duration = timer.value
-    resetTimer()
     await interviewStore.submitAnswer(answer, duration)
     inputText.value = ''
     recognizedText.value = ''
+    // 成功后清除本地进度：面试已推进到新状态，旧进度再恢复会造成轮次错乱
+    try { uni.removeStorageSync('interview_progress') } catch (e) { /* 清理异常忽略 */ }
+    // 流程结束（AI 给出了结束语）→ 进入报告页
     if (interviewStore.interviewEnded) {
       const id = interviewStore.currentInterview?.interview_id
       interviewStore.resetInterview()
       uni.redirectTo({ url: `/pages/report/index?id=${id}` })
     }
   } catch (e) {
+    // 失败时把输入内容还给用户，并恢复计时，避免「打了一半的字」随失败一起消失
+    inputText.value = answer
     uni.showToast({ title: e.message || '网络错误，请重试', icon: 'none' })
+    if (interviewStore.config?.timer_enabled) startTimer()
   }
 }
 
@@ -404,6 +418,7 @@ const handleEndInterview = () => {
           const id = result?.interview_id || interviewStore.currentInterview?.interview_id
           if (!id) throw new Error('结束面试失败，请重试')
           interviewStore.resetInterview()
+          try { uni.removeStorageSync('interview_progress') } catch (e) { /* 清理异常忽略 */ }
           uni.redirectTo({ url: `/pages/report/index?id=${id}` })
         } catch (e) {
           uni.hideLoading()
@@ -461,10 +476,54 @@ const saveProgress = () => {
   }
 }
 
-onMounted(() => {
-  initNavMetrics()
-  loadFontSize()
-  loadVoiceEnabled()
+/* 从服务端按 id 重建会话（AI Skill 入口 / 历史详情「继续这场面试」）：
+   本地无对应进度时靠这条通路恢复，否则会落在空白会话页无法继续 */
+const resumeFromServer = async (id) => {
+  try {
+    const detail = await getInterviewDetail(id)
+    if (!detail) throw new Error('面试不存在')
+    if (detail.status !== 'in_progress') {
+      // 已结束的面试不进会话页，直接带去看报告
+      uni.redirectTo({ url: `/pages/report/index?id=${id}` })
+      return
+    }
+    const serverRounds = (detail.rounds || []).map((r) => ({
+      roundNumber: r.round_number,
+      question: r.question,
+      questionType: r.question_type,
+      userAnswer: r.user_answer || '',
+      answerDuration: r.answer_duration_seconds || 0,
+      followUps: (r.follow_ups || []).map((f) => ({ question: f.question, userAnswer: f.user_answer || '', answerDuration: 0 }))
+    }))
+    if (serverRounds.length === 0) throw new Error('会话数据异常，请重新开始一场面试')
+    interviewStore.currentInterview = { interview_id: detail._id, first_question: serverRounds[0].question }
+    interviewStore.rounds = serverRounds
+    interviewStore.currentRound = serverRounds.length
+    interviewStore.config = {
+      position_name: detail.position_name,
+      interview_type: detail.interview_type,
+      difficulty: detail.difficulty,
+      total_rounds: detail.total_rounds,
+      timer_enabled: !!detail.timer_enabled
+    }
+    // 追问定位：最后一轮存在未回答的追问时，继续等追问作答；
+    // 否则视为等待主问题回答（新轮次或首轮尚未作答）
+    const last = serverRounds[serverRounds.length - 1]
+    const lastFu = last.followUps[last.followUps.length - 1]
+    if (lastFu && !lastFu.userAnswer) {
+      interviewStore.awaitingFollowUp = true
+      interviewStore.followUpIndex = last.followUps.length - 1
+    } else {
+      interviewStore.awaitingFollowUp = false
+      interviewStore.followUpIndex = -1
+    }
+    interviewStore.interviewEnded = false
+  } catch (e) {
+    uni.showToast({ title: e?.message || '恢复面试失败，请重试', icon: 'none' })
+  }
+}
+
+onLoad(async (options = {}) => {
   // 必须在恢复进度之前执行：关闭「保留进度」时先清掉旧数据
   loadKeepProgress()
 
@@ -480,6 +539,18 @@ onMounted(() => {
     interviewStore.interviewEnded = !!saved.interviewEnded
   }
 
+  // 带 id 进入（AI Skill 入口 / 历史详情）：本地进度不属于该场时，从服务端重建会话
+  const routeId = options.id || ''
+  if (routeId && interviewStore.currentInterview?.interview_id !== routeId) {
+    await resumeFromServer(routeId)
+  }
+})
+
+onMounted(() => {
+  initNavMetrics()
+  loadFontSize()
+  loadVoiceEnabled()
+
   // 语音插件（WechatSI）未声明/未授权时：隐藏「播报」按钮，语音输入会在按下时给出引导提示
   // #ifdef MP-WEIXIN
   try {
@@ -489,6 +560,10 @@ onMounted(() => {
   }
   // #endif
   loadVoiceEnabled()
+
+  // 首次进入：当前问题已在展示（onLoad 已完成本地/服务端恢复），
+  // 直接开表计时，否则第一道题的回答时长永远为 0
+  if (interviewStore.config?.timer_enabled) startTimer()
 
   uni.setKeepScreenOn({ keepScreenOn: true })
   scrollToBottom()
@@ -504,6 +579,7 @@ onHide(saveProgress)
 onUnmounted(() => {
   saveProgress()
   stopTimer()
+  clearTimeout(scrollTimer)
   uni.setKeepScreenOn({ keepScreenOn: false })
 })
 </script>
@@ -528,8 +604,6 @@ onUnmounted(() => {
   z-index: 10;
   flex-shrink: 0;
   background: rgba(255, 255, 255, 0.62);
-  backdrop-filter: blur(20rpx);
-  -webkit-backdrop-filter: blur(20rpx);
   border-bottom: 1rpx solid rgba(200, 182, 255, 0.2);
   /* 兜底 44px；onMounted 后由 JS 用真实状态栏高度覆盖（topBarStyle） */
   padding-top: 44px;
@@ -861,14 +935,26 @@ onUnmounted(() => {
 }
 .thinking-text { font-size: 26rpx; color: #8E8AA3; }
 
+/* AI 免责声明：灰色小字常驻对话流顶部，不抢视觉 */
+.ai-disclaimer {
+  display: flex;
+  justify-content: center;
+  padding: 20rpx 40rpx 4rpx;
+  text-align: center;
+}
+.ai-disclaimer text {
+  font-size: 20rpx;
+  color: #B8B4CA;
+  line-height: 1.5;
+  letter-spacing: 0.5rpx;
+}
+
 .input-area {
   position: relative;
   z-index: 10;
   flex-shrink: 0;
   box-sizing: border-box;
   background: rgba(255, 255, 255, 0.62);
-  backdrop-filter: blur(20rpx);
-  -webkit-backdrop-filter: blur(20rpx);
   border-top: 1rpx solid rgba(200, 182, 255, 0.22);
   padding: 16rpx 24rpx 0;
   padding-bottom: calc(16rpx + env(safe-area-inset-bottom));
@@ -903,65 +989,66 @@ onUnmounted(() => {
   font-variant-numeric: tabular-nums;
 }
 
-/* 主输入行：模式切换 + 输入区 + 发送（关键：三个 view 横排，不依赖 flex on native input）
-   圆角语言统一 26rpx 圆角方块（AI 对话产品标准），摆脱「三个泡泡」的松散感 */
-.input-row {
+/* 统一输入条：单一圆角胶囊（96rpx 高），内部收纳 模式钮/输入区/发送键，
+   聚焦时胶囊提亮描边 + 柔光，整体不再三块分离 */
+.composer {
   display: flex;
   align-items: center;
-  gap: 14rpx;
-  width: 100%;
-  flex-wrap: nowrap;
+  gap: 8rpx;
+  height: 96rpx;
+  padding: 0 10rpx 0 12rpx;
+  background: rgba(255, 255, 255, 0.86);
+  border: 1.5rpx solid rgba(180, 170, 210, 0.28);
+  border-radius: 48rpx;
   box-sizing: border-box;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease, background 0.2s ease;
+}
+.composer.focused {
+  border-color: rgba(200, 182, 255, 0.85);
+  box-shadow: 0 0 0 6rpx rgba(200, 182, 255, 0.14);
 }
 
-/* 模式切换：80rpx 圆角方钮，纯图标无文字 */
+/* 模式切换：胶囊内小圆钮，浅紫涟漪底 */
 .mode-btn {
-  width: 80rpx;
-  height: 80rpx;
-  background: rgba(255, 255, 255, 0.72);
-  border: 1rpx solid rgba(180, 170, 210, 0.28);
-  border-radius: 26rpx;
+  width: 64rpx;
+  height: 64rpx;
+  background: rgba(200, 182, 255, 0.16);
+  border-radius: 50%;
   display: flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
   box-sizing: border-box;
-  transition: background 0.2s ease, transform 0.15s ease, border-color 0.2s ease;
+  transition: background 0.2s ease, transform 0.15s ease;
 }
 .mode-btn:active {
-  background: rgba(200, 182, 255, 0.3);
+  background: rgba(200, 182, 255, 0.32);
   transform: scale(0.94);
 }
+.mode-btn.disabled {
+  opacity: 0.45;
+  pointer-events: none;
+}
 .mode-icon {
-  width: 40rpx;
-  height: 40rpx;
+  width: 34rpx;
+  height: 34rpx;
   display: block;
 }
 
-/* 输入区容器：80rpx 高圆角方块，默认无描边，聚焦时白底 + 紫描边 + 柔光 */
+/* 输入区容器：胶囊内主体横排，不设独立描边（描边属于胶囊） */
 .input-wrapper {
   flex: 1;
   min-width: 0;
-  height: 80rpx;
-  background: rgba(245, 243, 250, 0.92);
-  border: 1.5rpx solid rgba(180, 170, 210, 0.22);
-  border-radius: 26rpx;
+  height: 96rpx;
   display: flex;
   align-items: center;
-  padding: 0 28rpx;
+  padding: 0 8rpx;
   box-sizing: border-box;
-  transition: border-color 0.2s ease, background 0.2s ease, box-shadow 0.2s ease;
 }
-.input-wrapper.focused {
-  background: #FFFFFF;
-  border-color: rgba(200, 182, 255, 0.85);
-  box-shadow: 0 0 0 6rpx rgba(200, 182, 255, 0.16);
-}
-/* input 自身：占满容器，无背景（容器已设背景），无边框 */
 .text-input {
   flex: 1;
   width: 100%;
-  height: 52rpx;
+  height: 56rpx;
   background: transparent;
   border: none;
   padding: 0;
@@ -974,19 +1061,20 @@ onUnmounted(() => {
 /* 语音模式区域 */
 .voice-area {
   flex: 1;
+  min-width: 0;
+  height: 96rpx;
   display: flex;
   align-items: center;
   justify-content: center;
-  min-width: 0;
   box-sizing: border-box;
 }
 
-/* 发送键：80rpx 圆角方块，上箭头白色；未激活淡紫玻璃，激活紫实底 + 轻浮起 */
+/* 发送键：胶囊内整圆，未激活浅灰底 + 灰箭头；激活浅紫实底 + 白箭头 + 轻浮起 */
 .send-btn {
-  width: 80rpx;
-  height: 80rpx;
-  background: rgba(200, 182, 255, 0.55);
-  border-radius: 26rpx;
+  width: 76rpx;
+  height: 76rpx;
+  background: #EDEAF4;
+  border-radius: 50%;
   flex-shrink: 0;
   display: flex;
   align-items: center;
@@ -995,8 +1083,8 @@ onUnmounted(() => {
   box-sizing: border-box;
 }
 .send-icon {
-  width: 40rpx;
-  height: 40rpx;
+  width: 36rpx;
+  height: 36rpx;
   display: block;
 }
 .send-btn.active {

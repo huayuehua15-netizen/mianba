@@ -1,18 +1,15 @@
 <template>
   <view class="page">
-    <!-- 页头 -->
-    <view class="page-head">
-      <text class="page-title">我的</text>
-      <text class="page-sub">记录每一次学习成长</text>
-    </view>
-
-    <!-- 身份卡：未登录引导登录，已登录展示资料 -->
-    <view class="hero-card glass-panel">
-      <view class="hero-top" @click="goEditProfile">
+    <!-- 身份 Hero：头像与昵称横向排布，身份区有存在感 -->
+    <view class="hero" @click="onHeroTap">
+      <view class="hero-bg"></view>
+      <view class="hero-main">
         <view class="avatar-wrap">
           <view v-if="!effectiveAvatar" class="avatar-letter">{{ avatarLetter }}</view>
           <image v-else class="avatar-img" :src="effectiveAvatar" mode="aspectFill" @error="onAvatarError" />
-          <view class="avatar-edit-badge" v-if="userStore.isLoggedIn">编辑</view>
+          <view class="avatar-edit" v-if="userStore.isLoggedIn">
+            <image class="avatar-edit-icon" :src="ICONS['edit-pen']" mode="aspectFit" />
+          </view>
         </view>
         <view class="hero-info">
           <template v-if="userStore.isLoggedIn">
@@ -21,102 +18,84 @@
           </template>
           <template v-else>
             <text class="nickname">未登录</text>
-            <text class="bio">登录后同步面试记录与评分报告</text>
+            <text class="bio">点击登录，同步面试记录与评分报告</text>
           </template>
         </view>
-        <text class="hero-arrow">›</text>
       </view>
-
-      <view class="streak-badge" v-if="userStore.stats?.streak_days">
-        <image class="streak-icon" :src="ICONS.calendar" mode="aspectFit" />
-        <text class="streak-text">已连续练习 {{ userStore.stats.streak_days }} 天</text>
-      </view>
-    </view>
-
-    <!-- 成长数据：2×2 四宫格信息图风格 -->
-    <view class="stats-grid">
-      <view class="stat-card" :class="'c' + (1)" @click="goHistory">
-        <text class="stat-icon" :style="{ background: '#EEF6FF' }">🎙</text>
-        <view class="stat-info">
-          <text class="stat-label">面试次数</text>
-          <text class="stat-num">{{ userStore.stats?.total_interviews || 0 }}</text>
+      <view class="hero-foot" v-if="userStore.isLoggedIn">
+        <view class="streak-pill">
+          <image class="streak-icon" :src="ICONS.calendar" mode="aspectFit" />
+          <text>已连续练习 {{ userStore.stats?.streak_days || 0 }} 天</text>
         </view>
-      </view>
-      <view class="stat-card" :class="'c' + (2)" @click="goStats">
-        <text class="stat-icon" :style="{ background: '#F3EEFF' }">🏷</text>
-        <view class="stat-info">
-          <text class="stat-label">平均分</text>
-          <text class="stat-num">{{ userStore.stats?.average_score || '--' }}</text>
-        </view>
-      </view>
-      <view class="stat-card" :class="'c' + (3)" @click="goStats">
-        <text class="stat-icon" :style="{ background: '#E8F8F0' }">⏱</text>
-        <view class="stat-info">
-          <text class="stat-label">练习时长</text>
-          <text class="stat-num">{{ Math.round((userStore.stats?.total_practice_minutes || 0) / 60) || 0 }}<text class="stat-unit">h</text></text>
-        </view>
-      </view>
-      <view class="stat-card" :class="'c' + (4)" @click="goStats">
-        <text class="stat-icon" :style="{ background: '#FFEAF0' }">🔥</text>
-        <view class="stat-info">
-          <text class="stat-label">连续天数</text>
-          <text class="stat-num">{{ userStore.stats?.streak_days || 0 }}<text class="stat-unit">天</text></text>
+        <view class="edit-pill">
+          <image class="edit-icon" :src="ICONS['edit-pen-white']" mode="aspectFit" />
+          <text>编辑资料</text>
         </view>
       </view>
     </view>
 
-    <!-- 常用功能 -->
+    <!-- 数据看板：平均分大圆环 + 三数据 -->
+    <view class="board glass-panel">
+      <view class="board-score">
+        <score-circle :score="avgScore" :grade="gradeText" />
+      </view>
+      <view class="board-stats">
+        <view class="board-item" @click="goHistory">
+          <text class="board-num">{{ userStore.stats?.total_interviews || 0 }}</text>
+          <text class="board-label">累计面试</text>
+        </view>
+        <view class="board-item" @click="goStats">
+          <text class="board-num">{{ practiceHours }}<text class="board-unit">h</text></text>
+          <text class="board-label">练习时长</text>
+        </view>
+        <view class="board-item" @click="goStats">
+          <text class="board-num">{{ userStore.stats?.total_questions_answered || 0 }}</text>
+          <text class="board-label">答题总数</text>
+        </view>
+      </view>
+      <view v-if="!userStore.isLoggedIn" class="board-login" @click="goLogin">
+        登录后查看完整成长数据
+      </view>
+    </view>
+
+    <!-- 学习入口 -->
     <view class="section">
       <view class="section-head">
-        <text class="section-title">常用功能</text>
-        <text class="section-more" @click="goHistory">查看全部 ›</text>
+        <text class="section-title">开始学习</text>
       </view>
-      <view class="grid glass-panel">
-        <view class="grid-item" @click="goQuickPractice">
-          <view class="grid-icon" style="background: #FFEAF0;"><image class="grid-icon-img" :src="ICONS.zap" mode="aspectFit" /></view>
-          <text class="grid-text">快速练习</text>
+      <view class="entry-grid glass-panel">
+        <view class="entry-item" @click="goQuickPractice">
+          <view class="entry-icon" style="background: #FFEAF0;"><image class="entry-icon-img" :src="ICONS.zap" mode="aspectFit" /></view>
+          <text class="entry-text">快速练习</text>
         </view>
-        <view class="grid-item" @click="goPositions">
-          <view class="grid-icon" style="background: #EAF3FF;"><image class="grid-icon-img" :src="ICONS.briefcase" mode="aspectFit" /></view>
-          <text class="grid-text">岗位库</text>
+        <view class="entry-item" @click="goPositions">
+          <view class="entry-icon" style="background: #EAF3FF;"><image class="entry-icon-img" :src="ICONS.briefcase" mode="aspectFit" /></view>
+          <text class="entry-text">岗位库</text>
         </view>
-        <view class="grid-item" @click="goCustomQuestions">
-          <view class="grid-icon" style="background: #F3EEFF;"><image class="grid-icon-img" :src="ICONS['file-text']" mode="aspectFit" /></view>
-          <text class="grid-text">自定义题目</text>
+        <view class="entry-item" @click="goCustomQuestions">
+          <view class="entry-icon" style="background: #F3EEFF;"><image class="entry-icon-img" :src="ICONS['file-text']" mode="aspectFit" /></view>
+          <text class="entry-text">自定义题目</text>
         </view>
-        <view class="grid-item" @click="goStats">
-          <view class="grid-icon" style="background: #E8F8F0;"><image class="grid-icon-img" :src="ICONS['setting-grid']" mode="aspectFit" /></view>
-          <text class="grid-text">统计分析</text>
+        <view class="entry-item" @click="goHistory">
+          <view class="entry-icon" style="background: #EFF8F0;"><image class="entry-icon-img" :src="ICONS.order" mode="aspectFit" /></view>
+          <text class="entry-text">面试记录</text>
         </view>
       </view>
     </view>
 
-    <!-- 设置与偏好 -->
-    <view class="menu-group">
-      <text class="group-title">设置与偏好</text>
-      <view class="menu-list glass-panel">
+    <!-- 设置与服务：一张卡 -->
+    <view class="section">
+      <view class="section-head">
+        <text class="section-title">更多</text>
+      </view>
+      <view class="menu-card glass-panel">
         <view class="menu-item" @click="goSettings">
-          <view class="menu-lead"><image class="menu-icon" :src="ICONS.setting" mode="aspectFit" /><text class="menu-text">全部设置</text></view>
+          <view class="menu-lead"><image class="menu-icon" :src="ICONS.setting" mode="aspectFit" /><text class="menu-text">设置</text></view>
           <view class="menu-extra">
             <text class="menu-extra-text">{{ settingsHint }}</text>
             <text class="menu-arrow">›</text>
           </view>
         </view>
-        <view class="menu-item">
-          <view class="menu-lead"><image class="menu-icon" :src="ICONS.volume" mode="aspectFit" /><text class="menu-text">语音播报</text></view>
-          <switch :checked="voiceBroadcast" @change="onSwitchVoice" color="#C8B6FF" />
-        </view>
-        <view class="menu-item">
-          <view class="menu-lead"><image class="menu-icon" :src="ICONS.bell" mode="aspectFit" /><text class="menu-text">震动反馈</text></view>
-          <switch :checked="haptic" @change="onSwitchHaptic" color="#C8B6FF" />
-        </view>
-      </view>
-    </view>
-
-    <!-- 服务与支持 -->
-    <view class="menu-group">
-      <text class="group-title">服务与支持</text>
-      <view class="menu-list glass-panel">
         <view class="menu-item" @click="goHelp">
           <view class="menu-lead"><image class="menu-icon" :src="ICONS['help-circle']" mode="aspectFit" /><text class="menu-text">帮助与反馈</text></view>
           <text class="menu-arrow">›</text>
@@ -129,13 +108,6 @@
           <view class="menu-lead"><image class="menu-icon" :src="ICONS.trash" mode="aspectFit" /><text class="menu-text">清除缓存</text></view>
           <view class="menu-extra"><text class="menu-extra-text">{{ cacheSize }}</text><text class="menu-arrow">›</text></view>
         </view>
-      </view>
-    </view>
-
-    <!-- 数据管理 -->
-    <view class="menu-group">
-      <text class="group-title">数据管理</text>
-      <view class="menu-list glass-panel">
         <view class="menu-item" @click="onClearMyData">
           <view class="menu-lead"><image class="menu-icon" :src="ICONS['man-delete']" mode="aspectFit" /><text class="menu-text danger">清空我的数据</text></view>
           <text class="menu-arrow">›</text>
@@ -143,17 +115,22 @@
       </view>
     </view>
 
-    <!-- 退出登录 -->
-    <view class="logout-btn" @click="onLogout" v-if="userStore.isLoggedIn">退出登录</view>
+    <!-- 退出登录：白卡红字，与上方菜单卡同构 -->
+    <view class="logout-btn" hover-class="logout-btn-press" @click="onLogout" v-if="userStore.isLoggedIn">
+      <image class="logout-icon" :src="ICONS['log-out']" mode="aspectFit" />
+      <text>退出登录</text>
+    </view>
     <view class="footer-space"></view>
   </view>
 </template>
 
 <script setup>
 import { ref, computed, onMounted } from 'vue'
+import { onShow } from '@dcloudio/uni-app'
 import { useUserStore } from '@/store/modules/user'
 import { clearMyData } from '@/api/user'
 import { ICONS } from '@/utils/svg-icons'
+import ScoreCircle from '@/components/score-circle/score-circle.vue'
 
 const userStore = useUserStore()
 const voiceBroadcast = ref(true)
@@ -169,6 +146,24 @@ const avatarLetter = computed(() => {
   const n = userStore.userInfo?.nickname || ''
   return n ? n.trim().charAt(0).toUpperCase() : '我'
 })
+const practiceHours = computed(() => {
+  const minutes = userStore.stats?.total_practice_minutes || 0
+  return Math.round(minutes / 60) || 0
+})
+const avgScore = computed(() => {
+  const s = userStore.stats?.average_score
+  return s && !Number.isNaN(s) ? s : '--'
+})
+const gradeText = computed(() => {
+  const s = userStore.stats?.average_score
+  if (!s || Number.isNaN(s)) return '—' // 未达成等级，占位
+  if (s >= 90) return 'S'
+  if (s >= 80) return 'A'
+  if (s >= 70) return 'B'
+  if (s >= 60) return 'C'
+  return 'D'
+})
+// 后端 stats.heatmap 数据仅统计页使用，此处不再引用
 const settingsHint = computed(() => {
   const parts = []
   if (!voiceBroadcast.value) parts.push('静音')
@@ -178,19 +173,24 @@ const settingsHint = computed(() => {
 
 const onAvatarError = () => { avatarError.value = true }
 
-// 语音/震动偏好：读取并持久化到本地存储
+// 语音/震动偏好：状态由设置页写入，这里仅读取用于提示文案
 const loadSettings = () => {
   const vb = uni.getStorageSync('voiceBroadcast')
   voiceBroadcast.value = vb === '' || vb === null || vb === undefined ? true : !!vb
   const hp = uni.getStorageSync('haptic')
   haptic.value = hp === '' || hp === null || hp === undefined ? true : !!hp
 }
-const persistVoice = () => uni.setStorageSync('voiceBroadcast', voiceBroadcast.value)
-const persistHaptic = () => uni.setStorageSync('haptic', haptic.value)
-const onSwitchVoice = (e) => { voiceBroadcast.value = e.detail.value; persistVoice() }
-const onSwitchHaptic = (e) => { haptic.value = e.detail.value; persistHaptic() }
 
-const goEditProfile = () => uni.navigateTo({ url: '/pages/profile-edit/index' })
+const onHeroTap = () => {
+  if (userStore.isLoggedIn) return uni.navigateTo({ url: '/pages/profile-edit/index' })
+  // 未登录（含刚退出登录）：点身份区 = 显式登录（force 会清除「已退出」标记）
+  uni.showLoading({ title: '登录中...' })
+  userStore.wxLogin(true)
+    .then(() => userStore.fetchStats())
+    .catch(() => uni.showToast({ title: '登录失败，请重试', icon: 'none' }))
+    .finally(() => uni.hideLoading())
+}
+const goLogin = () => onHeroTap()
 const goCustomQuestions = () => uni.navigateTo({ url: '/pages/custom-questions/index' })
 const goHistory = () => uni.switchTab({ url: '/pages/history/index' })
 const goStats = () => uni.switchTab({ url: '/pages/stats/index' })
@@ -230,7 +230,7 @@ const clearCache = () => {
       if (!res.confirm) return
       try {
         // 仅清理非业务 key（保留登录态、用户设置、自定义题目等）
-        const safeKeys = ['token', 'userInfo', 'voiceBroadcast', 'haptic', 'fontSize', 'theme', 'keepProgress', 'current_custom_questions', 'interview_progress', 'wxUserInfo']
+        const safeKeys = ['token', 'userInfo', 'voiceBroadcast', 'haptic', 'fontSize', 'theme', 'keepProgress', 'current_custom_questions', 'custom_questions', 'mianba_privacy_agreed', 'interview_progress', 'wxUserInfo']
         const info = uni.getStorageInfoSync()
         ;(info.keys || []).forEach(k => { if (!safeKeys.includes(k)) try { uni.removeStorageSync(k) } catch (e) {} })
         calcCacheSize()
@@ -290,6 +290,10 @@ const onLogout = () => {
 onMounted(() => {
   loadSettings()
   calcCacheSize()
+})
+
+// tab 页每次切回都刷新统计（与首页/统计页统一）；首次进入时 onShow 晚于 onMounted 触发，天然覆盖首屏
+onShow(() => {
   if (userStore.isLoggedIn) {
     userStore.fetchStats()
   }
@@ -303,190 +307,204 @@ onMounted(() => {
   background: $bg-page;
 }
 
-/* 页头 */
-.page-head { padding: 20rpx 8rpx 32rpx; }
-.page-title {
-  display: block;
-  font-family: $font-serif;
-  font-size: 56rpx;
-  font-weight: $weight-black;
-  color: $ink;
-  letter-spacing: -1rpx;
-  line-height: 1.1;
-}
-.page-sub {
-  display: block;
-  font-size: 24rpx;
-  color: $text-3;
-  margin-top: 12rpx;
-}
-
-/* 身份卡 */
-.hero-card {
-  padding: 32rpx 28rpx;
+/* ===== 身份 Hero：浅紫实底，身份有存在感 ===== */
+.hero {
+  position: relative;
+  overflow: hidden;
+  border-radius: $radius-xl;
+  padding: 40rpx 32rpx 28rpx;
   margin-bottom: 24rpx;
-  border-radius: $radius-lg;
+  background: rgba(200, 182, 255, 0.22);
+  border: 1rpx solid rgba(200, 182, 255, 0.35);
 }
-.hero-top { display: flex; align-items: center; }
+.hero-bg {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(circle at 12% 10%, rgba(255, 255, 255, 0.85) 0%, transparent 45%),
+    radial-gradient(circle at 92% 20%, rgba(255, 181, 197, 0.35) 0%, transparent 40%);
+  pointer-events: none;
+}
+/* 头像 + 昵称信息横向排布，是个人主页的标准构图 */
+.hero-main {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 28rpx;
+}
 .avatar-wrap {
   position: relative;
-  width: 120rpx;
-  height: 120rpx;
-  border-radius: 50%;
-  background: $accent;
-  border: 4rpx solid #fff;
-  margin-right: 24rpx;
   flex-shrink: 0;
+  width: 128rpx;
+  height: 128rpx;
+  border-radius: 50%;
+  background: #fff;
+  border: 6rpx solid rgba(255, 255, 255, 0.9);
+  box-shadow: $shadow-pop;
   display: flex;
   align-items: center;
   justify-content: center;
-  overflow: hidden;
+  overflow: visible;
+  box-sizing: border-box;
 }
 .avatar-letter {
-  color: #fff;
-  font-family: $font-serif;
-  font-size: 60rpx;
+  color: $accent-deep;
+  font-size: 56rpx;
   font-weight: $weight-heavy;
   line-height: 1;
 }
-.avatar-img { width: 100%; height: 100%; }
-.avatar-edit-badge {
-  position: absolute;
-  bottom: 0;
-  left: 50%;
-  transform: translateX(-50%);
-  background: rgba(58, 58, 82, 0.85);
-  color: #fff;
-  font-size: 18rpx;
-  padding: 2rpx 12rpx;
-  border-radius: $radius-pill;
-  line-height: 1.4;
+.avatar-img {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
 }
-.hero-info { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+.avatar-edit {
+  position: absolute;
+  right: -6rpx;
+  bottom: -6rpx;
+  width: 44rpx;
+  height: 44rpx;
+  border-radius: 50%;
+  background: #fff;
+  border: 3rpx solid #fff;
+  box-shadow: 0 2rpx 8rpx rgba(150, 140, 180, 0.25);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.avatar-edit-icon { width: 26rpx; height: 26rpx; }
+.hero-info {
+  flex: 1;
+  min-width: 0;
+}
 .nickname {
-  font-family: $font-serif;
+  display: block;
   font-size: 40rpx;
-  font-weight: $weight-bold;
+  font-weight: $weight-black;
   color: $ink;
   letter-spacing: -0.5rpx;
-}
-.bio {
-  font-size: 22rpx;
-  color: $text-3;
-  margin-top: 6rpx;
+  line-height: 1.25;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.hero-arrow {
-  font-size: 40rpx;
+.bio {
+  display: block;
+  margin-top: 10rpx;
+  font-size: 24rpx;
   color: $text-3;
-  margin-left: 12rpx;
-  flex-shrink: 0;
-  line-height: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.streak-badge {
+.hero-foot {
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+  margin-top: 24rpx;
+}
+.streak-pill,
+.edit-pill {
   display: inline-flex;
   align-items: center;
   gap: 8rpx;
-  margin-top: 20rpx;
-  padding: 8rpx 16rpx;
-  background: $accent-soft;
+  padding: 10rpx 20rpx;
   border-radius: $radius-pill;
+  font-size: 22rpx;
+  font-weight: $weight-medium;
 }
-.streak-icon { width: 28rpx; height: 28rpx; flex-shrink: 0; }
-.streak-text { font-size: 22rpx; color: $accent; font-weight: $weight-medium; }
+.streak-pill { background: rgba(255, 255, 255, 0.85); color: $accent-deep; }
+.streak-icon { width: 26rpx; height: 26rpx; }
+.edit-pill { background: $accent; color: #fff; }
+.edit-icon { width: 24rpx; height: 24rpx; }
 
-/* 2×2 统计网格：信息图风格 */
-.stats-grid {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 20rpx;
-  margin-bottom: 32rpx;
-}
-.stat-card {
-  width: calc(50% - 10rpx);
-  box-sizing: border-box;
+/* ===== 数据看板 ===== */
+.board {
   display: flex;
   align-items: center;
-  padding: 28rpx 24rpx;
-  border-radius: $radius-lg;
-  background: $bg-muted;
-  border: 1rpx solid $border-glass;
+  padding: 28rpx 32rpx;
+  margin-bottom: 28rpx;
 }
-.stat-card:active { opacity: 0.7; }
-.stat-icon {
-  width: 72rpx;
-  height: 72rpx;
-  border-radius: 24rpx;
+.board-score { flex-shrink: 0; }
+.board-stats {
+  flex: 1;
   display: flex;
+  margin-left: 16rpx;
+}
+.board-item {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
   align-items: center;
-  justify-content: center;
+  gap: 6rpx;
+  padding: 12rpx 0;
+}
+.board-item:active { opacity: 0.55; }
+.board-num {
   font-size: 36rpx;
-  margin-right: 20rpx;
-  flex-shrink: 0;
-}
-.stat-info { display: flex; flex-direction: column; min-width: 0; }
-.stat-label { font-size: 22rpx; color: $text-3; }
-.stat-num {
-  font-family: $font-serif;
-  font-size: 48rpx;
   font-weight: $weight-black;
   color: $ink;
   line-height: 1.1;
-  margin-top: 6rpx;
   font-variant-numeric: tabular-nums;
 }
-.stat-unit { font-size: 22rpx; margin-left: 2rpx; }
+.board-unit { font-size: 22rpx; font-weight: $weight-regular; color: $text-2; }
+.board-label { font-size: 20rpx; color: $text-3; }
+.board-login {
+  margin-top: 20rpx;
+  padding-top: 16rpx;
+  border-top: 1rpx solid $border-glass;
+  text-align: center;
+  font-size: 24rpx;
+  color: $accent-deep;
+}
 
-/* 区块通用 */
+/* ===== 区块通用 ===== */
 .section { margin-bottom: 28rpx; }
 .section-head {
   display: flex;
   justify-content: space-between;
-  align-items: center;
+  align-items: baseline;
   margin-bottom: 14rpx;
   padding: 0 8rpx;
 }
-.section-title,
-.group-title {
-  display: block;
-  font-size: 22rpx;
-  font-weight: $weight-semibold;
-  color: $text-3;
-  letter-spacing: 2rpx;
+.section-title {
+  font-size: 28rpx;
+  font-weight: $weight-bold;
+  color: $ink;
 }
-.section-more { font-size: 24rpx; color: $accent; }
+.section-sub { font-size: 22rpx; color: $text-3; }
+.section-more { font-size: 22rpx; color: $accent; }
 
-/* 功能宫格 */
-.grid {
+/* 学习入口宫格 */
+.entry-grid {
   display: flex;
   padding: 32rpx 12rpx;
   border-radius: $radius-lg;
 }
-.grid-item {
+.entry-item {
   flex: 1;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 14rpx;
 }
-.grid-item:active { opacity: 0.65; }
-.grid-icon {
-  width: 100rpx;
-  height: 100rpx;
-  border-radius: 30rpx;
+.entry-item:active { opacity: 0.65; }
+.entry-icon {
+  width: 92rpx;
+  height: 92rpx;
+  border-radius: 32rpx;
   display: flex;
   align-items: center;
   justify-content: center;
-  box-sizing: border-box;
 }
-.grid-icon-img { width: 48rpx; height: 48rpx; }
-.grid-text { font-size: 24rpx; color: $text-2; font-weight: $weight-medium; }
+.entry-icon-img { width: 44rpx; height: 44rpx; }
+.entry-text { font-size: 24rpx; color: $text-2; font-weight: $weight-medium; }
 
-/* 菜单组 */
-.menu-group { margin-bottom: 28rpx; }
-.menu-list { border-radius: $radius-lg; overflow: hidden; }
+/* 菜单卡 */
+.menu-card {
+  border-radius: $radius-lg;
+  overflow: hidden;
+}
 .menu-item {
   display: flex;
   align-items: center;
@@ -496,25 +514,33 @@ onMounted(() => {
 .menu-item:last-child { border-bottom: none; }
 .menu-item:active { background: rgba(200, 182, 255, 0.1); }
 .menu-lead { flex: 1; display: flex; align-items: center; gap: 20rpx; min-width: 0; }
-.menu-icon { width: 38rpx; height: 38rpx; flex-shrink: 0; }
-.menu-text { font-size: 30rpx; color: $ink; font-weight: $weight-medium; }
+.menu-icon { width: 40rpx; height: 40rpx; flex-shrink: 0; }
+.menu-text { font-size: 28rpx; color: $ink; font-weight: $weight-medium; }
 .menu-text.danger { color: #E0637A; }
 .menu-arrow { font-size: 32rpx; color: $text-4; flex-shrink: 0; }
 .menu-extra { display: flex; align-items: center; gap: 8rpx; }
-.menu-extra-text { font-size: 24rpx; color: $text-3; }
+.menu-extra-text { font-size: 22rpx; color: $text-3; }
 
-/* 退出登录 */
+/* 退出登录：白卡红字，按压转浅红底，与上方菜单卡同构 */
 .logout-btn {
-  margin-top: 24rpx;
-  padding: 20rpx 0;
+  margin-top: 36rpx;
+  height: 96rpx;
   display: flex;
   align-items: center;
   justify-content: center;
+  gap: 12rpx;
+  background: #FFFFFF;
+  border: 1rpx solid rgba(224, 99, 122, 0.28);
+  border-radius: $radius-lg;
+  box-shadow: $shadow-card;
   font-size: 28rpx;
   color: #E0637A;
   font-weight: $weight-semibold;
   letter-spacing: 2rpx;
+  box-sizing: border-box;
+  transition: background 0.2s ease;
 }
-.logout-btn:active { opacity: 0.55; }
+.logout-btn-press { background: #FFF1F3 !important; }
+.logout-icon { width: 36rpx; height: 36rpx; flex-shrink: 0; }
 .footer-space { height: 40rpx; }
 </style>

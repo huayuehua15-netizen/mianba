@@ -56,8 +56,7 @@ const callChat = async (messages, options = {}) => {
       temperature,
       max_tokens: maxTokens,
       stream,
-      timeout: AI_TIMEOUT_MS,
-      ...(stream && onChunk ? {} : {})
+      timeout: AI_TIMEOUT_MS
     })
   }
 
@@ -394,25 +393,41 @@ const generatePracticeQuestion = async ({ position_name = '', question_type = '�
 
 /**
  * Redis会话管理
+ *
+ * Redis 掉线/重连失败时所有方法静默降级（读返回 null、写跳过、删忽略），
+ * 配合 interviewService 的「从 DB 重建会话」兜底，保证面试链路不因缓存故障而 500。
  */
 const sessionManager = {
   async getSession(interview_id) {
-    const redis = getRedis()
-    if (!redis) return null
-    const data = await redis.get(`interview:${interview_id}`)
-    return data ? JSON.parse(data) : null
+    try {
+      const redis = getRedis()
+      if (!redis) return null
+      const data = await redis.get(`interview:${interview_id}`)
+      return data ? JSON.parse(data) : null
+    } catch (err) {
+      logger.warn(`Redis 读取会话失败，按无会话处理: interview=${interview_id}, ${err.message}`)
+      return null
+    }
   },
 
   async saveSession(interview_id, session) {
-    const redis = getRedis()
-    if (!redis) return
-    await redis.setex(`interview:${interview_id}`, 86400, JSON.stringify(session)) // 24小时过期
+    try {
+      const redis = getRedis()
+      if (!redis) return
+      await redis.setex(`interview:${interview_id}`, 86400, JSON.stringify(session)) // 24小时过期
+    } catch (err) {
+      logger.warn(`Redis 保存会话失败（会话丢失不影响主流程）: interview=${interview_id}, ${err.message}`)
+    }
   },
 
   async deleteSession(interview_id) {
-    const redis = getRedis()
-    if (!redis) return
-    await redis.del(`interview:${interview_id}`)
+    try {
+      const redis = getRedis()
+      if (!redis) return
+      await redis.del(`interview:${interview_id}`)
+    } catch (err) {
+      logger.warn(`Redis 删除会话失败（不影响数据删除）: interview=${interview_id}, ${err.message}`)
+    }
   }
 }
 
