@@ -1,43 +1,68 @@
 <template>
   <view class="page">
-    <!-- 搜索框：改用原生 input。
-         原实现用 uView 的 <u-search>，但 main.js 未注册 uview-plus，
-         组件不会出现在 usingComponents 中，真机上搜索框根本不渲染。 -->
+    <!-- 页头 -->
+    <view class="page-head">
+      <view class="page-head-main">
+        <text class="page-head-title">选择岗位</text>
+        <text class="page-head-meta">{{ list.length > 0 ? `共 ${list.length} 个岗位可选` : '搜索或浏览岗位' }}</text>
+      </view>
+    </view>
+
+    <!-- 搜索框 -->
     <view class="search-bar">
+      <image class="search-icon" :src="ICONS['search']" mode="aspectFit" />
       <input
         v-model="keyword"
         class="search-input"
         placeholder="搜索岗位"
-        placeholder-style="color: #B8B4CA"
+        placeholder-style="color: #C8C8C8"
         confirm-type="search"
         @confirm="loadData"
         @input="onInput"
       />
-      <text v-if="keyword" class="search-clear" @click="clearKeyword">×</text>
-    </view>
-
-    <view class="category-tabs">
-      <text
-        v-for="cat in categories"
-        :key="cat"
-        class="cat-tab"
-        :class="{ active: category === cat }"
-        @click="selectCategory(cat)"
-      >{{ cat }}</text>
-    </view>
-
-    <view class="position-list" v-if="list.length > 0">
-      <view class="position-item" v-for="pos in list" :key="pos._id" hover-class="hover-press" @click="selectPosition(pos)">
-        <text class="pos-name">{{ pos.name }}</text>
-        <text class="pos-desc" v-if="pos.description">{{ pos.description }}</text>
+      <view v-if="keyword" class="search-clear" hover-class="hover-press" @click="clearKeyword">
+        <view class="search-clear-bar search-clear-bar-1"></view>
+        <view class="search-clear-bar search-clear-bar-2"></view>
       </view>
     </view>
 
-    <!-- 失败态与空态分开：请求失败时不能谎称「没有找到相关岗位」 -->
+    <!-- 分类 -->
+    <scroll-view class="category-tabs" scroll-x show-scrollbar="false">
+      <view class="category-inner">
+        <text
+          v-for="cat in categories"
+          :key="cat"
+          class="chip"
+          :class="{ active: category === cat }"
+          hover-class="hover-press"
+          @click="selectCategory(cat)"
+        >{{ cat }}</text>
+      </view>
+    </scroll-view>
+
+    <!-- 列表 -->
+    <view class="position-list" v-if="list.length > 0">
+      <view
+        class="position-item"
+        v-for="(pos, idx) in list"
+        :key="pos._id"
+        hover-class="hover-press"
+        @click="selectPosition(pos)"
+      >
+        <text class="pos-name">{{ pos.name }}</text>
+        <text class="pos-desc" v-if="pos.description">{{ pos.description }}</text>
+        <view class="pos-foot">
+          <text v-if="pos.category" class="pos-cat">{{ pos.category }}</text>
+          <text class="pos-arrow">›</text>
+        </view>
+      </view>
+    </view>
+
+    <!-- 失败态 -->
     <view v-else-if="loadError" class="state-block">
       <text class="state-title">加载失败</text>
       <text class="state-tip">请检查网络后重试</text>
-      <view class="retry-btn" hover-class="hover-press" @click="loadData">重新加载</view>
+      <view class="retry-btn" @click="loadData">重新加载</view>
     </view>
     <empty-state v-else-if="!loading" text="没有找到相关岗位" />
     <view v-else class="loading">加载中...</view>
@@ -48,6 +73,7 @@
 import { ref, onMounted, onUnmounted } from 'vue'
 import EmptyState from '@/components/empty-state/empty-state.vue'
 import { getPositions } from '@/api/position'
+import { ICONS } from '@/utils/svg-icons'
 
 const keyword = ref('')
 const category = ref('全部')
@@ -57,7 +83,6 @@ const loadError = ref(false)
 const categories = ['全部', '技术', '产品', '运营', '市场', '专升本专业', '考研专业']
 
 let inputTimer = null
-// 输入防抖：避免每敲一个字就打一次接口（列表接口在弱网下容易堆积请求）
 const onInput = () => {
   if (inputTimer) clearTimeout(inputTimer)
   inputTimer = setTimeout(() => loadData(), 300)
@@ -84,9 +109,6 @@ const loadData = async () => {
 const selectCategory = (cat) => { category.value = cat; loadData() }
 
 const selectPosition = (pos) => {
-  // 不要用 prevPage.$vm.xxx 直接改上一页实例：
-  // 小程序端页面实例是 Page 对象，没有 $vm 属性，访问会抛 TypeError，
-  // 导致选完岗位回退后配置页什么都没填上。改用全局事件总线回传。
   uni.$emit('positionSelected', { name: pos.name, id: pos._id })
   uni.navigateBack()
 }
@@ -96,57 +118,139 @@ onUnmounted(() => { if (inputTimer) clearTimeout(inputTimer) })
 </script>
 
 <style lang="scss" scoped>
-/* 本页使用原生导航栏，不能再叠加 status-bar 高度 */
 .page {
-  padding: 24rpx 32rpx calc(48rpx + env(safe-area-inset-bottom));
+  padding: 24rpx 48rpx calc(48rpx + env(safe-area-inset-bottom));
   min-height: 100vh;
+  background: #FFFFFF;
   box-sizing: border-box;
 }
+.page::before { display: none; }
 
+/* 页头 */
+.page-head { margin-bottom: 32rpx; }
+.page-head-title {
+  font-size: 56rpx;
+  font-weight: 900;
+  color: #1A1A1A;
+  line-height: 1.1;
+  letter-spacing: -2rpx;
+  display: block;
+}
+.page-head-meta {
+  display: block;
+  margin-top: 12rpx;
+  font-size: 24rpx;
+  color: #888888;
+}
+
+/* 搜索框 */
 .search-bar {
-  position: relative;
   display: flex;
   align-items: center;
-  background: $bg-card;
-  border: 1rpx solid $border-glass;
+  height: 88rpx;
+  padding: 0 28rpx;
+  margin-bottom: 24rpx;
   border-radius: $radius-pill;
-  padding: 0 32rpx;
-  height: 80rpx;
+  background: #F5F5F5;
 }
-.search-input { flex: 1; font-size: 28rpx; color: $ink; }
+.search-icon {
+  width: 36rpx;
+  height: 36rpx;
+  margin-right: 16rpx;
+  opacity: 0.5;
+}
+.search-input {
+  flex: 1;
+  font-size: 28rpx;
+  color: #1A1A1A;
+}
 .search-clear {
-  font-size: 40rpx;
-  color: $text-4;
-  line-height: 1;
-  padding-left: 16rpx;
+  width: 36rpx;
+  height: 36rpx;
+  position: relative;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
+.search-clear-bar {
+  position: absolute;
+  width: 24rpx;
+  height: 2rpx;
+  background: #888888;
+  border-radius: 1rpx;
+}
+.search-clear-bar-1 { transform: rotate(45deg); }
+.search-clear-bar-2 { transform: rotate(-45deg); }
 
-.category-tabs { display: flex; flex-wrap: wrap; gap: 12rpx; margin: 24rpx 0; }
-.cat-tab {
-  padding: 12rpx 28rpx;
-  background: $bg-card;
-  border: 1rpx solid $border-glass;
-  border-radius: $radius-pill;
-  font-size: 24rpx;
-  color: $text-2;
+/* 分类 chip */
+.category-tabs {
+  white-space: nowrap;
+  margin-bottom: 24rpx;
 }
-.cat-tab.active {
-  background: $accent;
-  color: #fff;
-  font-weight: $weight-semibold;
-  border-color: transparent;
+.category-inner {
+  display: inline-flex;
+  gap: 16rpx;
+  padding: 4rpx 0;
 }
+/* 只保留横滑必需的 flex-shrink，其余交给全局 .chip。
+ * 本地原实现用 `padding: 12rpx 24rpx` 撑高、没有固定 height，
+ * 高度被 line-height 撑到约 87rpx，而宽度只有约 96rpx —— 实测渲染成 100×90 的
+ * 近正方形，配上 pill 圆角就成了"圆球"，而不是胶囊。
+ * 全局 .chip 是 height:68rpx + padding:0 40rpx + inline-flex 居中，高度可控。 */
+.chip { flex-shrink: 0; }
 
-.position-list { margin-top: 16rpx; }
+/* 岗位列表 */
+.position-list {
+  display: flex;
+  flex-direction: column;
+  gap: 16rpx;
+}
 .position-item {
+  padding: 28rpx;
+  display: flex;
+  flex-direction: column;
   background: $bg-card;
   border: 1rpx solid $border-glass;
-  border-radius: $radius-md;
-  padding: 28rpx;
+  border-radius: $radius-xl;
+}
+.pos-name {
+  font-size: 32rpx;
+  font-weight: 700;
+  color: #1A1A1A;
+  line-height: 1.2;
+  display: block;
+  margin-bottom: 8rpx;
+}
+.pos-desc {
+  font-size: 24rpx;
+  color: #888888;
+  line-height: 1.6;
+  display: block;
   margin-bottom: 16rpx;
 }
-.pos-name { font-size: 30rpx; font-weight: $weight-bold; color: $ink; display: block; }
-.pos-desc { font-size: 24rpx; color: $text-3; margin-top: 8rpx; display: block; line-height: 1.5; }
+.pos-foot {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding-top: 16rpx;
+  border-top: 1rpx solid #EBEBEB;
+  margin-top: 4rpx;
+}
+.pos-cat {
+  font-size: 22rpx;
+  color: #1A1A1A;
+  background: $bg-fill;
+  padding: 4rpx 14rpx;
+  border-radius: $radius-pill;
+  font-weight: 500;
+}
+.pos-arrow {
+  font-size: 36rpx;
+  color: #C8C8C8;
+  line-height: 1;
+  font-weight: 300;
+}
 
 .state-block {
   display: flex;
@@ -154,16 +258,17 @@ onUnmounted(() => { if (inputTimer) clearTimeout(inputTimer) })
   align-items: center;
   padding: 120rpx 0;
 }
-.state-title { font-size: 30rpx; color: $ink; font-weight: $weight-semibold; }
-.state-tip { font-size: 24rpx; color: $text-3; margin-top: 10rpx; }
+.state-title { font-size: 32rpx; color: #1A1A1A; font-weight: 700; }
+.state-tip { font-size: 24rpx; color: #888888; margin-top: 10rpx; }
 .retry-btn {
   margin-top: 32rpx;
-  padding: 18rpx 48rpx;
-  border-radius: $radius-pill;
-  background: $accent;
-  color: #fff;
+  padding: 20rpx 64rpx;
+  border-radius: 50rpx;
+  background: #1A1A1A;
+  color: #FFFFFF;
   font-size: 28rpx;
+  font-weight: 700;
 }
-.loading { text-align: center; padding: 100rpx; color: $text-3; font-size: 26rpx; }
-.hover-press { opacity: 0.7; }
+
+.loading { text-align: center; padding: 100rpx; color: #888888; font-size: 26rpx; }
 </style>

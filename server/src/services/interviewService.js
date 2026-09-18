@@ -4,6 +4,8 @@ const ScoreReport = require('../models/ScoreReport')
 const Position = require('../models/Position')
 const aiService = require('./aiService')
 const scoreService = require('./scoreService')
+const ttsService = require('./ttsService')
+const config = require('../config')
 const logger = require('../utils/logger')
 const contentSecurity = require('../utils/contentSecurity')
 const { NotFoundError, ForbiddenError, BadRequestError } = require('../utils/errors')
@@ -14,7 +16,7 @@ const { NotFoundError, ForbiddenError, BadRequestError } = require('../utils/err
 exports.createInterview = async (params) => {
   const {
     user_id, position_id, position_name, interview_type, difficulty,
-    total_rounds, answer_mode, timer_enabled, custom_questions
+    total_rounds, answer_mode, timer_enabled, custom_questions, tts_voice
   } = params
 
   // 获取岗位信息（面试官人设）
@@ -60,6 +62,11 @@ exports.createInterview = async (params) => {
     interviewer_persona
   })
 
+  // 首题 TTS 预合成：create 返回后客户端还要走跳转+渲染（~2s），尽量让语音先就绪
+  if (config.tts?.apiKey && firstQuestion.content) {
+    ttsService.prefetch(firstQuestion.content, tts_voice)
+  }
+
   // 保存第一轮
   await InterviewRound.create({
     interview_id: interview._id,
@@ -72,6 +79,7 @@ exports.createInterview = async (params) => {
   await aiService.sessionManager.saveSession(interview._id, {
     interview_id: interview._id,
     user_id,
+    tts_voice,
     current_round: 1,
     rounds: [{ question: firstQuestion.content, question_type: firstQuestion.question_type }],
     custom_questions: cleanCustomQuestions,
@@ -220,17 +228,27 @@ exports.processAnswer = async (params) => {
     onChunk({ type: aiResult.feedback_type, content: aiResult.content, round_number, question_type: aiResult.question_type || null })
   }
 
+  // TTS 预合成：新问题/追问文本一经确定立刻启动语音合成（fire-and-forget）。
+  // 此刻文字还在 SSE 流式传往手机，等客户端渲染完文字，音频往往已就绪
+  // → 播报与文字几乎同步（分句并行合成 ≈4.5s，被 AI 生成耗时完全覆盖）。
+  // 失败静默：预合成仅是加速，任何异常不得影响面试主流程
+  if (config.tts?.apiKey && aiResult.content && (aiResult.feedback_type === 'follow_up' || aiResult.feedback_type === 'next_question')) {
+    ttsService.prefetch(aiResult.content, session.tts_voice)
+  }
+
   // 根据反馈类型处理（追问/主回答统一走这里）
   if (aiResult.feedback_type === 'follow_up') {
     // 追问：添加到当前轮次的追问列表（AI 内部已做每轮最多 2 次追问的钳制）
     currentRoundData.follow_up_count = (currentRoundData.follow_up_count || 0) + 1
     currentRoundData.follow_ups = currentRoundData.follow_ups || []
-    currentRoundData.follow_ups.push({ question: aiResult.content, user_answer: '' })
+    // 修复 P1-1：每条追问带稳定 sub_round（如 "2.1" "2.2"），用于 session 重建后正确定位追问归属
+    const subRound = `${round_number}.${currentRoundData.follow_up_count}`
+    currentRoundData.follow_ups.push({ sub_round: subRound, question: aiResult.content, user_answer: '' })
 
     await InterviewRound.findOneAndUpdate(
       { interview_id, round_number },
       {
-        $push: { follow_ups: { question: aiResult.content, user_answer: '' } },
+        $push: { follow_ups: { sub_round: subRound, question: aiResult.content, user_answer: '' } },
         $inc: { follow_up_count: 1 }
       }
     )

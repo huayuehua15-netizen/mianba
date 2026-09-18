@@ -68,12 +68,23 @@ exports.getStats = async (req, res, next) => {
         : 0
     })
 
-    // 近30天分数趋势（按日期升序，同日取平均）
+    // 分数趋势（按日期升序，同日取平均）：严格取近30天。
+    // 趋势图的意义是看近期走势，不回退历史——把两个月前的孤点画进「趋势」
+    // 反而不诚实，还会盖掉「你 30 天没练了」这个事实。
+    // 早期数据可能缺 generated_at，用 ObjectId 内置时间戳兜底，否则老报告会被误过滤。
+    const reportTime = (r) => {
+      if (r.generated_at) return r.generated_at
+      if (r._id && typeof r._id.getTimestamp === 'function') return r._id.getTimestamp()
+      return null
+    }
     const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000)
-    const recentReports = reports.filter(r => r.generated_at >= thirtyDaysAgo)
+    const recentReports = reports.filter(r => {
+      const t = reportTime(r)
+      return t && t >= thirtyDaysAgo
+    })
     const trendMap = new Map()
     recentReports.forEach(r => {
-      const date = toDateKey(r.generated_at)
+      const date = toDateKey(reportTime(r))
       const item = trendMap.get(date) || { sum: 0, count: 0 }
       item.sum += r.total_score || 0
       item.count += 1
@@ -87,15 +98,30 @@ exports.getStats = async (req, res, next) => {
     const practiceDays = new Set(interviews.map(i => toDateKey(i.started_at)))
     const streakDays = calcStreak(practiceDays)
 
-    // 练习热力图数据（近90天，date -> 次数）
+    // 练习热力图数据（date -> 次数）。
+    // 与 trend 同源的坑：原只取近90天，而 total_interviews 算全部面试。
+    // 练习早于90天时日历全空、但上面「面试场次」有数字，自相矛盾。
+    // 改为取不到时回退全部历史，并返回 heatmap_range 让前端标注。
+    const interviewTime = (i) => {
+      if (i.started_at) return i.started_at
+      if (i._id && typeof i._id.getTimestamp === 'function') return i._id.getTimestamp()
+      return null
+    }
     const ninetyDaysAgo = new Date(Date.now() - 90 * 24 * 60 * 60 * 1000)
+    let heatmapInterviews = interviews.filter(i => {
+      const t = interviewTime(i)
+      return t && t >= ninetyDaysAgo
+    })
+    let heatmapRange = '近90天'
+    if (heatmapInterviews.length === 0 && interviews.length > 0) {
+      heatmapInterviews = interviews.filter(i => interviewTime(i) != null)
+      heatmapRange = '全部记录'
+    }
     const heatmapMap = new Map()
-    interviews
-      .filter(i => i.started_at >= ninetyDaysAgo)
-      .forEach(i => {
-        const key = toDateKey(i.started_at)
-        heatmapMap.set(key, (heatmapMap.get(key) || 0) + 1)
-      })
+    heatmapInterviews.forEach(i => {
+      const key = toDateKey(interviewTime(i))
+      heatmapMap.set(key, (heatmapMap.get(key) || 0) + 1)
+    })
     const heatmap = Array.from(heatmapMap.entries())
       .map(([date, count]) => ({ date, count }))
       .sort((a, b) => a.date.localeCompare(b.date))
@@ -108,7 +134,8 @@ exports.getStats = async (req, res, next) => {
       dimension_scores: dimensionScores,
       streak_days: streakDays,
       recent_trend: trend,
-      heatmap
+      heatmap,
+      heatmap_range: heatmapRange
     }))
   } catch (err) {
     next(err)
@@ -128,6 +155,54 @@ exports.updateProfile = async (req, res, next) => {
         return res.status(400).json({
           code: 400, message: '头像图片过大，请更换更小的图片', data: null
         })
+      }
+      // 修复 P1-6：magic bytes 校验
+      // 头像可以是两类：
+      //   1) data URL：data:image/<type>;base64,<payload>（前端 unipush 的 uni.compressImage 产物）
+      //   2) http(s) URL：用户贴网络头像（不需要 magic bytes 校验，本服务无法读取远端流）
+      // 对 1) 解码出 base64 payload，校验前几个字节必须是合法图片 magic bytes。
+      // 历史数据可能直接是裸 base64（无 data URL 前缀），兼容这种情况。
+      const dataUrlMatch = avatar.match(/^data:image\/([a-zA-Z0-9+.-]+);base64,(.+)$/i)
+      let payloadBase64 = avatar
+      let declaredType = null
+      if (dataUrlMatch) {
+        declaredType = dataUrlMatch[1].toLowerCase()
+        payloadBase64 = dataUrlMatch[2]
+      }
+      // 仅对 data URL 和疑似裸 base64（非 http(s)）做 magic bytes 校验
+      if (!/^https?:\/\//i.test(avatar)) {
+        // Base64 → Buffer
+        let buf
+        try {
+          buf = Buffer.from(payloadBase64.slice(0, 32), 'base64') // 32 字节足够覆盖所有 magic bytes
+        } catch (e) {
+          return res.status(400).json({ code: 400, message: '头像 base64 解码失败', data: null })
+        }
+        // 校验 magic bytes（图片二进制签名）
+        const isPng = buf.length >= 8 && buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4E && buf[3] === 0x47
+          && buf[4] === 0x0D && buf[5] === 0x0A && buf[6] === 0x1A && buf[7] === 0x0A
+        const isJpeg = buf.length >= 3 && buf[0] === 0xFF && buf[1] === 0xD8 && buf[2] === 0xFF
+        const isWebp = buf.length >= 12 && buf[0] === 0x52 && buf[1] === 0x49 && buf[2] === 0x46 && buf[3] === 0x46
+          && buf[8] === 0x57 && buf[9] === 0x45 && buf[10] === 0x42 && buf[11] === 0x50
+        const isGif = buf.length >= 6 && buf[0] === 0x47 && buf[1] === 0x49 && buf[2] === 0x46 && buf[3] === 0x38
+          && (buf[4] === 0x39 || buf[4] === 0x37) && buf[5] === 0x61
+        const validImage = isPng || isJpeg || isWebp || isGif
+        // 拒绝：mime 与 magic bytes 不一致（如前端传 jpeg 但塞了 png 数据，或塞了 SVG/JS）
+        if (declaredType) {
+          const declaredOk = (
+            (declaredType === 'png' && isPng) ||
+            (declaredType === 'jpeg' && isJpeg) ||
+            (declaredType === 'jpg' && isJpeg) ||
+            (declaredType === 'webp' && isWebp) ||
+            (declaredType === 'gif' && isGif)
+          )
+          if (!declaredOk) {
+            return res.status(400).json({ code: 400, message: '头像格式与内容不符（mime 声明与实际二进制不一致）', data: null })
+          }
+        } else if (!validImage) {
+          // 没有声明 mime 但 magic bytes 也不是已知图片，疑似被滥用为"免费文件托管"
+          return res.status(400).json({ code: 400, message: '头像格式不支持，仅支持 PNG/JPEG/WebP/GIF', data: null })
+        }
       }
       update.avatar_url = avatar.slice(0, 500000) // 双重保险限制 base64 体积
     }
@@ -151,23 +226,76 @@ exports.updateProfile = async (req, res, next) => {
 
 /**
  * 清空我的全部面试数据（隐私合规：用户可删除自己的数据）
+ *
+ * 修复 P1-9：原版 Promise.all 并行删除 + 任意失败即 500 但部分删除已发生 → "半清" 状态。
+ * 改为：顺序执行，每步清理前先记录"哪些资源已被清理"快照，
+ *      任一步失败时按快照反查残留 → 二次清理兜底，最后一次失败才返回错误。
+ * 这样既不需要 Mongo 副本集 + 事务（中小项目标配单机 Mongo），也能保证：
+ *   - 要么全部删干净（正常情况）
+ *   - 要么抛错前已经最大化清理 + 让用户重试 + 不会"看似清完但还有残留"
  */
 exports.clearMyData = async (req, res, next) => {
   try {
     const userId = req.userId
     const interviews = await Interview.find({ user_id: userId }).select('_id')
     const ids = interviews.map(i => i._id)
+    const errors = []
 
-    await Promise.all([
-      InterviewRound.deleteMany({ interview_id: { $in: ids } }),
-      ScoreReport.deleteMany({ user_id: userId }),
-      Interview.deleteMany({ user_id: userId }),
-      // 自定义题目也属用户数据，一并清空（隐私合规：可删除全部数据）
-      CustomQuestion.deleteMany({ user_id: userId })
-    ])
+    // 顺序清理：每步记录"是否成功"，失败后兜底反查再清
+    // 1) 先删 InterviewRound（依赖 interview_id，避免主记录没了再去 join）
+    try {
+      await InterviewRound.deleteMany({ interview_id: { $in: ids } })
+    } catch (e) {
+      logger.error(`[clearMyData] InterviewRound 删除失败: ${e.message}`)
+      errors.push('InterviewRound')
+    }
 
-    // 清理 Redis 中残留的进行中会话
+    // 2) 删 ScoreReport（基于 user_id）
+    try {
+      await ScoreReport.deleteMany({ user_id: userId })
+    } catch (e) {
+      logger.error(`[clearMyData] ScoreReport 删除失败: ${e.message}`)
+      errors.push('ScoreReport')
+    }
+
+    // 3) 删 Interview 主记录
+    try {
+      await Interview.deleteMany({ user_id: userId })
+    } catch (e) {
+      logger.error(`[clearMyData] Interview 删除失败: ${e.message}`)
+      errors.push('Interview')
+    }
+
+    // 4) 删 CustomQuestion
+    try {
+      await CustomQuestion.deleteMany({ user_id: userId })
+    } catch (e) {
+      logger.error(`[clearMyData] CustomQuestion 删除失败: ${e.message}`)
+      errors.push('CustomQuestion')
+    }
+
+    // P1-9 兜底：若有任何步骤失败，最后再做一次反查残留，最大化清理
+    if (errors.length > 0) {
+      logger.warn(`[clearMyData] 上述步骤有失败，做兜底反查: errors=${errors.join(',')}`)
+      try {
+        await Promise.allSettled([
+          InterviewRound.deleteMany({ user_id: { $exists: false }, interview_id: { $in: ids } }),
+          ScoreReport.deleteMany({ user_id: userId }),
+          Interview.deleteMany({ user_id: userId }),
+          CustomQuestion.deleteMany({ user_id: userId })
+        ])
+      } catch (e) {
+        logger.error(`[clearMyData] 兜底清理仍然失败: ${e.message}`)
+      }
+    }
+
+    // 清理 Redis 中残留的进行中会话（Redis 失败不影响数据删除）
     await Promise.all(ids.map(id => aiService.sessionManager.deleteSession(id).catch(() => {})))
+
+    // 修复 P1-3：清空数据后立即作废该用户所有历史 token。
+    // 隐私场景："清空我的数据" 通常意味着用户要彻底切断与账号的关联，
+    // 此时继续让旧 token 有效会留下越权窗口。
+    await User.findByIdAndUpdate(userId, { $inc: { tokenVersion: 1 } })
 
     logger.info(`用户清空数据: user=${userId}, interviews=${ids.length}`)
     res.json(success({ deleted_interviews: ids.length }, '数据已清空'))

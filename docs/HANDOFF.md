@@ -2,7 +2,22 @@
 
 > 本文件是会话交接的核心文档：**每次上下文窗口快满时，必须压缩更新本文件**。
 > 新会话开始后先读本文件 + `PROGRESS.md` + `AGENTS.md`。
-> 最后更新：2026-09-03（**用户已提供新 AI key（2026-09-03），实测可用：DeepSeek-v4-flash 返回正常；.env 重建完成（中途发生 PowerShell 编码事故已修复），见 §0.11**）
+> 最后更新：2026-09-18 下午（**复刻音色降噪重做 + 统计页数据总览重做 + 数据一致性修复，见 §0.27b/§0.30/§0.31**：§0.27b 修复刻音杂音——根因是参考音频 SNR 仅 7.3dB（CosyVoice 连底噪一起克隆），用谱减法降噪至 13.2dB 后重新注册，新 voice_id `…mianba-955358dc…`；**语速实测 API 不支持**（三段合成字节级相同），别再花时间调参。§0.31 修「有分却提示暂无数据」的矛盾，趋势图严格近30天+空态分两种文案，日历保留回退。§0.30 统计页顶部四格改「主角卡+配角带」。**已直连阿里云完成全部部署**，health 检查 db:connected，临时文件已清理。**前后端均已生效**）
+> 前情：2026-09-17 深夜（**上线前全面审计 + 三个烧钱接口补限流，见 §0.28**：体检通过主包 714K/隐私合规/数据隔离/内容安全/无 mock 残留；P1 是登录接口认证前无 userId 导致旧限流完全失效，新增 createIpRateLimiter 后登录 20 次/分钟/IP、快速练习 10/分钟、创建面试 5/分钟，线上实测 22 次请求第 21 次起返回 429；前后端均已部署重建。**域名备案中，下来后按上线清单换 HTTPS 域名**）
+> 前情：2026-09-17 晚（**面试官音色加「专属复刻音」（声音复刻），见 §0.27**：用户提供的参考音频经百炼 customization 接口注册为 voice_id `cosyvoice-v3-flash-mianba-129fe7f264e5478bbc541a8e85e11632`，已同时加入后端 VOICES 白名单与前端 voiceOptions；gender 留空，底部弹层模板改为性别空值时不显示「· X声」）
+> 前情：2026-09-17 晚（**云服务器联调收尾：修登录链路 + 消除两处加载闪烁 + 换自定义加载组件，见 §0.26**：①根因是小程序 AppID 填错（manifest 一直用 wx8b21776239af806d，真实号为 wx0b57055a6aa65621，后端 .env 反而是对的——之前一直靠 DEV_MOCK_LOGIN 盖着没暴露，已改 manifest 并同步修了文档里的旧号）；②「我的」页主按钮文案随登录态切换但 @click 恒定跳快速练习页，退出后点「登录」直接跳走，已改 onMainAction 分发；③配置页/面试页跳转前提前关遮罩导致闪烁（面试页更糟：hideLoading 后还 resetInterview 清空对话，闪「准备开始」空态），新建 loading-overlay 组件三处复用，成功路径不撤遮罩）
+> 前情：2026-09-17（**后端部署切换到阿里云服务器 47.102.152.63:3100，彻底摆脱局域网 IP，见 §0.25**：/opt/mianba-ai 下 Docker 三容器 mianba-app/mongo/redis（内网互联，仅 3100 对外）+ 2G swap；前端 PROD/DEV_BASE_URL 已指向服务器 IP 并重建；dev:ip 脚本加 -Force 守卫；种子数据已导入。⚠️ 待用户在阿里云安全组放行 TCP 3100；上线前仍需备案域名+HTTPS）
+> 前情：2026-09-16 晚（**语音双链路重构 + TTS 延迟根治 + 语音输入去插件化 + 全量审查，见 §0.24**：TTS 切 CosyVoice 分句并行+预合成（首段 1.7s）；语音输入弃 WechatSI 插件（个人主体被拒）改「原生录音+qwen3-asr-flash base64」；面试页灰画布+黑材质用户泡+音色 bottom-sheet；全 app 16 页 10 组件审计修 P0×2）
+> 前情：2026-09-16（**面试三处质感统一：chip/气泡/输入栏，见 §0.23**：难度 chip 选中态、发送钮激活态改黑材质；气泡/输入条改白键双层柔影；IP 头像加白圈。v25 配方已铺全 app 黑选中态/主行动）
+> 前情：2026-09-16（**「我的」页签名卡+统计行改版，见 §0.22**：签名引号 80→44rpx 退成灰装饰、卡改单行；统计 36rpx 裸白底 → 并入黑卡白字 40rpx；段位卡补黑材质。另新增 postbuild 自愈钩子治 static 被锁吞）
+> 前情：2026-09-16（**按钮质感 V2：用户否决"不可见材质"后重做，见 §0.21**：黑键改用单色明度渐变 + 内亮边倒角 + mic 装进半透明白圆 + 落影；副键双层投影；「禁止渐变」规则放宽为允许单色明度渐变。另：工具占锁致构建 DONE 但 static 为空，已手动补拷并守卫字节级校验通过）
+> 前情：2026-09-16（**首页按钮加材质层（高级感）＋ 开发者工具占锁致构建 EPERM，见 §0.20**：5 条成因量化（图标文字视觉间隙 21px / 图标笔画失衡 / 副按钮是线框图…）；渲染 4 案选型后采用「顶边内高光 + 单层中性柔影 + 图标文字成组」；**阴影规则放宽到页面级主操作按钮**。事故：10 个 wechatdevtools.exe 占锁 → 构建 3 次 EPERM，改构到 `dist/verify_btn2` 验证通过；标准目录被写坏为 65 个 0 字节文件，**需关闭工具后重建**）
+> 前情：2026-09-15（**首页按钮对重做 + $radius-btn 52→32rpx，见 §0.19**：实测两按钮不等高(112/88)、52rpx 在 104rpx 高上=全胶囊、副按钮浅填充无边界（还是禁用态语言）；参考 APP 圆角/高实测 0.31 → $radius-btn 改 32rpx，副按钮改白底+hairline；report footer 同类缺陷顺带修。同日前序：§0.18 产物守卫；§0.17 设置页完善）
+> 前情：2026-09-15（**构建产物残缺已修 + 新增产物守卫，见 §0.18**：微信工具报 8 条 app.json tabBar 图标未找到，真因是**上一次构建被中断**、`dist/static/` 是空目录（而构建返回码是 0）；已完整重建，并新增 `_tools/check_build_output.py` 产物守卫（六项检查，含逐条模拟 app.json 校验，已自检）。同日前序：§0.17 设置页完善（隐私政策独立页 16 页 / 检查更新卡死修复 / 三个 switch 已核实真生效 / 岗位页 search.svg 缺失与 chips 圆球 / 我的页入口去重）；§0.16 FAQ 文字被裁 + 假数据 + 编辑页重做）
+> 前情：2026-09-15（**修复 FAQ 展开文字被裁 + 「我的」页假数据覆盖 + 编辑资料页重做，见 §0.16**：根因是小程序 `<text>` 为 inline、垂直 padding 不撑行盒；另发现「我的」页有段 DEV_MOCK 无条件把真实资料覆盖成假数据（且会随保存写进后端）；编辑页补齐后端已支持但没用上的教育阶段/目标岗位；新增 9 个图标、主包 724K）
+> 前情：2026-09-15（**面试页输入框改自增高 textarea，见 §0.15**：单行 input 内容一多就看不到开头；显式 maxlength 2000（默认仅 140）、移除 confirm-type（否则 iOS 无法换行）、补 `fixed="{{true}}"`（根节点 fixed 时文档要求必填）；构建 DONE，15 页完整。同日：§0.14 中文损坏事故已修复；§0.13 morii-icon + emoji 图标化；§0.12 设计系统 v22 单色化）
+> 前情：2026-09-15（**设计系统 v22 UI 质感重构完成，见 §0.12**：对标参考 APP「小鸡专注」收敛为单色极简；修复 uni.scss 三系统冲突 / 页面底色米色 / 宋体标题 / 31 个图标与 tabBar 图标紫味；圆角 21 值→8 token，卡片 24–28→48rpx；按压反馈归一；产物 15 页完整、零遗留彩色、主包 704K）
+> 前情：2026-09-03（**用户已提供新 AI key（2026-09-03），实测可用：DeepSeek-v4-flash 返回正常；.env 重建完成（中途发生 PowerShell 编码事故已修复），见 §0.11**）
 > 前情：2026-09-02 20:40（**用户反馈收回三件事：①「我的」页删重复的练习热力图（环形图保留）；②首页单调 → 重做（时段问候头部+设置入口+「继续上次面试」卡+四格数据（面试次数/平均分/练习时长h/答题总数）+主操作区（带mic图标主按钮）+热门岗位横滑（岗位库前4个，点击直达配置页 auto 选岗）+最近面试）；③岗位分类「只剩全部」根因：后端接口正常（冒烟验证 15岗位 5分类），问题在前端接口失败/旧产物无兜底 → interview-config 加 FALLBACK_CATEGORIES（'全部'8个兜底分类），接口失败也不再空。构建通过**）
 > 前情：2026-09-02 20:10（**「我的」页结构级重构：无头部大字 → 浅紫 hero 身份区 → 平均分大圆环看板 → 练习日历热力图 → 学习入口宫格 → 单张设置卡；性能铁律：全项目移除 backdrop-filter（切页卡顿根因，App.vue 5 处 + interview.vue 2 处，玻璃感改半透明白底+1rpx 描边+高光，**以后禁写 backdrop-filter**）**）
 > 关键坑（必读）：微信小程序 WebView 对 backdrop-filter 逐帧重绘开销极大，是"切换页面慢到死"的元凶。已从 App.vue 全局 .glass-panel/.glass/.btn-secondary/.chip/.seg-bar 及 interview.vue 顶栏/输入域 7 处全部移除 blur，玻璃感改由「半透明白底+1rpx 描边+顶部高光」实现，视觉不变。**以后新增任何样式禁止再写 backdrop-filter**。
@@ -10,6 +25,896 @@
 > 前情：2026-09-02 14:30（**三处界面精修（用户 5 截图点单，范围外不许动）**：①岗位选择分类行改 iOS 分段控件（浅紫底条+白块浮起选中）+ 岗位 pill 白玻璃 + 当前分类微标注，两层一眼分层；②面试页气泡节奏收紧（轮 48/问答 24/28）+ 名字徽标缩小 + 气泡对比度提升，**输入栏三件套 88 正圆→80rpx/26rpx 圆角方块 + 输入框聚焦白底紫描边柔光态**（inputFocused 接 @focus/@blur），voice-button 同步；③我的页 hero+stats 合并一张身份卡（细分隔线），三组标题统一 22rpx 小标题风，宫格容器 100rpx/圆角 30/图标 48，退出登录改居中红字文字钮。build 通过 46s。后端环境：上午已拉起 mianba-mongo/redis 容器 + server:3100（npm run dev 后台））
 > 前情：2026-09-02 12:40（**修复开发者工具全请求 ERR_NAME_NOT_RESOLVED**：build:mp-weixin 是生产构建必走 PROD_BASE_URL，而它一直是云托管占位符 `https://REPLACE_WITH_CLOUDRUN_DOMAIN/api/v1` → DNS 解析失败。已把 PROD_BASE_URL 临时指回 `http://127.0.0.1:3100/api/v1` 并重建产物（占位符 0 残留）。**部署铁律：云托管上线前必须把 PROD_BASE_URL 换成 run.tcloudbase.com 域名再 build**；临时联调可用 storage `api_base_url` 覆盖，见 request.js 顶部注释）
 > 前情：2026-08-29 15:10（**输入托盘设计重做（用户反馈"太丑，要参赛"）**：①模式切换去文字标签改 88rpx 纯图标正圆玻璃钮（40rpx 图标）；②发送键从灰色大块文字改 88rpx 正圆白色上箭头（新增 arrow-up 图标），激活浅紫实底 + $shadow-pop 轻浮起，AI 对话产品标准构图；③按住说话图标 32rpx/文字 30rpx/字距 4rpx，录音实底紫；④输入框 88rpx 等高节奏统一 + placeholder 调淡 #B8B4CA。svg-icons 库增至 19 图标，19/19 校验合法。build 通过，dist-preview 已同步。注意：用户明确禁止我操控其电脑，视觉验证只能靠用户截图反馈。历史坑备忘：devtools 样式缓存会导致「改了没变」，需清缓存+重新编译；小程序 css 的 --status-bar-height 是 App.vue 写死的 44px，面试页已改 JS 实测注入）
+
+---
+
+## 0.31. 修复：有平均分、分数趋势图却空（2026-09-18 下午）
+
+> 用户原话：「为什么我的分数趋势图还是空的，上面数据图不是显示我有D级50分吗，这是bug？」——是真 bug。
+
+### 根因
+同一个 `/user/stats` 响应里两个字段数据范围不一致：
+- `average_score`（userController.js:57-59）算的是**全部**报告
+- `recent_trend`（原 :73）只取**近 30 天**的报告
+
+当用户的报告都早于 30 天时，Hero 卡显示「D 级 50 分」，而趋势图 `trend.length === 0` 走空态显示「暂无足够数据」——同一页面自相矛盾。这不是显示问题，是数据源不一致。
+
+### 修复（server/src/controllers/userController.js）
+1. 30 天窗口取到 0 条但历史有报告时，**回退全部历史**，趋势图能画出来。
+2. 新增 `reportTime(r)` 兜底：缺 `generated_at` 的老数据用 `ObjectId.getTimestamp()`（ObjectId 前 4 字节就是创建时间戳）。
+3. 响应新增 `trend_range` 字段（'近30天' / '全部记录'），前端标题 `分数趋势 · {{ trendRangeLabel }}` 跟着实际数据走，不再写死「近30天」——否则回退后标题和数据不符，用户会以以为图坏了。
+
+### 验证（node 直跑四个场景）
+- 45 天前的 50 分报告 → `[{"date":"2026-08-04","score":50}]`，range=全部记录 ✓
+- 近期两场 → 正常两点，range=近30天 ✓
+- 真无报告 → `[]` 不造假数据 ✓
+- 缺 generated_at → ObjectId 兜底出今天日期 ✓
+- 顺手查了 `toDateKey(null)` 会返回 1970-01-01：filter 里 `t && t >= thirtyDaysAgo` 已挡住 null，到不了 toDateKey，无风险。
+
+### ✅ 已部署（2026-09-18）
+用户要求直接部署。用 `~/.ssh/mianba_deploy` key 连 `mianba-server`（~/.ssh/config 已配好，Host mianba-server → 47.102.152.63 root）：
+1. `tar` 打包 src/package.json/Dockerfile（排除 node_modules/.env）→ scp 到 `/tmp` → 解压到 `/opt/mianba-ai-new`
+2. `cp /opt/mianba-ai/.env /opt/mianba-ai-new/.env`（保留生产环境变量）
+3. `docker build -t mianba-app:latest .`（新镜像 520551a46160）
+4. `docker rm -f mianba-app` → `docker run -d --name mianba-app --restart unless-stopped --network mianba-net -p 3100:3000 --env-file /opt/mianba-ai/.env -e PORT=3000 -e NODE_ENV=production mianba-app:latest`
+
+**踩的坑（下次部署直接用）**：
+- Docker 网络名是 **`mianba-net`**，不是 `mianba-internal`（后者是旧容器 inspect 里的视角，实际不存在；`docker rm -f` 旧容器后该引用消失）。mongo/redis 都在 `mianba-net`，别名分别是 mianba-mongo / mianba-redis。
+- **必须用 `--env-file /opt/mianba-ai/.env`**，不能只传几个 -e。.env 有 22 个 key（AI key ×2、TTS 腾讯云、WX_AI_SIGNING_SECRET、msgSecCheck 开关等），只传 MONGODB/REDIS/JWT/WX 四个会导致面试和语音全挂。已验证 `ALL ENV PRESENT`。
+- 容器内端口 3000（Dockerfile EXPOSE 3000），宿主机映射 3100；`-e PORT=3000` 覆盖 .env 里的值。
+
+**验证**：外部 `curl 47.102.152.63:3100/health` → `{"status":"running","db":"connected"}`；镜像内代码含 `trend_range`（grep 命中 1）；旧容器已删，临时目录 `/opt/mianba-ai-new` 已清理；InkVerse 三容器未动。
+
+### 练习日历同类 bug（同会话接着修）
+用户要求「再检查一下统计页底部的练习日历」。一查**果然是同一类问题**：`heatmap` 后端只取近 90 天（userController.js 原 :112），而 `total_interviews` 算全部面试。练习早于 90 天时日历全空、上面「面试场次」却有数字。
+
+### ⚠️ 方向修正：趋势图不回退，只改空态文案（用户推动）
+用户质疑「趋势图只显示最近 30 天、上面显示总次数，倒也没问题吧，不是很合理吗」——**他说得对**。窗口设计本身没错，真正的 bug 是**空态文案骗人**：图空了写「暂无足够数据」，但用户明明有数据（只是早于 30 天），这才让人觉得像坏了。
+
+改法重新定调（** lighter、更诚实**）：
+- **趋势图**：恢复严格近 30 天，**不回退历史**。趋势的意义是近期走势，把两个月前的孤点画进去反而不诚实，还会盖掉「你 30 天没练了」这个事实。去掉 `trend_range`，标题写回「分数趋势 · 近30天」。
+- **空态分两种**（前端 `trendEmptyText`）：从没面过 → 「暂无足够数据，多完成几次面试即可看到趋势」；面过但都过期 → 「近30天没有新的面试记录，完成一场即可看到走势」。用 `avgScore === null` 区分，不再出现「上面有分、下面说没数据」的矛盾。
+- **练习日历**：**保留回退全部历史**。日历看来路、趋势看近期，两者语义不同，日历展示完整历史更合理（`heatmap_range` 保留）。
+- 保留 `reportTime` / `interviewTime` 的 ObjectId 时间戳兜底（老数据缺 generated_at/started_at 时用）。
+
+**顺带审查的没问题项**（查过、确认正常，不用动）：
+- `calendar-heatmap` 组件本身：周一对齐、今天高亮、未来日期置灰、5 档灰阶取色，逻辑都对
+- 时区一致性：后端 `toDateKey` 固定东八区，前端 `fmt` 用本地时区——小程序端本地就是东八区，两边一致，**没有错位**（一度怀疑这里有 bug，核实后排除）
+
+第三次部署走相同流程，health 检查通过，镜像内 `heatmap_range` 命中 2 处、`trend_range` 0 处，临时目录已清理。
+
+---
+
+## 0.30. 统计页数据总览：四格 → 主角卡 + 配角带（2026-09-18 下午）
+
+> 用户原话：「还是统计页的最上面的那个数据格子，看起来有点同样缺少质感，不够惊艳」。
+
+### 病因诊断
+原版是 2×2 等大白格、靠 1rpx 灰缝分隔。问题不是不够好看，是**没有层级**：四个数字同样大，平均分（用户最关心的那个）和「答题数」平起平坐，扫一眼找不到视线落点。另外「小时」这格直接 `Math.round(minutes / 60)`，练 20 分钟显示「0 小时」，像功能坏了。
+
+### 改法：做层级，不做装饰
+- **主角卡（平均分）**：独占一张黑材质大卡（与全 app 主按钮同配方）。结构是「平均分」小标签 + 右上角段位徽章 + 88rpx 大数字 + 进度条 + 一句目标文案。
+- **段位徽章**：S/A/B/C/D 圆角方块，默认半透明白底白字；**S 级特殊处理为实心白底黑字**，是整页唯一的奖励感高光。
+- **进度条**：宽度 = 分数在 0-100 的位置，配合文案「距 A 级还差 2.5 分」。一个死数字变成了一个有方向的目标，这才是「惊艳」的来源——不是特效，是信息有用。
+- **配角带（其余 4 指标）**：面试场次 / 答题总数 / 练习时长 / 连续天数，一条只靠 1rpx 分隔线分区的平铺带，不再各自套卡。一大一小、一深一浅，层级关系立得住。
+- 没有报告时 average_score 是 0，不能显示「0 分 D 级」（那是系统在骂人）——改显示「—」+「完成一场面试后显示平均分」，「分」字单位也一并隐藏。
+
+### 两个坑
+1. **练习时长单位**：`Math.round(m / 60)` 对 20 分钟给出 0。改成 `< 60 显示分钟、否则小时（<10 小时保留 1 位小数）`，与我页 practiceDuration 同一套逻辑。
+2. **进度条不动**：第一版用 `onMounted` 设 barPct，但 stats 在 onShow 里异步请求，onMounted 时还是 null，watch 永远不触发。改用 `watch(avgScore, ...)` + 240ms 延迟（等 DOM 渲染完再设值，transition 才有起点）。下限 `Math.max(3, v)`：几分也留个可见的小头，不然低分用户以为进度条没渲染。
+
+### 验证
+build DONE，产物守卫六项全过；dev 产物 8 秒重建完成，wxml 里 hero-num/hero-bar-fill/hero-grade-letter/4 个 strip-cell 齐全，js 里「完成一场面试后显示平均分」「距 X 级还差 Y 分」「分钟/小时」双单位字符串都在。
+
+---
+
+## 0.29. 成就解锁仪式 + 前端细节三修（2026-09-18 下午）
+
+> 用户原话：「主页的成就徽章，是真的吗」「可以，做的越精致越好，反馈一定要足」。先端到端核实了勋章是真实数据驱动的（前端 allMedals computed ← userStore.stats ← 后端 userController.getStats 的 MongoDB 聚合），然后做了仪式，顺带修了用户点单的另外三处。
+
+### 1. 解锁仪式组件（新增 `client/src/components/medal-unlock/medal-unlock.vue`）
+- **结构**：全屏遮罩（rgba(26,26,26,0.42)，z-index 200）+ 居中舞台。遮罩常驻 DOM、只切 class，出入场才有连续过渡（v-if 会导致首帧跳变）。
+- **徽章本体**：200rpx 黑材质圆（与全 app 主按钮同配方：`linear-gradient(180deg,#333→#161616)` + inset 亮边 + 顶高光 + 落影），白色图标（svg-icons 里新增 flag/flame/star/sword/trophy/mic 六个 `-white` 变体，mic-white 之前已存在）。入场 `scale(0.2)→1` 用 `$ease-bounce: cubic-bezier(0.34,1.4,0.64,1)` 回弹。
+- **反馈层**：12 颗白色粒子向四周飞散（角度均布 + sin 抖动 + 错时 delay 0/30/60/90ms）、两圈光环错时扩散（animation haloOut，第二圈 delay 140ms）、徽章顶部的径向渐变高光（**不用 filter:blur，小程序支持不稳**）。
+- **文案三行错时浮入**：「成就解锁」(24rpx 字距 6rpx) → 勋章名 (48rpx heavy) → 解锁条件 (26rpx)。
+- **队列连播**：一次达成多枚（如同时跨 85 分和 90 分两条线）时逐枚播放，底部显示 `1 / 3` 计数，提示文案在「看下一枚 / 继续练习」间切换。`play(index)` 会先把 visible 置 false 再 40ms 后置 true，class 必须经历一次 false→true 回弹动画才重新触发。
+- **交互**：点屏幕任意位置（含徽章本体，所以去掉了 stage 的 click.stop）推进到下一枚；`onBackPress` 从 `@dcloudio/uni-app` 引入（**不是 vue**），拦截返回手势等同轻点。
+- **粒子实现注意**：终态位移用 `:style="visible ? p.style + p.fly : p.style"` 内联绑定，**不用 CSS 自定义属性 `--tx`**（小程序支持不稳，会导致粒子完全不动）。
+
+### 2. 主页接入（`client/src/pages/profile/index.vue`）
+- `onShow` 里 `fetchStats().then(checkAndPlayCeremony())`——必须等 stats 回来再 diff，否则用的是旧缓存会漏掉刚刚达成的勋章。
+- `detectNewUnlocks()`：已解锁 id 集合 ∖ storage `medalSeen` = 新解锁。**落盘时机在播之前**（先把全部已解锁 id 写入 medalSeen），所以用户半路退出小程序、下次打开也不会重弹同一批。
+- settings 清缓存的 safeKeys 已加 `medalSeen`，清缓存不会把「已看过」清掉导致重播。
+- **网格视觉升级**：已解锁勋章的图标底座改同款黑材质圆 + 白色图标（`medal-icon-on`，76rpx，负 margin 拉开纵向节奏），未解锁保持灰底黑图标 + opacity 0.4。扫一眼就能分清「赚到/没赚到」，而不是只靠透明度。
+
+### 3. 统计页雷达图标签盖住多边形的角（`client/src/components/echart/echart.vue`）
+- 根因是纯几何：五边形 ±18° 的轴上，标签固定放在 `radius+16` 且按文字中心对齐时，文字矩形的**内侧角**比多边形顶点更靠近圆心 → 视觉上标签压住了角。
+- 修复：画网格前先用 `ctx.measureText` 量出每个标签的半宽，`labelDist(i)` 从 `radius+gap+hh` 起步，只要文字矩形任一角到圆心距离 < 需求半径就 +2 递推，最多 80 步。外层再自适应收缩网格半径（每次 -4，直到所有标签在画布内且留 4px 边距），保证标签不被画布裁掉。
+
+### 4. 设置页检查更新闪烁（`client/src/pages/settings/index.vue`）
+- 根因有两层：①表面原因是开发版/体验版里 getUpdateManager 每次都判定「有新版本」（因为开发工具把每次重编译当新版本）→ applyUpdate 重启 → 骨架屏闪一下；②**真正的坑是用户的开发工具加载的是 `dist/dev/mp-weixin`，而它在我改代码之前是 09-17 20:03 的旧产物**，所以「修了还是老样子」。先 `npx uni -p mp-weixin` 重建 dev 产物，再修代码。
+- 修复：`uni.getAccountInfoSync().miniProgram.envVersion` 非 release（或取不到）时直接提示「该功能将在正式版启用，当前版本无需检查更新」并返回，不创建 UpdateManager。保留原有 8s 超时与 settled 防重。
+
+### 5. 编辑资料页重做（`client/src/pages/profile-edit/index.vue`）
+- 分组标题改编号徽章（01/02/03 黑底白数字 + 细分割线）；第二张卡用 filled 变体（$bg-muted 底、透明描边）拉层次。
+- 底部常驻保存条：左侧实时完成度（`已完善 3 / 5 项` + 进度条，全完成时文案变「资料已完善」），右侧黑材质保存钮；`canSave = 昵称非空 && 有改动 && 非保存中`，按钮文案三态（保存/保存修改/保存中…）。
+- 底部安全区留 `220rpx + safe-area-inset-bottom`，保存条 fixed 不挡内容。
+- `onBackPress`（从 `@dcloudio/uni-app` 引入）在有未保存改动时弹确认框；保存成功后重置 snapshot 基线，避免保存完返回还被拦。
+
+### 6. 个性签名改全幅编辑式（`client/src/pages/profile/index.vue`）
+- 三版迭代：①左侧黑色竖条被用户否（「AI 最喜欢用，丑的要死」，AI 设计陈词滥调清单 +1）；②去掉装饰还是「普通」；③**结构性改动**：删掉卡片本身，改全幅编辑式版面（`margin: 32rpx -$page-padding 0` 负边距顶满，上 hairline 分隔），签名正文 40rpx semibold 比英雄区昵称 36rpx 还大，空态虚线框 + 引导文案。顺手修了 bio 在 hero 副标题和签名卡重复显示两遍的问题。
+
+### 验证
+- `npm run build:mp-weixin` DONE，产物守卫六项全过（16 页 / 10 静态资源 / 4276 中文 / 无渐变残留 / 0 空文件）。
+- dev 产物 `npx uni -p mp-weixin` 已重建（**用户开发工具加载的是 dev 产物，每次改完必须同步，否则用户看到旧代码**），profile 页 7 处 ceremony 标记、medal-unlock 组件 wxml/wxss/json 齐全、profile/index.json 的 usingComponents 已注册。
+
+---
+
+## 0.28. 上线前全面审计 + 限流补齐（2026-09-17 深夜，域名备案中）
+
+> 用户要求「再检查一下项目中还存在哪些问题，域名已经在备案了，小程序准备上线」。
+
+### 体检通过项（无需动）
+- 主包 **714K**（远低于 2M 线），tabBar 8 个图标齐全
+- 隐私合规：`manifest.json` 的 `__usePrivacyCheck__` 开启 + 独立隐私政策页 + 设置页「清空我的数据」二次确认弹窗（真实调后端删除接口）
+- 内容安全：`msgSecCheck` 已接入 AI 输出与用户输入两条链路
+- 数据隔离：所有接口按 `req.userId` 过滤，无越权；错误响应不泄漏堆栈
+- 无 mock 残留：生产 `DEV_MOCK_LOGIN=false`，MongoDB 里为真实 openid 用户、无 dev_openid
+- 语音双链路：TTS 服务端 CosyVoice（已配 `TTS_MODEL=cosyvoice-v3-flash`，与复刻音 target_model 一致）；语音作答走「原生 getRecorderManager + 服务端 qwen3-asr-flash」，**不依赖 WechatSI 插件**（manifest 里 plugins 仍注释，不影响上线）
+
+### 修复的 P1：三个烧钱接口原本无限流
+原有限流只按 userId 滑窗，而**登录接口在认证前根本没有 userId**，等于完全裸奔——脚本可无限刷 jscode2session 烧配额。已：
+- `server/src/utils/sseRateLimiter.js` 新增 `createIpRateLimiter`（x-forwarded-for 首段 / req.ip 兜底），与既有 user 限流共用清理定时器
+- `routes/auth.js` 登录 **20 次/分钟/IP**；`routes/practice.js` 快速练习 **10 次/分钟/用户**；`routes/interview.js` 创建面试 **5 次/分钟/用户**（回答/asr/tts 原本已有限流：8/15/20）
+
+**线上实测**：连发 22 次登录 → 前 20 次返回 400（参数错误，说明链路通）+ 第 21、22 次返回 **429**，限流生效。
+
+### 其他收尾
+- `client/src/pages/profile/index.vue` 删掉未使用的 `clearMyData` 引入
+- `client/src/api/request.js` 顶部注释重写：删掉过时的云托管文案，写清**备案通过后的两步切换**（PROD_BASE_URL 换 HTTPS 域名 + 公众平台加 request 合法域名 + 重新 build）
+- 后端已重新部署（tar→scp→build→`docker rm -f` + `docker run`，**不能只用 docker restart，那会复用旧镜像**），前端已重建
+- 前端残留 8 处 `console.error/warn`：全部在 catch 里做错误兜底或受 NODE_ENV 保护，符合规范不留 `console.log`，**评估可上线**
+
+### 待用户处理（备案下来后）
+见本会话最终输出的上线清单；核心是域名备案通过后换 HTTPS 域名 + 公众平台配合法域名 + 重新 build。
+
+---
+
+## 0.27b. 专属复刻音降噪重做 + 语速调查（2026-09-18）
+
+> 用户反馈：「昨天做的专属音色复刻，试了一下，还是有杂音，你不能只提取人声吗，而且语速有点慢」
+
+### 语速：查清了，API 不支持，别再花时间
+- 实测：同一段文本合成 3 次（无参数 / `input.speed=1.3` / `parameters.speed=1.3`），
+  **三段音频字节数完全相同（133051）、时长都是 6.64s** —— cosyvoice-v3-flash 的
+  REST 合成接口对 speed 参数静默忽略。百炼也不报未知参数错（传 `speed_probe:1` 照样 200）。
+- 结论：**语速不能通过参数调整**。若以后非要做，只能在文本层加停顿/缩短句子，
+  或换支持 prosody 的接口（如 SSML 版本，需另查）。当前未处理。
+
+### 杂音：根因是参考音频本身有底噪，已重做
+定位到原始参考音频 `C:\Users\niu\Downloads\声音 (1).mp3`（16.3s，正是注册推荐时长）。
+量化分析：**SNR 仅 7.3dB**（理想 >20dB），是宽带底噪（非特定频率嗡声）——
+CosyVoice 连底噪特征一起克隆了，所以合出来的语音带杂音。
+
+清洗流程（`server/_tools/vocal_clean.py`，numpy + scipy，无 ffmpeg 依赖问题：
+本机无 ffmpeg，用 `pip install imageio-ffmpeg` 拿到一个静态 ffmpeg 二进制）：
+1. 去直流偏置 + 80Hz 高通（ Butterworth 4 阶，去低频嗡声）
+2. **谱减法降噪**：用静音帧（RMS 最低 15%）估计噪声谱，功率域减去，over-subtraction=2.0，
+   谱下限 6% 防 musical noise
+3. 80Hz~7.5kHz 带通保留人声频段
+4. 归一化 -3dBFS + 首尾 50ms 静音 + 10ms 淡入淡出
+5. 输出 WAV16 mono 16kHz（百炼复刻格式要求）
+
+**效果**：SNR 7.3dB → **13.2dB**，0-100Hz 能量 0.1% → 0.0%，频谱形状保持（人声特征没被破坏）。
+
+### 重新注册（踩了两个坑）
+坑 1：注册接口要**公网可访问 URL**。先在服务器 `python3 -m http.server 9876`，
+  百炼返回 `400 download audio failed` —— 阿里云安全组只放行了 3100，9876 外网超时。
+  解决：在后端 app.js 临时加 `app.use('/voice-tmp', express.static(...))` 走 3100 端口，
+  音频用 `docker cp` 放进容器（容器与宿主机 /tmp 不共享）。
+坑 2：**临时静态目录 src/public 必须排除出 tar 包**，否则打进镜像后清理不干净。
+  正确做法：src/public 不进镜像，文件 docker cp 单独放，注册完删路由重建即可。
+
+注册结果（新）：`cosyvoice-v3-flash-mianba-955358dc8f504f4295d34d760b090faf`
+（旧的 129fe7f264e5478bbc541a8e85e11632 注册信息仍在百炼侧，但代码不再引用）
+已实测新 voice_id 合成成功。`ttsService.js` VOICES 白名单已替换，
+临时路由和服务器上所有临时文件（/opt/mianba-ai-new、wav、httpd 日志、容器内 public 目录）已清理。
+
+### ⚠️ 后续 bug：选了复刻音却播放别的音色（voice_id 前后端不同步）
+用户反馈「选择的是专属复刻音，但实际播放的不是」。根因：**只改了后端白名单，
+忘了同步前端** `client/src/pages/interview-config/index.vue` 的 voiceOptions
+（第 211 行还写着旧 ID `129fe7f…`）。用户选「专属复刻音」时提交的是旧 ID，
+后端 `resolveVoice` 白名单校验不过 → 回落默认音色 → 听起来像「选了没用」。
+
+修复：
+1. 前端 voiceOptions 换成新 ID（**改 voice_id 必须前后端同步**，这是此类配置项的铁律）
+2. 后端 `resolveVoice` 加 `DEPRECATED_VOICES` 重定向表：旧 ID 自动映射到新 ID。
+   原因：**进行中的旧面试会话**（Redis 里 interview:{id} 存着创建时的 tts_voice）
+   仍会带旧 ID 来请求合成，没有重定向的话这些用户会被回落到默认音色，
+   而且「刚才还是复刻音、下一题变了」的体验极差。有了重定向，老会话也能平滑过渡。
+
+**教训**：voice_id 这类「前后端各存一份的枚举」改一处必须 grep 全项目另一处。
+本次旧 ID 前端残留就是只改了后端。
+
+### 部署复盘
+本次部署共 4 次 build+run。**后台任务执行长链式 ssh 命令会假死**（一次 scp/tar 失败后
+后续步骤不执行，TaskOutput 一直 running）。教训：部署步骤拆开单跑，每步验证输出，
+不要一条长命令链。
+
+---
+
+## 0.27. 面试官音色新增「专属复刻音」（声音复刻，2026-09-17 晚）
+
+- 需求：用户提供一段参考音频，克隆成面试配置页音色选项。命名「专属复刻音」
+- **百炼声音复刻不是直接传音频 URL**：`SpeechSynthesizer` 的 `voice` 参数只收音色名/voice_id，
+  复刻要先调**独立的注册接口** `POST /api/v1/services/audio/tts/customization`，
+  body `{ model: "voice-enrollment", input: { action: "create_voice", target_model, prefix, url } }`，
+  返回 `voice_id` 后才能用于合成（通用域名 dashscope.aliyuncs.com 即可，无需 workspace 域名）
+- **target_model 必须与合成模型完全一致**（本项目 `cosyvoice-v3-flash`），否则合成失败
+- 参考音频要求（官方）：WAV16/MP3/M4A，推荐 10~20s（最长 60s），≤10MB，采样率 ≥16kHz，
+  双声道只取首声道；内容要 ≥5s 连续清晰朗读、无背景噪音。**直接传 URL 会被引擎拒（error 418）**
+- 注册结果：`voice_id = cosyvoice-v3-flash-mianba-129fe7f264e5478bbc541a8e85e11632`
+  （已实测合成成功；音色在百炼侧长期有效，参考音频 URL 注册后即可删除）
+- 代码改动（仅增不改）：
+  - `server/src/services/ttsService.js` VOICES 白名单 +1 项
+  - `client/src/pages/interview-config/index.vue` voiceOptions +1 项；底部弹层模板性别空值优雅降级
+- **部署坑（重要）**：改后端后 `docker build` + `docker restart` **不会**生效——
+  restart 重启的是旧容器、绑旧镜像 ID。必须 `docker rm -f mianba-app` 后重新 `docker run`
+  （本次就因此多验证了一轮）。后端更新标准流程：tar src → scp → docker build → rm -f + run
+
+## 0.26. 云服务器联调收尾：登录链路修复 + 消除加载闪烁（2026-09-17 晚）
+
+### 登录从来没真正通过过——AppID 填错（P0）
+- 症状：部署到云服务器后真机/工具登录报 400，控制台「自动登录失败」；`wx.getStorageSync('token')` 为空
+- 根因：`client/src/manifest.json` 的 mp-weixin appid 一直写的是 `wx8b21776239af806d`，但真实小程序 AppID 是 `wx0b57055a6aa65621`（后端 `.env` 那套 WX_APPID/WX_SECRET 反而是对的，实测 getAccessToken 配对成功）。小程序拿 A 的 code 去后端换 B 的 openid，微信必拒
+- 为什么拖到现在：本地联调一直开 `DEV_MOCK_LOGIN=true` 走模拟登录，真实链路从没被测过。部署到公网后按要求关了 mock，问题才暴露
+- 修复：manifest 改为 `wx0b57055a6aa65621` 并重建；`server/deploy/微信云托管部署指南.md`、`docs/真机走查清单.md` 里的旧号也一并修正
+- 排查技巧：后端登录失败时用假 code 打 `POST /api/v1/auth/login` 看微信回错——40029(无效code，链路正常) / 40164(IP白名单) / 40125(secret错) / 40013(appid错)，比猜前端快
+
+### 「我的」页主按钮：文案随登录态变、点击却不变（P1）
+- `pages/profile/index.vue` 主按钮文案是 `isLoggedIn ? '开始今日练习' : '登录'`，但 `@click` 恒定绑 `goQuickPractice`——退出登录后点「登录」直接跳快速练习页，登录流程根本没触发
+- 修复：新增 `onMainAction`，已登录跳快速练习、未登录走 `wxLogin(true)`（force=true 清「已退出」标记）
+
+### 两处加载闪烁——跳转前提前关遮罩（P1）
+- 根因同一类：遮罩/Loading 在 `redirectTo` **之前**被关闭，页面切换动画期间露出底层页面
+  - 配置页 → 面试页：`finally` 里 `starting.value = false` 在 redirectTo 之后执行，撤遮罩露出配置页
+  - 面试页 → 报告页：更严重——`uni.hideLoading()` 后还调了 `resetInterview()` 清空对话，闪的是「准备开始」空态
+- 修复：新建 `components/loading-overlay/loading-overlay.vue`（IP 吉祥物浮动 + 三点进度 + 分阶段文案，纯白不透明底），配置页/面试页/报告页三处复用：
+  - 成功路径**不撤遮罩**，随页面销毁自动消失；只有失败分支才撤（错误出口必须留）
+  - 面试页两条结束路径（手动结束 / 答完 AI 判定结束）都改成**先盖遮罩再 resetInterview**
+  - 报告页等待态换同款组件，轮询期间一直盖到报告就绪，仅轮询耗尽才露错误态；「重新加载」现在会重置轮次继续轮询（`pollReport` 耗尽时置 `pollExhausted`，`loadData` finally 里 `pollRound=0` 重启）
+- 组件用法已在文件顶部注释写明「跳转前不要隐藏遮罩」，避免再犯
+
+## 0.25. 后端部署切换阿里云服务器，摆脱局域网 IP（2026-09-17）
+
+**背景**：换 Wi-Fi → 本机局域网 IP 变 → 小程序全请求超时，每次都要 dev:ip + 重建。现已把后端部署到用户的阿里云 ECS（47.102.152.63，Ubuntu 24.04 / Docker 29 / 2核 / 1.6G 内存 / 40G 盘，上面还跑着用户另一项目 InkVerse 的三容器，占 80/8080/3306，**部署时不得动它们**）。
+
+**部署形态**（代码在 /opt/mianba-ai，docker 网络 mianba-net，均 --restart unless-stopped）：
+- `mianba-app`：server/Dockerfile 构建（npm ci 走 npmmirror 加速），`-p 3100:3100`，--memory 400m
+- `mianba-mongo`：mongo:7，`--wiredTigerCacheSizeGB 0.25`，--memory 600m，卷 mianba-mongo-data，不对公网暴露
+- `mianba-redis`：redis:7-alpine，`--maxmemory 64mb allkeys-lru`，--memory 128m，不对公网暴露
+- **2G swap**（/swapfile 已写 fstab，swappiness=10）——1.6G 内存跑两套项目必须有，实测部署后 available 725M
+- 服务器 .env（chmod 600，本地 scp 上去后 sed 改）：NODE_ENV=production、**DEV_MOCK_LOGIN=false**（公网暴露时防模拟登录白嫖 AI token）、MONGODB_URI/REDIS_URL 用容器名、NODE_OPTIONS=--max-old-space-size=256、WX_AI_SIGNING_SECRET=openssl 生成
+- 种子数据已导入（15 岗位 × 约30 题）。注意 runSeed.js 有生产保护，需 `docker exec -e NODE_ENV=development mianba-app npm run seed`
+- SSH 免密已配：本机 `~/.ssh/mianba_deploy`(ed25519) → root，别名 `ssh mianba-server`（~/.ssh/config）
+
+**前端改动**：
+- `request.js`：PROD/DEV_BASE_URL → `http://47.102.152.63:3100/api/v1`（dist 已重建，旧局域网 IP 零残留）
+- `_tools/sync-dev-ip.ps1`：加守卫——检测到 request.js 指向云端 IP 时直接退出，防止误覆盖；确需切回局域网加 `-Force`
+
+**验证状态**：服务器内部 curl 通过（positions 返回种子数据；interviews 无 token 返回 401 符合预期）。**外网 3100 尚未通——阿里云安全组只开了 80，需用户在控制台放行 TCP 3100（唯一卡点）**。
+
+**风险与待办**：
+1. 安全组放行 3100 后，从外网复测 + 开发者工具真机联调
+2. 微信登录若报 40164：微信公众平台「开发设置 → IP 白名单」需加 47.102.152.63
+3. 正式上线仍必须：备案域名(ddntqts.cn) + HTTPS + 微信后台合法域名（见 server/deploy/自有服务器上线（备案路线）.md）；IP+HTTP 仅限开发期（工具 urlCheck:false / 真机开调试）
+4. 服务器数据库全新，本地开发数据未迁移；本地改后端代码后需重新上传构建（tar+scp+docker build+替换容器，后续可固化成 deploy.sh）
+5. 服务器 root 密码曾明文出现在用户另一项目脚本里，现已装公钥，建议择期改密码
+
+## 0.24. 语音双链路重构 + 延迟根治 + 全量审查（2026-09-16 下午—晚）
+
+### TTS：qwen3-tts → CosyVoice v3-flash（分句并行 + 后端预合成）
+- 实测数据链：整段 125 字=17.5s 稳定；SSE 分块流被否决（**微信播放器对无 Content-Length 的 chunked 流攒 ~10s 缓冲**，数据层 709ms 无意义）；58 字=4.1s
+- 现架构：**≤60 字/段并行合成**（完整文件、有 Content-Length，播放器秒开）+ **interviewService 题目生成瞬间 prefetch**（TTS 与 AI 流式回答并行，文字渲染时音频多半已就绪）→ 实测首段就绪 1.7s
+- 客户端渐进播放（首段就绪即开口）+ POST /tts（voice 白名单）+ GET /tts/job/:id 轮询；hash 去重防重复计费；自动接播 watcher 必须 `{ immediate: true }`（首题在跳转前已入列，否则永远赶不上）
+- v3.5-flash 在当前账号所有音色报引擎 418（疑似未开通），v3-flash + longanyang 可用；音色白名单 5 个见 ttsService.VOICES
+
+### ASR：弃 WechatSI 插件（个人主体被拒）→ 原生录音 + qwen3-asr-flash
+- 插件添加报「类目/主体不符合」：**该插件仅对企业主体开放**，社区多例连提审都被驳回；manifest 注释里 provider wx8497d7ecacb440077 是错的，官方为 wx069ba97219f66d99
+- manifest 已回滚插件声明（个人主体下声明会导致启动失败），改为 `permission.scope.record`
+- 新方案：voice-button 用**原生 getRecorderManager**（mp3 60s）→ base64 → `POST /api/v1/asr` → 后端 qwen3-asr-flash 同步识别 → 文本回填
+- **北京站 DashScope 同步格式坑**：content 元素用 `{ audio: dataUri }`，国际站的 `{ type:'input_audio', input_audio:{data} }` 会 400
+- 实测：官方样本音频 1.1s 识别命中；express.json limit 1mb→3mb
+
+### 播报按钮三态 + 面试页视觉
+- tts-pill 三态：空闲白键喇叭/播放中黑材质白 pause/暂停白底描边加深 + play 三角；图标库新增 pause·pause-white·play·play-white（morii 线性档）
+- 自动接播面板式：chat-area 改 **$bg-fill 灰画布**（白泡靠明度差浮起），用户泡黑材质；音色选择 bottom-sheet（原生 picker 绿色滚轮与设计系统不符，被否）
+
+### 全量审查（16 页 + 10 组件）
+- **P0×2**：profile-edit 换头像、voice-button 语音授权的 `await import()` → mp-weixin 编译成 await 字符串必挂（第 3 例），全仓动态 import 清零
+- 其余 9 项：quick-practice 黑材质、settings 过时文案、poster-mask 紫调、history 死导入、stats 卡"加载中"（fetchStats 吞错返回 null）、音色 lastTtsVoice 回退链、quick-practice 结果态遮挡、头像体积校验、死参数
+- 后端孤儿进程事故再现：**服务端改代码后必须走「杀光所有实例→确认 3100 空闲→nodemon 单实例」**，孤儿 `node src/app.js` 不带热重载
+
+## 0.23. 面试相关三处质感统一：chip / 气泡 / 输入栏（2026-09-16）
+
+用户反馈（三张截图）：难度 chip 缺质感；气泡与文字效果；输入栏太普通。
+诊断：三处同源——黑色选中元素是纯色平面、白色元素是细线平面，与首页按钮改前同病。
+
+### 实施（v25 配方铺开，无新设计）
+1. **难度 chip 选中态**（interview-config）：纯黑 → 黑材质（明度渐变+内亮边+落影）；
+   `border-color: transparent`；`diff-desc` → `rgba(255,255,255,.72)` 拉开主副层次
+2. **AI 气泡**（interview）：`.q-content` 加双层柔影；`.q-avatar` 加白底描边圆 + 轻影
+3. **输入栏**（interview）：`.composer` 灰底胶囊 → 白底浮条（hairline+双层柔影，focused 加深边框）；
+   `.send-btn.active` → 黑材质圆钮（激活图标本为白色 `arrow-up`，未激活 `arrow-up-muted` 灰圆不动）
+
+### 验证
+守卫全过；构建 DONE；postbuild 自愈 10 files（sizes verified）；
+渲染三块改前/改后对照（`_tools/make_interview3.py`）肉眼确认。
+
+---
+
+## 0.22. 「我的」页签名卡 + 统计行改版 + postbuild 自愈钩子（2026-09-16）
+
+用户反馈（两张截图）：① 签名卡「普通没有质感，过大，缺少精致感」；
+② 三个统计数字「有点小，不协调」。
+
+### 量化
+- 签名卡：引号 **80rpx/900/纯黑/绝对定位**把卡撑成两层，占位灰字孤零零一行
+- 统计行：数字 **36rpx** 裸在白底，头顶 **214rpx 黑卡** → 比例 **1:3**，又小又脱节
+
+### 渲染候选后选定（5 案）
+- 签名：现状 / S1 内联小引号 / S2 左竖条 → **S1**：引号缩到 44rpx 退成 `#C8C8C8` 装饰、
+  内联在文字前；文字升 30rpx；卡改单行 flex；编辑笔内联行尾
+- 统计：现状 / T1 并入黑卡 → **T1**：三个数字进黑卡，白色 40rpx +
+  通栏半透明分隔线（`margin: 28rpx -36rpx 0` 顶到卡边）
+- 顺带：段位黑卡补上首页那套黑材质（明度渐变 + 内亮边 + 落影），全页黑面统一
+
+### 新增：postbuild 自愈钩子（治 static 被锁吞，已是每次构建的常态）
+`_tools/ensure-static.js` 挂到 `postbuild:mp-weixin`，构建后自动把 `src/static`
+递归拷回产物并逐字节校验。
+**坑**：本执行环境静默拒绝 `fs.cpSync`（返回 127 无输出），
+故用 mkdir+read+write 组合；**不要改回 cpSync**。
+已端到端验证：删产物 static → postbuild → 10 文件回来 + 字节校验 + 守卫通过。
+
+### 验证
+文字守卫 / CSS 结构 / 产物守卫全过；16 页 / static 10 / 0 字节 0 / 689K；
+产物 wxss 含 `sig-quote-mark`(44rpx/灰) / `grade-stats` / `stat-num`(40rpx/白)；
+wxml 无 `stats-row` 残留。
+
+---
+
+## 0.21. 按钮质感 V2：用户否决"不可见材质"，重做（2026-09-16）
+
+用户原话：「你给我开玩笑吗，有区别？」—— §0.20 的材质层（1rpx 高光 + alpha .22 影）在真机**不可见**。
+
+### 根因（我的）
+把"守规则"放在了"看得见"前面：黑键上的黑影物理上不可见；1rpx 17% 白低于感知阈；
+alpha .06 的副键影子等于没有。**验收标准错在了"CSS 正确"而不是"肉眼可见"。**
+
+### 重做（渲染 A / V1 / V2 / V3 四案后选定 V2）
+- 主：`linear-gradient(180deg,#333,#161616)` 明度渐变 + 全周内亮边 + 顶边 2rpx 高光
+  + 落影 `0 20rpx 48rpx rgba(26,26,26,.30)` + **mic 装进 56rpx 半透明白圆**（mic 30rpx）
+- 副：白底 + `#E3E3E3` + **双层投影**（`0 2rpx 6rpx .08` + `0 16rpx 44rpx .13`）
+- 等高 104rpx 不变；按下态 `opacity .88 + scale .98 + 影子收短`
+
+### 规则变更（第二次）
+「禁止渐变」→ **允许单色明度渐变**（黑键受光面）。彩色渐变/玻璃拟态依然禁止。
+配方全文在 MEMORY.md「按钮质感配方（v25）」。
+
+### 又一次 static 为空（工具占锁的新形态）
+构建退出码 0、日志无报错、DONE，但 `static/` = 0 个文件 —— 工具占着句柄，
+uni-app 清空/重建 static 目录的动作**静默失败**。
+处置：手动 `cp src/static/*` 补拷 → 守卫字节级校验通过（10/10）。
+（与"中断后别手工补"不冲突：本次构建本身 DONE，只缺拷贝步骤。）
+
+---
+
+## 0.20. 首页按钮再加材质层（高级感）＋ 开发者工具占锁致构建 EPERM（2026-09-16）
+
+用户反馈（截图）：「太普通，缺少质感与高级感」。
+
+### 把"普通"量化为 5 条成因
+| # | 成因 | 实测 |
+| --- | --- | --- |
+| 1 | 无材质深度 | 纯 `#1A1A1A` 平面色块，无任何边缘/高度提示 |
+| 2 | 图标与文字不成组 | **视觉间隙 21px** = CSS `gap:12rpx` + 图标字形在 40rpx 框内左右各约 6.5rpx 的透明边距 |
+| 3 | 笔画重量失衡 | mic 是 stroke-2 线性图标，边上 700 粗体中文；图标 40rpx 时描边约 3.3rpx vs 文字竖画约 6rpx |
+| 4 | 副按钮是线框图 | 白底 + 一根 `#DCDCDC` 细线，没有体积 |
+| 5 | 主次无节奏 | 同高同宽同圆角，只能靠黑/白区分 |
+
+### 选型过程（渲染对照，不凭感觉）
+`_tools/make_btn_compare2.py` 渲染 4 案：A 现状 / B 材质浮起 / C 仅内高光 / D 尺寸分层；
+再渲染等高版 **B'/C'** 二次验证（上一轮刚统一"等高 104rpx"，不能为质感牺牲它）。
+目视确认 **B'** 胜出 —— 材质层能给出质感，且不必打破等高。
+
+### 最终实现（首页局部，未动全局 `.btn`）
+- **主按钮**：顶边 1rpx 内高光（`::before`，inset 40rpx，`rgba(255,255,255,.17)`）
+  ＋ 单层中性柔影 `0 6rpx 20rpx rgba(26,26,26,.22)`
+- **图标与文字成组**：`gap 12rpx → 6rpx`，图标 `40 → 44rpx`
+- **副按钮**：描边 `#DCDCDC → #E6E6E6`（有影子后描边可更轻）＋ 柔影
+  `0 4rpx 12rpx rgba(26,26,26,.06)` —— 从"线框图"变成"实体键"
+
+### 设计规则变更（需知悉）
+原「**阴影仅允许浮层用**」→ 扩为：**浮层 与 页面级主操作按钮**均可用**一层**中性黑柔影
+（0.06–0.22）。仍禁止：彩色阴影 / glow / 多层堆叠 / 渐变。
+理由：单色体系禁掉渐变与 glow 后，**柔影是唯一能造出"浮起"的手段**，实测它正是"高级感"的来源。
+
+### 事故：dist 被微信开发者工具占锁，构建连续 3 次 EPERM
+- 报错：`EPERM: operation not permitted, open '...dist\build\mp-weixin\...'`，
+  **三次分别卡在不同文件**（voice-button.json / vendor.js / positions/index.json）
+- 根因：`tasklist` 显示 **10 个 `wechatdevtools.exe` 进程**持续占着 `dist/` 句柄。
+  与 09-15 21:55 那次"原地覆盖构建能成功"不同 —— 那次工具空闲，这次它在编译/监视中，句柄独占
+- **反复重试无效**。处置：`UNI_OUTPUT_DIR=dist/verify_btn2 npx uni build -p mp-weixin`
+  构到独立目录 → 守卫全过（16 页 / static 10/10 / 26 json / 0 空文件）
+- ⚠️ **副作用**：标准目录 `dist/build/mp-weixin` 被写坏成 **65 个 0 字节文件 + static 为空**，
+  需关闭开发者工具后重建
+- 纪律：**构建前先关微信开发者工具**（已写入 MEMORY.md 与 `uni-app-mpweixin-compiler-bug` 技能）
+
+### 验证
+文字守卫 / CSS 结构 / 产物守卫（跑在独立目录）全部通过；Chrome 渲染改前改后对照图目视确认。
+
+---
+
+## 0.19. 首页按钮对重做 + $radius-btn 修正（2026-09-15）
+
+用户反馈（截图）：首页「开始面试 / 快速练习（单题）」两个按钮不好看。
+
+### 量化诊断
+| 问题 | 实测值 |
+| --- | --- |
+| 两按钮不等高 | 主 112rpx / 副 88rpx（两端半圆半径还不同 → 并排头重脚轻） |
+| 圆角过圆 | `$radius-btn` 52rpx 在 104rpx 高上 = 半高 = **完全胶囊**；参考 APP 实测圆角/高 = **0.31** |
+| 副按钮无边界 | `#F5F5F5` 填充在白页上只差 4%；且浅填充是 `.btn-primary.disabled` 的禁用态语言 |
+
+参考量值来自新脚本 `_tools/measure_cta_ratio.py`（扫 40 张参考截图，中位 0.31）。
+方案经 `_tools/make_btn_compare.py` 渲染 A/B/C/D 四版对照、目视选定后才动手。
+
+### 改动
+1. **`uni.scss`：`$radius-btn` 52rpx → 32rpx**（32/104 = 0.31）。全项目 9 处使用、全是真按钮，
+   影响面已用 `_tools/audit_radius.py` 审计。
+2. **首页 `pages/index/index.vue`**：两按钮都挂全局 `.btn` 拿几何（104rpx 高）；
+   主 = 近黑实底，副 = 白底 + 1rpx `$border-strong`；文案「快速练习（单题）」→
+   「快速练习」+ 灰色小字「单题」；图标 44→40rpx；删本地重复几何与 `.btn-text` 双定义。
+3. **report 页 footer 按钮（同类缺陷顺带修）**：`$bg-muted` 填充在白卡上只差 2% 且
+   `$radius-xl` = 胶囊 → 白底 + hairline + `$radius-btn`。
+
+### 按钮规范（立规，见 MEMORY.md「按钮几何规范 v23」）
+高度三档 104/88/64；圆角一律 `$radius-btn`(32rpx)；主=黑实底、次=白底描边、禁用=浅填充。
+**审计出的存量未动**：高度仍有 88/96/104/112 四种；4 处 `.error-btn`/`.retry-btn`
+硬编码 50rpx 圆角 —— 下一轮归一。
+
+### 验证
+三道守卫全过；16 页、static 10/10、中文 3873；产物 `border-radius:52rpx` 残留 **0**；
+`.btn` = 104rpx/32rpx；副按钮白底+#DCDCDC 描边；report footer 同步生效。
+Chrome 渲染改前/改后 + 副按钮放大图目视确认。
+
+### 过程事故（同型第二次）
+21:46 的构建又留下 `app.json`/`app.wxss` **0 字节**残缺产物；这次 `dist/` 还被微信开发者工具
+锁住（`rm -rf` / 改名均 EPERM）。**解法：不与锁搏斗，直接原地覆盖构建** → DONE、守卫全过。
+
+---
+
+## 0.18. 构建产物残缺（app.json tabBar 图标未找到）与产物守卫（2026-09-15）
+
+### 现象
+微信开发者工具报 8 条：
+```
+app.json: ["tabBar"]["list"][0]["iconPath"]: "static/tabbar/home.png" 未找到
+（4 个 tab 的 iconPath / selectedIconPath 全缺）
+```
+
+### 真因：上一次构建被中断，静态资源根本没拷进产物
+实测 `dist/build/mp-weixin/static/tabbar/` 是**空目录**，且 `default-avatar.png`、
+`ip_mianba_smile.png` 也一起没进产物 —— 中断点在"建目录 / 写 app.json"之后、"拷静态资源"之前。
+**构建返回码是 0**、页面全在、体积正常，只有 app.json 的路径校验会失败，所以极具欺骗性。
+
+同时发现 `src/static/_backup_tabbar_origin/`（早期图标重着色时留的备份）**放在 static 里**，
+会整个被打进包 → 已挪到 `_design_backup/tabbar_origin/`。
+
+### 修复
+1. 备份目录移出 `src/static/`
+2. `rm -rf dist/build/mp-weixin && npm run build:mp-weixin`（完整重建，DONE）
+3. 新写产物守卫并跑通
+
+### 新增：`_tools/check_build_output.py`（产物守卫，每次构建后必跑）
+```bash
+npm run build:mp-weixin
+python client/_tools/check_build_output.py
+```
+| # | 检查 | 能抓到的真实故障 |
+| --- | --- | --- |
+| 1 | 静态资源完整性 | 源码 + `pages.json` 的 `static/` 引用逐个解析；**逐条模拟 app.json 的 tabBar 校验** |
+| 2 | 产物污染 | `_backup*` / `_deprecated` / `.bak` 混进包 |
+| 3 | 页面完整性 | 页面数 vs `pages.json`；WXML < 600 字节 = 模板被编译器吞 |
+| 4 | 产物文字完整性 | 连续问号 / 非 UTF-8（编码损坏） |
+| 5 | 样式 token | 关键色值在位；被禁用的渐变是否回归 |
+| 6 | JSON 合法性 | `app.json` |
+
+**守卫自身已自检**：人为删掉 `home.png` + `pages/help/index.wxml`，确认报出
+「app.json 校验会失败：… iconPath = static/tabbar/home.png 不存在」与「页面异常：help（无 index.wxml）」。
+（自检时又发现守卫自己的比对 bug：声明侧取 `pages/about`、产物侧取 `about`，前缀不一致 → 一堆假失败。已修。）
+
+### 两条硬纪律
+1. **备份目录绝不能放在 `src/static/` 下**（整个目录会被打进包）；备份一律放 `_design_backup/`。
+2. **构建被中断后必须完整重建**，不要"补几个缺的文件"就算完 —— 同批里还有你看不到的缺失。
+
+### 勘误
+`uni-app-mpweixin-compiler-bug` 技能原写着「uni-app 不自动复制 static，需手动 cp」——**错的**。
+实测完整构建会把 `src/static/` 整个拷过去。已勘误该技能并补入本守卫章节。
+
+### 验证
+三道守卫全过：源文件文字完整性（46 文件）/ CSS 结构配平（27 文件）/ 产物守卫。
+16 页完整、静态资源 10/10、app.json tabBar 引用全部可解析、产物中文 3873、包 **689K**。
+Chrome 渲染 tabBar 图标 24/32/54px 三档目视确认：透明底、两态灰度差明确、24px 下形状可辨。
+
+---
+
+## 0.17. 设置页完善 + 岗位页两处 + 我的页入口去重（2026-09-15）
+
+用户点单 5 项（附 2 张截图）：
+
+### ① 三个 switch 都是真实现（用户问"是不是摆设"）
+| 开关 | 消费方 | 作用 |
+| --- | --- | --- |
+| `voiceBroadcast` | `pages/interview/index.vue` | AI 提问是否语音播报 |
+| `keepProgress` | `pages/interview/index.vue` | 是否续接未完成的面试 |
+| `haptic` | `components/voice-button` → `uni.vibrateShort()` | 录音/提交触感反馈 |
+**结论：功能是真的。** 只写 storage 无读取方的才是摆设，这三个都有消费方。
+
+### ② 「检查更新」永久卡在"检查中…"（P0）
+原实现：
+```js
+const timer = setTimeout(() => { done(); toast('已是最新') }, 3000)
+um.onCheckForUpdate(() => { clearTimeout(timer) })   // ← 只清了 timer，没调 done()
+```
+`um` 的语义是：**有新版本**才会继续触发 `onUpdateReady` / `onUpdateFailed`；
+**已是最新**时只触发 `onCheckForUpdate(hasUpdate=false)`，另两个永远不来。
+于是"已是最新"路径上 `done()` 没人调 → `checkingUpdate` 永久 true → 按钮一直"检查中…"。
+修法：`onCheckForUpdate` 内按 `res.hasUpdate` 分别处理并收尾；补 `onUpdateFailed`；
+兜底超时 3 秒 → **8 秒**（原 3 秒会**谎报**"已是最新版本"）；加 `settled` 防重复收尾。
+右侧文案也从静态"最新版本"改成 `检查中… / ›`。
+
+### ③ 隐私政策独立页（用户要求"至少要单独做出一个页面"）
+新建 `pages/privacy/index.vue`：自定义导航栏 + 8 个章节（我们收集哪些信息 / 这些信息用来做什么 /
+信息的存储与保护 / 我们如何共享信息 / 你的权利 / 未成年人 / 政策的变更 / 联系我们）
++ 联系卡（跳帮助与反馈）+ 脚注。`pages.json` 注册 → **共 16 页**。
+设置页该项从三行 `showModal` 改为 `uni.navigateTo`。
+
+### ④ 岗位页顶部两处
+1. **`/static/search.svg` 文件根本不存在** → 控制台 500、图标位置空着。改用图标库 `ICONS.search`
+   （新增 `search` 图标；实测 19.2×19.2、偏心 -0.06，与 `plus` 同档）
+2. **分类 chips 渲染成"圆球"**：`.chip` 被本地覆写成 `padding: 12rpx 24rpx`、**没有固定 height**
+   → 高度被 line-height 撑到约 87rpx、宽度只约 96rpx，实测渲染成 **100×90 的近正方形**。
+   改为复用全局 `.chip`（`height:68rpx` + `padding: 0 40rpx` + `inline-flex` 居中），
+   本地只留 `flex-shrink:0`
+
+### ⑤ 「我的」页入口去重
+原「记录 / 岗位 / 数据」三个入口里，`history` 与 `stats` **本身就是 tabBar 页面** ——
+页内再放等于两个入口通向同一处，纯冗余。改为「岗位库」+「自定义题目」两个 tabBar 里没有的入口。
+
+---
+
+## 0.16. 修复 FAQ 展开文字被裁 + 「我的」页假数据 + 编辑资料页重做（2026-09-15）
+
+**用户反馈（附截图）**：①「一堆bug」——帮助页 FAQ 展开后答案文字上下被裁；② 编辑资料页太简陋。
+
+### 核心 bug：`<text>` 是 inline，垂直 padding 不撑开行盒
+
+`help/index.vue` 的 `.faq-a-text` 是 `<text>`，CSS 给了 `padding: 20rpx 24rpx` + `background`。
+小程序里 `<text>` 默认 `display:inline`，**垂直 padding 不参与行盒高度计算** ——
+背景画出去、父容器不撑高，文字上下溢出被裁。截图里"答案上下各缺一截"就是这个。
+
+**修法**：把背景/圆角/padding 下沉到外层 `<view class="faq-a">`，`<text>` 只放文字
+（另给 `.faq-a-text` 补 `display:block` 作双保险）。
+
+**同类排查**：新写 `client/_tools/scan_inline_text.py` 扫全项目产物，又找到 **1 处**——
+`history-detail/index.vue` 的 `.answer` 漏了 `display:block`
+（**同文件的 `.feedback` 早就带了**，说明这坑曾被修过，`.answer` 被漏掉）。
+其余 208 处 `<text>` 是安全的：它们处在 flex 容器里会被 **blockify**（flex item 的
+`display:inline` 计算为 `block`），width/height/padding 全部生效。判断前必须先看父级。
+
+### P0：「我的」页有一整段 DEV_MOCK，无条件覆盖真实用户资料
+
+`profile/index.vue` 第 156-185 行：
+
+```js
+const DEV_MOCK = true
+if (DEV_MOCK) { userStore.userInfo = mockUserInfo; userStore.stats = mockStats }
+```
+
+页面加载即执行。后果：每个用户都看到「林思远 / 华东理工大学 / 87分 / 12场」，头像被清空；
+更糟的是 `saveProfile` 做 `{...this.userInfo, ...updated}` 合并，
+**用户一保存就把假数据写进后端**。第 21 行还直接读 mock 常量渲染，压根没读真实字段。
+
+**修法**：删除 mock 全段。
+- hero 副标题 ← `bio`（空则回退到「教育阶段 · 已选岗位数」）
+- 个性签名 ← `bio`（与编辑页「个人简介」同一字段；改为写回后端，之前是本地 ref + showModal，刷新即丢）
+- 勋章解锁条件 ← 真实 `stats`（之前 6 个全是写死的 true/false，每个人看到的都一样）
+- 另修：练习时长 `Math.round(分钟/60)` 会让 20 分钟显示成"0 小时" → 不足 1 小时显示分钟；
+  「连练」缩写改「连续天数」；均分占位符 `'--'` 改全角 `—`
+
+### 编辑资料页重做（后端字段之前只用了 3/5）
+
+后端 `updateProfile` 白名单支持 `nickname / avatar_url / bio / target_positions / education_stage`，
+而页面只用了前三个，还有一行"教育阶段与目标岗位暂不在此编辑"。
+
+新版结构：头像（带相机角标）→ **基本资料**（昵称 / 简介 + 字数计数）→
+**求职意向**（教育阶段 4 选 1 chip、目标岗位多选 ≤3 个，接岗位库，底部 sheet 选择）。
+
+两个实现要点：
+- **头像没变就不提交 `avatar_url`** —— 它是 base64 data URL，几百 KB，之前每次保存都重传
+- 已选岗位若已下架（不在返回列表里）仍保留并标记 `missing`，避免用户一进页面保存就静默丢掉
+
+### 顺带
+- 新增 8 个线性档图标 + `check-white`（31→45）：`plus / minus / check / check-white / camera /
+  graduation-cap / target / chevron-right / chevron-down`。按 morii-icon 规范**渲染实测**
+  光学尺寸后才写入（实测过程中抓到 3 个跳档、1 个偏心、1 个漏 `<path>` 标签导致图标消失）
+- 顺手修 `star` 的 bbox 偏心（偏高 0.94，96px 下偏 3.8px，肉眼可辨）
+- 签名卡装饰引号从直引号 `"` 改为排印引号 `“`（直引号在无衬线字体下只是两笔细竖线）
+
+### 验证（产物级）
+- 文字守卫通过；构建 DONE；15 页完整、中文合计 1278、连续问号 0
+- `.faq-a`（view）拿到盒模型 + `.faq-a-text` 有 display:block；`.answer` 有 display:block ✓
+- mock 关键字在产物中 0 残留；主包 **724K**（+16K）
+- Chrome 渲染**修复前后对比**（inline 版文字确实溢出背景）＋「我的」页空数据态目视确认
+
+### 未做（留给后续，避免一次动太多）
+1. **13 处用文字 `›` 当列表箭头**（profile×3 / settings×6 / positions / help×2 /
+   interview-config / history-detail）。文字箭头在不同字体下粗细形状不一致。
+   `chevron-right` / `chevron-down` 图标**已就位可直接用**，但还需 `-muted`(#8C8C8C)
+   与 `-white`(#FFFFFF，history-detail 的深色底用) 两个颜色变体 —— 未创建。
+2. 约 13 处中文 `letter-spacing: 0.5rpx`（v22 规则要求中文字距为 0）。视觉收益约 0.25px。
+3. 各页面嵌套用 `.faq-list`（#FAFAFA 卡 + 白块内容）与 `.card`（白底 + hairline）
+   两种分层手法混用，未做统一。
+
+### 待真机确认（本环境无法目视）
+- 岗位选择 sheet 滚动区（`flex:1; height:0`）在真机是否正常滚动
+- 编辑页 textarea 自增高 + `cursor-spacing` 的键盘避让
+- 「我的」页空数据态下段位卡 "—" 的观感
+
+---
+
+## 0.15. 面试页输入框：单行 input → 自增高 textarea（2026-09-15）
+
+**用户反馈**：底部输入框内容一多就横向滚走、看不到开头。改前是单行 `<input>`。
+
+### 改动（`client/src/pages/interview/index.vue`）
+| 项 | 改前 | 改后 | 理由 |
+| --- | --- | --- | --- |
+| 控件 | `<input>` | `<textarea auto-height>` | 自增高，长回答可完整回看开头 |
+| `maxlength` | 未设（默认 **140**） | `2000` | 微信 textarea 默认仅 140 字，面试回答远远不够 |
+| 回车 | `confirm-type="send"` + `@confirm` | 已移除 | 保留它会让 iOS 键盘右下角变成「发送」，用户**无法换行**，等于白改；改由发送键提交（`confirm-type` 默认值即 `return`=换行） |
+| 圆角 | `$radius-pill` | `$radius-xl`(48rpx) | 48rpx 恰是单行 96rpx 的半高 → 单行仍是胶囊观感；多行退化为圆角矩形，不会变怪异椭圆 |
+| 单行高度 | 56rpx 输入框 | padding 18×2 + line-height 40 = **76rpx** | 与发送键 76rpx 等高 → 单行观感与改造前一致 |
+| 对齐 | `align-items: center` | `flex-end` + `.mode-btn{margin-bottom:6rpx}` | 多行时按钮贴底；6rpx 补偿使 64rpx 圆钮中心距底 38rpx，与文本块中心齐平 |
+| 封顶 | — | `max-height: 260rpx` | 约 5 行后停住并内部滚动 |
+
+### 官方文档核对（`developers.weixin.qq.com/miniprogram/dev/component/textarea.html`）
+- ✅ `maxlength` 默认值确为 **140** —— 显式设置是必需的
+- ✅ `auto-height` 时 `style.height` 不生效，但 `min/max-height` 仍生效
+- ✅ **`fixed` 属性（容易漏的必填项）**：文档明确「如果 textarea 是在一个 `position:fixed`
+  的区域，需要显示指定属性 `fixed` 为 `true`」。本页根节点 `.interview-page`
+  正是 `position:fixed` → 已补 `:fixed="true"`
+- ✅ `disable-default-padding` 需基础库 2.10.0+；`show-confirm-bar` 为 WebView 特有属性（默认 true）
+- ⚠️ **「`max-height` + `auto-height` 实现到顶后内部滚动」官方文档并未记载**。
+  这是社区通行做法（实践可用），属**未文档化行为，必须真机确认**。
+
+### 验证（产物级）
+- `_tools/check_text_integrity.py` → 正常；`npm run build:mp-weixin` → **DONE**
+- 15 页完整；`interview/index.wxml` **5977 字节**（未被本项目已知的编译缺陷吞模板）；
+  `<textarea … auto-height fixed="{{true}}" …>` 属性齐全，`confirm-type` 残留 **0**
+- 三态（单行 / 多行 / 超长）真尺寸渲染目视确认：单行仍胶囊、多行圆角退化、超长封顶滚动
+- `.voice-area` 未受影响（语音模式分支保持 96rpx 居中）
+
+### 新增工具
+`client/_tools/input_to_textarea.py`（含回读自检）、`make_composer_check.py`（三态渲染自检）。
+
+### 待真机确认
+- [ ] `max-height` 封顶 + 内部滚动是否如预期（未文档化行为）
+- [ ] 长文本时输入托盘长高，对话区是否正常收缩、顶栏是否仍可见
+- [ ] iOS 上 `disable-default-padding` 与 `show-confirm-bar=false` 的实际观感
+
+---
+
+## 0.14. 【事故与修复】interview-config 整页中文被损坏为 '?'（2026-09-15）
+
+### 事件
+用户发来模拟器截图：`面试配置` 页**所有中文渲染成 `????`**，而页面结构、圆角、
+黑色选中芯片、步进器、开关**全部正常**（说明 v22 样式已生效，只有文字坏了）。
+导航栏标题「面试配置」正常——它来自 `pages.json`，不经页面文件。
+
+### 损坏范围（已确认仅此一处）
+- **只有 1 个文件**：`client/src/pages/interview-config/index.vue`
+- 中文字符 **852 → 0**，`?` 字符 **939 个**；HTML/CSS/Vue 指令/JS 标识符 100% 完好
+- 全项目其余文件（15 页 + 组件 + utils）扫描**均正常**
+- 指纹：**非 ASCII 字符 1:1 替换为 `?`**（连续问号 75 组，最长 39 个）
+- mtime `15:45`，落在批量改写脚本运行窗口（15:40–15:52）内
+
+### 归因：无法确证，但流程失职是明确的
+- 已核实：本机 Python `locale.getpreferredencoding()` = **utf-8**；
+  `_tools/*.py` 所有写入均显式 `encoding='utf-8'`；全程无 `errors='replace'`。
+  因此**无法证明**是哪一个操作引入的——不做无根据归因。
+- **明确的责任**：那个窗口对 60+ 个文件跑了 8 个批量改写脚本（圆角 / 字距 / 按压反馈 /
+  `:active` 归一），事后只验证了**颜色、圆角、模板体积**，**从未验证文字是否还在**。
+  构建通过、模板非空被误当作"页面没坏"。
+- 本项目**第三次**编码事故（前有 §0.11 记录的一次 + "历史修复脚本二次损坏"）。
+
+### 恢复过程与关键教训
+恢复源只有 **git HEAD**（构建产物是损坏后生成的，不可用）。HEAD 是重写前的另一版本
+（498 行 vs 当前 638 行），逐行骨架 **0% 匹配**，不能直接替换。
+
+**第一版（哈希匹配）引入了张冠李戴，必须引以为戒：**
+把「旧版行经正向模拟损坏后的形态」当哈希键，而 `<!-- ???? -->` 在旧版中有 **4 个不同候选**
+（难度选择 / 轮次设置 / 回答方式 / 计时开关），4 字标签同理
+（面试类型 / 难度等级 / 语音回答 / 每题计时 / 面试轮次）→ **全部塌缩成一个键**。
+结果 L72 被填成「面试类型」（应为「难度等级」）、L102/L118 被填成「面试轮次」
+（应为「语音回答」「每题计时」）。**哈希匹配"全部通过"，内容却是错的。**
+
+**第二版改用 difflib 序列对齐**，用相邻 ASCII 行锚定顺序，在多个同形态候选中选出
+**位置正确**的那个 → 13 处歧义全部落位正确。
+
+最终：**61 行自动还原**（可证明等式）+ **9 行代码注释**按 HEAD 手动补回
+（措辞/标点有细微差异，等式不成立）+ **1 处错位手工修正**（该行用 ASCII 直引号，
+未产生 `?`，损坏形态与旧版不同而漏配）。
+恢复后中文字符 **852**（与损坏前一致）、行数 **638**（一致）、无重复注释。
+
+### 验证（产物级）
+- `_tools/check_text_integrity.py` → 文本完整性正常
+- `npm run build:mp-weixin` → **DONE**
+- 15 页产物中文字符合计 **2787** 个，WXML 内 `?` **0** 个，无连续问号
+- `interview-config` 产物逐项核对：面试类型 / 目标岗位 / 难度等级 / 面试轮次 / 语音回答 /
+  每题计时 / 开始面试 / 预计用时 / 请选择岗位 / 简单 / 中等 / 困难 / 校园招聘 / 社招 /
+  该分类暂无岗位 / 岗位加载失败 / 重试 → **全部 OK**
+
+### 新增防复发守卫（强制）
+`client/_tools/check_text_integrity.py` —— 三层判据（连续 `?` / 中文≈0 但 `?` 很多 /
+非法 UTF-8），退出码非 0 即严重损坏。
+> **铁律：任何批量改写源文件的脚本跑完后，无论它自报改了多少处，都必须紧接着跑一次本脚本。**
+
+配套三条：
+1. **构建通过 ≠ 文字没坏。** 验证"页面没坏"的唯一办法是查**文案关键字是否在产物里**
+   （wxml 与 js 都要查），不是看体积和页数。
+2. **批量改写前先 `cp` 备份到 `_design_backup/`。** 本次能恢复全靠 git HEAD 有一份旧页。
+3. 恢复同类损坏时：**用正向模拟做等式验证 + difflib 序列对齐 + 还原后逐行通读**，
+   脚本：`_tools/recover_v2.py`、`_tools/restore_comments.py`。
+
+---
+
+## 0.13. 安装 morii-icon 技能 + 全站 emoji 图标化（2026-09-15）
+
+**用户指令**：安装 `https://github.com/ooooxo/ooooxoskill` 的 `morii-icon`，并用它替换所有 emoji。
+
+### 1. 安全审计（安装前强制）
+仓库含 6 个技能；按腾讯云鼎实验室《Skill 安全审查》流程审计 `morii-icon` 全部 6 个文件：
+
+| 检查项 | 结果 |
+| --- | --- |
+| 命令执行（curl/wget/bash/eval/exec/subprocess） | 仅 `re.exec(` 正则 + 文档代码块 |
+| 隐蔽执行（nohup / `/dev/null` / `--quiet`） | 无（仅 `spawn` 的 `stdio:'ignore'`） |
+| 敏感路径（`~/.ssh`、`.env`、云凭证、`/etc/`） | 无 |
+| 删除/移动（`rm -rf` / `unlink` / `rmtree`） | 无 |
+| 依赖安装（`npm -g` / `pip` / `git+https` / 非官方源） | **完全无依赖** |
+| Base64 隐藏载荷 / Prompt 注入话术 | 无 |
+| 网络外联 | 仅 `w3.org/2000/svg`（XML 命名空间）与 `localhost:4321` |
+
+唯一 `spawn`：`opener` 由 `process.platform` 硬编码推导，URL 为 `http://localhost:${port}`，
+**不接受用户输入注入**；脚本只写 3 个文件到 `cwd` 或 `--out`。**判定 P2（安全）**。
+
+已安装至 `~/.workbuddy/skills/morii-icon/`，6 个文件与上游字节数逐一比对一致（未改上游内容）；
+另加 `INSTALL-NOTES.md` 记录 WorkBuddy 与 Claude Code 的路径差异
+（上游文档写 `~/.claude/skills/`，本机为 `~/.workbuddy/skills/`）。
+
+### 2. 关键诊断：真 emoji 只有 8 处
+全项目扫出 31 处「类 emoji」字符，其中 **23 处是 `→`（U+2192）** —— 那是中文文案里的
+排版箭头（"我的 → 设置"），**不是 emoji，已刻意保留未动**。真 emoji 只有 8 处、仅在 2 个页面：
+`profile` 的 6 个奖章 emoji + 签名 `💪`，`quick-practice` 刷新按钮文字里的 `↻`。
+其余在 `docs/*.md`、`server/scripts/*.js`（✔/✗ 控制台符号）、`_deprecated/`，均不参与 UI。
+
+### 3. 新增 5 个图标（跟随项目既有线性档）
+映射：🌱→`flag`、🔥→`flame`、⭐→`star`、⚔️→`sword`、🏆→`trophy`；🎤→**复用既有 `mic`**，
+`↻`→**复用既有 `rotate-ccw`**（morii-icon Root 7：先查集合，不加同义词）。
+
+`utils/svg-icons.js` 31 → **36 个图标**，新图标逐字套用家族包裹：
+`<g stroke="#1A1A1A" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round">`
+
+### 4. 渲染自检抓到的 2 个真实问题（§6 的价值）
+1. **3 个新图标横向跳档**：`flag` 仅 10.8 宽、`flame` 11.6、`sword` 11.2，
+   而项目现有图标主体宽 16–22 → 并排即看出不齐，`flag` 在 16px 下被读成字母「P」。
+   加宽后（flag 13.6 / flame 12.8 / sword 护手 14）才与家族齐平。
+2. **未解锁奖章卡被写成白底**，在白底页面上卡片边界整个消失，与已解锁灰卡不成一体。
+   改为「保留同一张灰卡，只降 `opacity:.4`」。
+
+### 5. 其他改动
+- 奖章卡清理：拆掉「卡片底 + 内层图标块底色 + 1rpx 边框」的**同色无效叠层**，
+  改中性浅填充卡 + 留白（符合项目「零装饰、不套盒子」铁律）。
+- 签名文案尾部的 `💪` **直接删除**（emoji 在句子中间，换图标会破坏排版；SKILL 明令不用 emoji）。
+
+### 6. 验证
+- UI 代码残留 emoji = **0**；`npm run build:mp-weixin` → **DONE**，15 页完整，主包 **708K**（+4K）。
+- 产物内 5 个新图标解码校验全部 PASS；`.medal-locked{opacity:.4}`、`.medal-icon-img`、
+  `q-refresh-text` / `q-refresh-icon` 均已进 WXML/WXSS。
+- 交付前用**产物真实图标数据**渲染奖章网格与刷新按钮（Chrome headless 截图）目视确认。
+
+### 7. 两个必须记住的技术事实
+1. **色值必须烘焙进 base64**：小程序 `<image src="data:...">` 是独立文档，`currentColor`
+   无法穿透；深色底用 `*-white` 变体，**不要用 CSS `filter` 反白**。
+2. **草稿与成品是两份文件**：`build-gallery.mjs` 用 `fill="currentColor"` 包裹图标，
+   故自检草稿须用 `currentColor` 且图标自身要声明 `fill="none"`（否则被渲染成实心块）；
+   写入 `svg-icons.js` 的成品烘焙 `#1A1A1A`。
+
+### 8. 工具留档
+`client/_tools/` 新增 `morii-icons.draft.js`（图标注册表，单一事实来源）与
+`make_icon_draft.py` / `make_icon_check.py` / `make_icon_detail.py` / `add_morii_icons.py` /
+`make_delivery_check.py` / `replace_emoji.py`，完整复现流程见 `_tools/README.md`。
+
+### 下一步
+- [ ] **真机复测**：奖章图标在 22px 实际渲染下是否清晰；未解锁卡的 0.4 透明度是否过淡
+- [ ] 后续新增图标**必须**走 `_tools/README.md` 的流程（渲染 → 与现有图标并排比对 → 再入库）
+- [ ] 若后续要做整页动效编排，再单独安装同仓库的 `morii-design`（morii-icon 已可独立使用）
+
+---
+
+## 0.12. 设计系统 v22：UI 质感重构（对标「小鸡专注」，2026-09-15）
+
+**用户指令**：页面 UI 已全面重构但「整体效果仍不理想、缺少质感」，要求对照参考 APP
+`uinotes.com/app/003294535237627220`（**小鸡专注 / ChickFocus**，番茄钟效率类）
+从六个维度优化：视觉层次与留白比例 / 配色与阴影细腻度 / 圆角与边框统一性 /
+过渡动画自然度 / 图标与字体精致感 / 交互触感反馈。
+
+### 参考 APP 设计语言（抽样分析 205 张截图中的 40 张）
+纯白底 + 近纯黑文字 + **中性灰阶**；层次只靠 `1rpx hairline` 或 `浅填充底`，几乎不用阴影；
+卡片圆角 **≈48–56rpx**；按钮纯黑实底方圆形（52rpx）、字重 700、**无字距**；
+小标签一律胶囊；图标 2px 描边线性单色；大标题无衬线超粗体 + 轻微负字距；
+**界面本身零彩色，颜色只出现在插画里**。
+
+### 定位到的 5 个结构性根因
+1. **`uni.scss` 同时堆叠三套冲突设计系统**（v21 黑白 → v9 马卡龙 → v20 暖橙）。
+   SCSS 后定义覆盖前定义 → 变量实际解析为暖橙 `#FF9F66`，而 `uview-plus` 主题因
+   在第 7 行 `@import` 之前被设为纯黑 → **同页面两套色**。
+2. **`$bg-page = #FFF8F0`（奶油米色）**，各页 `.page` 又覆盖为白 →
+   **下拉刷新 / 过度滚动区域露米色**。
+3. **`$font-serif` 指向宋体 `Songti SC`**，用于全部大标题与巨数字。Android 无该字体
+   → 回退 SimSun，字重无法加粗、笔画发脏。**「缺精致感」的第一元凶。**
+4. **`utils/svg-icons.js` 31 个图标颜色 base64 烘焙**，且大量遗留紫色
+   （`#6E5FB8` / `#C8B6FF` / `#6FD3A8` / `#8FB8FF` / `#FF9DB5`）。
+   **「紫味」最大残留源**，且 CSS `color` 无法覆盖。
+5. **tabBar 图标本身是紫色 PNG**（未选中 `#B8B4CA`、选中 `#6E5FB8`），
+   `pages.json` 的 `selectedColor` 也是 `#6E5FB8`。
+
+### 改动清单
+| 范围 | 内容 |
+| --- | --- |
+| `src/uni.scss` | 收敛为唯一 v22 单色系统；旧变量名全部保留为指向单色板的别名；新增 `$bg-fill`/`$bg-fill-strong`/`$border-strong`/`$radius-btn`/`$sp-1..9`/`$ease-out`/`$font-display`；`$font-serif` 改为无衬线别名（**禁改回宋体**） |
+| `src/App.vue` | 页面底色修正为纯白；删除白色高光线与全部彩色阴影；按钮字距 4rpx→0；新增 `.icon-tile`/`.card-flat`/`.sheet`/`.display-*`；`.hover-press` 统一 |
+| `src/utils/svg-icons.js` | 31 个图标重着色为 `#1A1A1A`（`arrow-up-muted`→`#8C8C8C`、`man-delete`→`#B4453F`、4 个 `*-white` 保持白） |
+| `src/static/tabbar/*.png` | 8 个图标按 alpha 无损重着色（`#8C8C8C` / `#1A1A1A`）；原图备份在 `src/static/_backup_tabbar_origin/` |
+| `src/pages.json` | tabBar `color`/`selectedColor`/`borderStyle` 同步 |
+| JS Canvas 色 | `echart` / `share-poster` / `score-circle` / `dimension-bar` / `calendar-heatmap` / `voice-button` / `utils/charts.js`（含 `#E63946` 亮红→低饱和红） |
+| 15 个页面 + 组件 | 圆角 21 种离散值 → 8 档 token（卡片 24–28rpx→48rpx）；中文字距归零 10 处；`:active` 透明度归一 0.6/0.72 并补 `scale(.975)` 与同速 `transition`；移除 10 个页面的本地 `.hover-press` 覆写 |
+| 语义升级 | 对话页**用户回答气泡改纯黑实底**（对齐参考 APP「主动作=黑」）；「我的」页 6 色奖章底统一中性灰，色由 emoji 承担；首页加错峰入场动效 |
+| 清理 | 3 个零引用组件（`answer-bubble`/`question-bubble`/`menu-icon`）移至 `src/_deprecated/`（含遗留渐变/紫色，避开 easycom 打包） |
+
+### 事故与修复（务必阅读）
+批量脚本 `normalize_press.py` **早期版本**的正则只捕获了 `:active` 之后的声明体，
+**把单行规则的选择器连同 `{` 一起替换掉**，造成 7 个文件共 **16 处 `:active` 选择器丢失**，
+变成孤立声明（WXSS 中会被整条丢弃）；而脚本自报「0 处改动」，具有误导性。
+- **修复**：以**损坏前构建的 dist 产物**为基准（`git HEAD` 版本过旧不可用），
+  取 `:active` 全集减去源码中仍存活者做差分，按序还原 → `client/_tools/repair_active.py`。
+- **教训**：批量改写 CSS 前先单文件验证 + 用 git/dist 兜底；脚本自报计数不可信，必须回读文件。
+  复杂脚本一律写成文件执行——**Git Bash 向 `python -c`/heredoc 传参会吞掉 `\s` 转义，
+  导致静默匹配 0 项**（本次多处踩坑）。
+
+### 验证（产物级）
+- `npm run build:mp-weixin` → **DONE**；`dist/build/mp-weixin` 共 **15 个页面 WXML 全部完整**
+  （均 >800 字节，未触发 uni-app mp-weixin 已知「静默清空 template」缺陷）。
+- 产物中遗留彩色/渐变文件数 = **0**；主包 **704K**（上限 2MB）。
+- 过程中 `dist` 曾被外部进程占用（`EPERM` / `Device or resource busy`），
+  重试后自行释放，判断为微信开发者工具或索引器持有句柄；可用 `UNI_OUTPUT_DIR` 绕开验证。
+
+### 下一步
+- [ ] **真机复测**：单色体系是否过冷；用户回答气泡黑底白字的可读性；圆角 48rpx 在真机观感
+- [ ] 若需保留少量品牌暖色：只允许在**插画/emoji**层出现，界面层继续零彩色
+- [ ] 参考 APP 的「两行大字标题 + 底部整宽黑按钮」构图可进一步应用到报告页/统计页
 
 ---
 

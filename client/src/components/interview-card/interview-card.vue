@@ -25,11 +25,11 @@ const formatTime = (d) => d ? new Date(d).toLocaleDateString('zh-CN') : ''
 <style lang="scss" scoped>
 .interview-card {
   position: relative;
-  // 极浅马卡龙玻璃感（透明度极低，避免在白底上叠成实白块；让背景色块透出来）
-  background: rgba(200, 182, 255, 0.04);
-  padding: 28rpx 24rpx;
-  margin-bottom: 12rpx;
-  border-radius: $radius-md;
+  // 白底 + hairline：单色体系的"容器"层次，不再用紫调叠色
+  background: $bg-card;
+  padding: $sp-4 $sp-3;
+  margin-bottom: $sp-3;
+  border-radius: $radius-lg;
   border: 1rpx solid $border-glass;
   transition: all $motion-fast $ease-smooth;
 }
@@ -54,7 +54,7 @@ const formatTime = (d) => d ? new Date(d).toLocaleDateString('zh-CN') : ''
   font-family: $font-serif;
   font-size: 32rpx;
   font-weight: $weight-bold;
-  color: $ink;
+  color: $text-1;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -88,11 +88,11 @@ const formatTime = (d) => d ? new Date(d).toLocaleDateString('zh-CN') : ''
 }
 
 .status-dot.completed { color: $text-2; }
-.status-dot.completed::before { background: $accent; }
-.status-dot.in_progress { color: $accent; }
-.status-dot.in_progress::before { background: $accent; }
-.status-dot.interrupted { color: $text-3; }
-.status-dot.interrupted::before { background: $text-4; }
+.status-dot.completed::before { background: #1A1A1A; }
+.status-dot.in_progress { color: #1A1A1A; }
+.status-dot.in_progress::before { background: #1A1A1A; }
+.status-dot.interrupted { color: #888888; }
+.status-dot.interrupted::before { background: #C8C8C8; }
 
 .card-meta {
   display: flex;

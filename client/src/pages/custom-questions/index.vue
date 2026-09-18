@@ -1,44 +1,55 @@
 <template>
   <view class="page">
-    <view class="add-btn" hover-class="hover-press" @click="showAdd = true">+ 新建自定义题目</view>
+    <!-- 页头 -->
+    <view class="page-head">
+      <view class="page-head-main">
+        <text class="page-head-title">自定义题目</text>
+        <text class="page-head-meta">把你常被问的题目组整理起来，反复练</text>
+      </view>
+    </view>
 
+    <!-- 新建按钮：v9 规范 .btn -->
+    <view class="btn btn-primary add-btn" hover-class="hover-press" @click="showAdd = true">+ 新建题目组</view>
+
+    <!-- 列表 -->
     <view class="list" v-if="list.length > 0">
-      <view class="item" v-for="(item, idx) in list" :key="idx">
-        <text class="item-name">{{ item.position_name }}</text>
-        <text class="item-count">{{ item.questions.length }}道题</text>
+      <view class="item glass-panel anim-in" :class="'d' + (Math.min(idx + 1, 6))" v-for="(item, idx) in list" :key="idx">
+        <view class="item-head">
+          <text class="item-name serif">{{ item.position_name }}</text>
+          <text class="item-count">{{ item.questions.length }}道题</text>
+        </view>
         <view class="item-actions">
-          <text class="action-btn" @click="useItem(item)">使用</text>
-          <text class="action-btn delete" @click="deleteItem(idx)">删除</text>
+          <text class="action-btn" hover-class="hover-press" @click="useItem(item)">使用</text>
+          <text class="action-btn delete" hover-class="hover-press" @click="deleteItem(idx)">删除</text>
         </view>
       </view>
     </view>
 
-    <!-- 空状态：不再传 emoji（项目规范禁用彩色 Unicode 表情），组件已内置 IP 吉祥物图 -->
     <empty-state v-else text="还没有自定义题目，创建一个开始练习" />
 
-    <!-- 新建弹窗：用原生遮罩层实现。
-         原实现用 uView 的 <u-popup>，但 main.js 并未 app.use(uviewPlus)，
-         组件没有注册进 usingComponents，真机上弹窗永远打不开。 -->
+    <!-- 新建弹窗：v9 风格底部弹出 -->
     <view v-if="showAdd" class="mask" @click="closeAdd">
-      <view class="popup" @click.stop>
-        <text class="popup-title">新建自定义题目</text>
+      <view class="popup glass-panel" @click.stop>
+        <text class="popup-title serif">新建题目组</text>
+        <text class="popup-label">岗位 / 场景</text>
         <input
-          class="popup-input"
+          class="input-field popup-input"
           v-model="newItem.position_name"
-          placeholder="岗位/场景名称"
+          placeholder="比如：产品经理面试"
           maxlength="30"
-          placeholder-style="color: #B8B4CA"
+          placeholder-style="color: #C8C8C8"
         />
+        <text class="popup-label">题目（每行一道）</text>
         <textarea
-          class="popup-textarea"
+          class="input-field popup-textarea"
           v-model="newQuestionsText"
-          placeholder="每行输入一道题目"
-          placeholder-style="color: #B8B4CA"
+          placeholder="每行一道题，如：你的优势是什么？；为什么选择我们公司？"
+          placeholder-style="color: #C8C8C8"
           auto-height
         />
         <view class="popup-actions">
-          <view class="popup-btn cancel" hover-class="hover-press" @click="closeAdd">取消</view>
-          <view class="popup-btn confirm" hover-class="hover-press" @click="addItem">保存</view>
+          <view class="btn btn-secondary popup-btn" hover-class="hover-press" @click="closeAdd">取消</view>
+          <view class="btn btn-primary popup-btn" hover-class="hover-press" @click="addItem">保存</view>
         </view>
       </view>
     </view>
@@ -59,7 +70,6 @@ const newQuestionsText = ref('')
 const loadData = () => {
   try {
     const saved = uni.getStorageSync(STORAGE_KEY)
-    // 本地数据可能被其他版本写坏，解析失败时降级为空列表，不能让页面崩掉
     const parsed = saved ? (typeof saved === 'string' ? JSON.parse(saved) : saved) : []
     list.value = Array.isArray(parsed) ? parsed : []
   } catch (e) {
@@ -93,7 +103,7 @@ const deleteItem = (idx) => {
   uni.showModal({
     title: '删除',
     content: '确定删除这组题目吗？',
-    confirmColor: '#E63946',
+    confirmColor: '#B4453F',
     success: (res) => {
       if (!res.confirm) return
       list.value.splice(idx, 1)
@@ -111,39 +121,80 @@ onMounted(loadData)
 </script>
 
 <style lang="scss" scoped>
-/* 本页使用原生导航栏，不能再叠加 status-bar 高度，否则顶部出现双重空白 */
-.page { padding: 24rpx 32rpx calc(48rpx + env(safe-area-inset-bottom)); }
+/* 本页使用原生导航栏，不能再叠加 status-bar 高度 */
+.page {
+  padding: 24rpx 48rpx calc(48rpx + env(safe-area-inset-bottom));
+  min-height: 100vh;
+  background: #FFFFFF;
+  box-sizing: border-box;
+}
+.page::before { display: none; }
 
-.add-btn {
-  background: $accent;
-  color: #fff;
-  text-align: center;
-  padding: 24rpx;
-  border-radius: $radius-md;
-  font-size: 28rpx;
-  font-weight: $weight-semibold;
-  margin-bottom: 24rpx;
-  box-shadow: $shadow-pop;
+/* 页头 */
+.page-head { margin-bottom: 32rpx; }
+.page-head-title {
+  font-size: 56rpx;
+  font-weight: 900;
+  color: #1A1A1A;
+  line-height: 1.1;
+  letter-spacing: -2rpx;
+  display: block;
+}
+.page-head-meta {
+  display: block;
+  margin-top: 12rpx;
+  font-size: 24rpx;
+  color: #888888;
 }
 
+/* 新建按钮 */
+.add-btn { margin-bottom: 24rpx; }
+
+/* 列表 */
 .list { display: flex; flex-direction: column; gap: 16rpx; }
-.item {
-  background: $bg-card;
-  border: 1rpx solid $border-glass;
-  border-radius: $radius-md;
-  padding: 28rpx;
+.item { padding: $sp-4; background: $bg-card; border: 1rpx solid $border-glass;
+  border-radius: $radius-xl; }
+.item-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin-bottom: 20rpx;
 }
-.item-name { font-size: 30rpx; font-weight: $weight-bold; color: $ink; display: block; }
-.item-count { font-size: 24rpx; color: $text-3; margin-top: 8rpx; display: block; }
-.item-actions { display: flex; gap: 32rpx; margin-top: 20rpx; }
-.action-btn { font-size: 26rpx; color: $accent; font-weight: $weight-medium; }
-.action-btn.delete { color: $danger; }
+.item-name {
+  font-size: 32rpx;
+  font-weight: 700;
+  color: #1A1A1A;
+  line-height: 1.2;
+  flex: 1;
+  min-width: 0;
+}
+.item-count {
+  font-size: 22rpx;
+  color: #888888;
+  flex-shrink: 0;
+  margin-left: 16rpx;
+  background: $bg-fill;
+  padding: 4rpx 14rpx;
+  border-radius: $radius-pill;
+}
+.item-actions {
+  display: flex;
+  gap: 32rpx;
+  padding-top: 16rpx;
+  border-top: 1rpx solid #EBEBEB;
+}
+.action-btn {
+  font-size: 28rpx;
+  color: #1A1A1A;
+  font-weight: 600;
+}
+.action-btn.delete { color: #888888; }
 
-/* 原生遮罩弹窗 */
+/* 弹窗 */
 .mask {
   position: fixed;
   inset: 0;
-  background: rgba(58, 58, 82, 0.35);
+  background: rgba(0, 0, 0, 0.4);
   display: flex;
   align-items: flex-end;
   z-index: 100;
@@ -151,40 +202,44 @@ onMounted(loadData)
 .popup {
   width: 100%;
   background: #FFFFFF;
-  border-radius: $radius-xl $radius-xl 0 0;
-  padding: 40rpx 32rpx calc(32rpx + env(safe-area-inset-bottom));
+  border-radius: $radius-xl 40rpx 0 0;
+  padding: 40rpx 48rpx calc(40rpx + env(safe-area-inset-bottom));
   box-sizing: border-box;
 }
-.popup-title { font-size: 32rpx; font-weight: $weight-bold; color: $ink; display: block; margin-bottom: 28rpx; }
-.popup-input {
-  background: $accent-soft;
-  border-radius: $radius-sm;
-  padding: 20rpx 24rpx;
-  font-size: 28rpx;
-  color: $ink;
-  margin-bottom: 20rpx;
+.popup-title {
+  font-size: 36rpx;
+  font-weight: 900;
+  color: #1A1A1A;
+  display: block;
+  margin-bottom: 28rpx;
+  line-height: 1.2;
 }
+.popup-label {
+  display: block;
+  font-size: 22rpx;
+  color: #888888;
+  margin-bottom: 12rpx;
+  margin-top: 8rpx;
+  font-weight: 600;
+  letter-spacing: 0.5rpx;
+}
+.popup-label:first-of-type { margin-top: 0; }
+.popup-input { margin-bottom: 8rpx; }
 .popup-textarea {
-  background: $accent-soft;
-  border-radius: $radius-sm;
-  padding: 20rpx 24rpx;
-  font-size: 28rpx;
-  color: $ink;
-  min-height: 200rpx;
+  min-height: 220rpx;
   width: 100%;
   box-sizing: border-box;
-}
-.popup-actions { display: flex; gap: 20rpx; margin-top: 32rpx; }
-.popup-btn {
-  flex: 1;
-  text-align: center;
-  padding: 24rpx;
-  border-radius: $radius-md;
   font-size: 28rpx;
-  font-weight: $weight-semibold;
+  line-height: 1.6;
+  padding-top: 20rpx;
+  padding-bottom: 20rpx;
+  height: auto;
 }
-.popup-btn.cancel { background: $accent-soft; color: $text-2; }
-.popup-btn.confirm { background: $accent; color: #fff; box-shadow: $shadow-pop; }
+.popup-actions {
+  display: flex;
+  gap: 20rpx;
+  margin-top: 32rpx;
+}
+.popup-btn { flex: 1; height: 88rpx; }
 
-.hover-press { opacity: 0.7; }
 </style>

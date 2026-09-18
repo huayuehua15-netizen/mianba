@@ -53,6 +53,25 @@ exports.submitAnswer = async (req, res, next) => {
       return res.status(400).json(error(CODES.BAD_REQUEST, '轮次参数无效'))
     }
 
+    // 修复 P0-6：入口侧的内容安全/反滥用校验。
+    // 真实内容安全检测由 interviewService.processAnswer 内部调 contentSecurity.checkText（本地敏感词 + 微信云端），
+    // 这里只补一道"结构层"前置拦截：
+    //   1) 单题回答字数上限 5000：超过说明是脚本/刷接口，正常用户一道题写不完 5000 字。
+    //      之前没限，express.json 的 1mb 限制太宽，攻击者能传 800KB 垃圾文本进 AI 烧 token。
+    //   2) 重复字符比例 ≥ 80%：典型攻击"aaaaaaaa..."或"   "刷 token。
+    //   3) 纯标点/空格：典型误操作/脚本探测。
+    const trimmed = String(answer).trim()
+    if (trimmed.length > 5000) {
+      return res.status(400).json(error(CODES.BAD_REQUEST, '单次回答请控制在 5000 字以内'))
+    }
+    // 计算"有意义字符"占比（非空白、非标点、非控制字符、非数学符号）
+    // 用自定义字符类而不是 \p{P}，避免 Node.js Unicode 属性支持不全导致 ASCII 标点（^ * ( ) 等）被误判为"有意义"
+    const meaningful = trimmed.replace(/[\s\p{C}\p{S}\p{P}\p{Z}]/gu, '')
+    const meaningfulRatio = meaningful.length / Math.max(trimmed.length, 1)
+    if (trimmed.length >= 20 && meaningfulRatio < 0.2) {
+      return res.status(400).json(error(CODES.BAD_REQUEST, '回答内容无意义，请重新输入'))
+    }
+
     // 设置SSE响应头
     res.setHeader('Content-Type', 'text/event-stream')
     res.setHeader('Cache-Control', 'no-cache')

@@ -33,8 +33,8 @@ const props = defineProps({
   weeks: { type: Number, default: 12 }
 })
 
-// v9 马卡龙色阶：5 档（无/极浅紫/浅紫/蓝/紫）
-const colors = ['rgba(180,170,210,0.12)', 'rgba(200,182,255,0.25)', 'rgba(200,182,255,0.45)', 'rgba(168,216,255,0.55)', '#C8B6FF']
+// v22 中性灰阶：5 档（无 → 最深），与 uni.scss 单色板一致，不再使用马卡龙色
+const colors = ['#F5F5F5', '#E0E0E0', '#BDBDBD', '#7A7A7A', '#1A1A1A']
 const weekdayLabels = ['', '一', '', '三', '', '五', '', '日']
 const pad = (n) => String(n).padStart(2, '0')
 const fmt = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`

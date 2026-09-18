@@ -1,40 +1,66 @@
 <template>
   <view class="page">
     <template v-if="detail">
-      <view class="header-card glass-panel">
-        <text class="position">{{ detail.position_name }}</text>
-        <text class="meta">
-          {{ detail.interview_type }} · 完成 {{ detail.completed_rounds }} 轮 · 用时 {{ formatDuration(detail.duration_seconds) }}
-        </text>
-        <!-- 进行中的面试可以直接回到会话，避免用户只能看不能继续 -->
-        <view v-if="detail.status === 'in_progress'" class="resume-btn" hover-class="hover-press" @click="goResume">
-          继续这场面试
+      <!-- 页头：岗位大标题 + meta 一行 + 继续按钮 -->
+      <view class="page-head">
+        <view class="page-head-main">
+          <text class="page-head-title">{{ detail.position_name }}</text>
+          <view class="page-head-meta">
+            <text>{{ detail.interview_type }}</text>
+            <text class="dot">·</text>
+            <text>完成 {{ detail.completed_rounds }} 轮</text>
+            <text class="dot">·</text>
+            <text>用时 {{ formatDuration(detail.duration_seconds) }}</text>
+          </view>
+        </view>
+        <view class="status-tag">
+          <text class="status-text">{{ statusText(detail.status) }}</text>
         </view>
       </view>
 
-      <view class="round-card glass-panel" v-for="round in rounds" :key="round.round_number">
-        <view class="round-header">
-          <text class="round-num">第 {{ round.round_number }} 轮</text>
-          <text class="round-type">{{ round.question_type }}</text>
-        </view>
-        <view class="question">{{ round.question }}</view>
-        <view class="answer" v-if="round.user_answer">{{ round.user_answer }}</view>
-        <view class="feedback" v-if="round.ai_feedback">{{ round.ai_feedback }}</view>
-        <view class="follow-up" v-for="(fu, idx) in round.follow_ups" :key="idx">
-          <text class="fu-q">追问{{ idx + 1 }}：{{ fu.question }}</text>
-          <text class="fu-a" v-if="fu.user_answer">{{ fu.user_answer }}</text>
+      <!-- 进行中的面试 -->
+      <view v-if="detail.status === 'in_progress'" class="resume-card" hover-class="hover-press" @click="goResume">
+        <text class="resume-text">继续这场面试</text>
+        <text class="resume-arrow">→</text>
+      </view>
+
+      <!-- 轮次列表 -->
+      <view class="rounds">
+        <view class="round-card" v-for="(round, idx) in rounds" :key="round.round_number">
+          <view class="round-head">
+            <view class="round-left">
+              <text class="round-num">第{{ round.round_number }}轮</text>
+              <text class="round-type">{{ round.question_type }}</text>
+            </view>
+          </view>
+          <text class="question">{{ round.question }}</text>
+
+          <view v-if="round.user_answer" class="answer-block">
+            <text class="block-label">我的回答</text>
+            <text class="answer">{{ round.user_answer }}</text>
+          </view>
+
+          <view v-if="round.ai_feedback" class="feedback-block">
+            <text class="block-label">AI 点评</text>
+            <text class="feedback">{{ round.ai_feedback }}</text>
+          </view>
+
+          <view v-if="round.follow_ups?.length" class="follow-ups">
+            <view class="follow-up" v-for="(fu, fidx) in round.follow_ups" :key="fidx">
+              <text class="fu-q">追问{{ fidx + 1 }}：{{ fu.question }}</text>
+              <text class="fu-a" v-if="fu.user_answer">{{ fu.user_answer }}</text>
+            </view>
+          </view>
         </view>
       </view>
 
-      <!-- 已完成但没有轮次数据（如被清理过）时给个说明，别让用户对着空白发呆 -->
       <view v-if="rounds.length === 0" class="empty-tip">这场面试暂无轮次记录</view>
     </template>
 
-    <!-- 失败态必须有出口：原实现加载失败后永远停在「加载中...」 -->
     <view v-else-if="loadError" class="state-block">
       <text class="state-title">加载失败</text>
       <text class="state-tip">请检查网络后重试</text>
-      <view class="retry-btn" hover-class="hover-press" @click="loadData">重新加载</view>
+      <view class="retry-btn" @click="loadData">重新加载</view>
     </view>
     <view v-else class="loading">加载中...</view>
   </view>
@@ -65,9 +91,9 @@ const loadData = async () => {
   }
 }
 
+const statusText = (s) => ({ completed: '已完成', in_progress: '进行中', interrupted: '已中断' }[s] || s)
+
 const goResume = () => {
-  // 必须带上本场 id：本地进度丢失（换设备/清缓存）时，
-  // 面试页仍可按 id 从服务端 Redis/DB 重建会话，而不是落在空白会话页
   uni.navigateTo({ url: `/pages/interview/index?id=${interviewId.value}` })
 }
 
@@ -78,65 +104,171 @@ onLoad((options = {}) => {
 </script>
 
 <style lang="scss" scoped>
-/* 本页使用微信原生导航栏，不再叠加 status-bar 高度 */
 .page {
-  padding: 24rpx 32rpx calc(48rpx + env(safe-area-inset-bottom));
+  padding: 24rpx 48rpx calc(48rpx + env(safe-area-inset-bottom));
   min-height: 100vh;
+  background: #FFFFFF;
   box-sizing: border-box;
 }
+.page::before { display: none; }
 
-.header-card { padding: 32rpx; margin-bottom: 20rpx; }
-.position { font-size: 36rpx; font-weight: $weight-bold; color: $ink; display: block; margin-bottom: 12rpx; }
-.meta { font-size: 24rpx; color: $text-3; }
-.resume-btn {
-  margin-top: 20rpx;
-  padding: 20rpx 0;
-  text-align: center;
-  border-radius: $radius-lg;
-  background: $accent;
-  color: #fff;
-  font-size: 28rpx;
-  font-weight: $weight-semibold;
-  box-shadow: $shadow-pop;
+/* 页头 */
+.page-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 24rpx;
+  margin-bottom: 32rpx;
+}
+.page-head-main { flex: 1; min-width: 0; }
+.page-head-title {
+  font-size: 56rpx;
+  font-weight: 900;
+  color: #1A1A1A;
+  line-height: 1.1;
+  letter-spacing: -2rpx;
+  display: block;
+}
+.page-head-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8rpx;
+  margin-top: 16rpx;
+  font-size: 24rpx;
+  color: #888888;
+}
+.page-head-meta .dot { color: #C8C8C8; }
+.status-tag {
+  flex-shrink: 0;
+  margin-top: 12rpx;
+  padding: 6rpx 16rpx;
+  background: #1A1A1A;
+  border-radius: $radius-pill;
+}
+.status-text { font-size: 22rpx; color: #FFFFFF; font-weight: 600; }
+
+/* 进行中 */
+.resume-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 32rpx;
+  margin-bottom: 32rpx;
+  background: #1A1A1A;
+  border-radius: $radius-xl;
+}
+.resume-text { font-size: 30rpx; font-weight: 700; color: #FFFFFF; }
+.resume-arrow { font-size: 36rpx; color: #FFFFFF; line-height: 1; }
+
+/* 轮次卡 */
+.rounds { display: flex; flex-direction: column; gap: 24rpx; }
+.round-card {
+  padding: 32rpx;
+  background: $bg-card;
+  border: 1rpx solid $border-glass;
+  border-radius: $radius-xl;
+}
+.round-head { margin-bottom: 20rpx; }
+.round-left { display: flex; align-items: baseline; gap: 16rpx; flex-wrap: wrap; }
+.round-num {
+  font-size: 36rpx;
+  font-weight: 900;
+  color: #1A1A1A;
+  line-height: 1;
+  letter-spacing: -1rpx;
+}
+.round-type {
+  font-size: 22rpx;
+  color: #888888;
+  background: $bg-fill;
+  padding: 6rpx 16rpx;
+  border-radius: $radius-pill;
+}
+.question {
+  font-size: 30rpx;
+  color: #1A1A1A;
+  line-height: 1.7;
+  display: block;
+  margin-bottom: 24rpx;
+  word-break: break-word;
 }
 
-.round-card { padding: 28rpx; margin-bottom: 20rpx; }
-.round-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16rpx; }
-.round-num { font-size: 26rpx; font-weight: $weight-bold; color: $accent; }
-.round-type { font-size: 22rpx; color: $text-3; background: rgba(0,0,0,0.04); padding: 4rpx 14rpx; border-radius: $radius-sm; }
-.question { font-size: 30rpx; color: $ink; line-height: 1.7; margin-bottom: 16rpx; }
+.answer-block { margin-top: 16rpx; }
+.block-label {
+  font-size: 22rpx;
+  color: #888888;
+  font-weight: 600;
+  letter-spacing: 0.5rpx;
+  display: block;
+  margin-bottom: 10rpx;
+}
+/* display:block 不能少。
+ * <text> 在小程序里默认 display:inline，而 inline 元素的**垂直 padding 不参与
+ * 行盒高度计算** —— 背景会画出去、父容器不撑高，答案文字上下紧贴块边缘（上下各
+ * 少 24rpx 留白）。同一份代码里的 .feedback 早就带了 display:block（说明这个坑
+ * 曾经被发现并修过），只有 .answer 漏了。 */
 .answer {
-  font-size: 27rpx;
-  color: $text-2;
-  background: $accent-soft;
-  padding: 20rpx 24rpx;
-  border-radius: $radius-sm;
-  margin-bottom: 16rpx;
+  display: block;
+  font-size: 28rpx;
+  color: #1A1A1A;
+  background: $bg-fill;
+  padding: 24rpx;
+  border-radius: $radius-xl;
   line-height: 1.7;
   word-break: break-word;
 }
-.feedback { font-size: 25rpx; color: #3F9466; line-height: 1.7; }
-.follow-up {
-  margin-top: 16rpx;
-  padding: 16rpx 20rpx;
-  background: rgba(200, 182, 255, 0.12);
-  border-radius: $radius-sm;
-}
-.fu-q { font-size: 26rpx; color: $accent; display: block; line-height: 1.6; }
-.fu-a { font-size: 25rpx; color: $text-2; display: block; margin-top: 8rpx; line-height: 1.6; word-break: break-word; }
 
-.empty-tip { text-align: center; padding: 80rpx 0; font-size: 26rpx; color: $text-3; }
+.feedback-block { margin-top: 20rpx; }
+.feedback {
+  font-size: 26rpx;
+  color: #1A1A1A;
+  background: $bg-fill;
+  padding: 24rpx;
+  border-radius: $radius-xl;
+  line-height: 1.7;
+  word-break: break-word;
+  display: block;
+  border-left: 4rpx solid #1A1A1A;
+}
+
+/* 追问 */
+.follow-ups { display: flex; flex-direction: column; gap: 16rpx; margin-top: 20rpx; }
+.follow-up {
+  padding: 24rpx;
+  background: $bg-fill;
+  border-radius: $radius-md;
+}
+.fu-q {
+  font-size: 26rpx;
+  color: #1A1A1A;
+  font-weight: 700;
+  display: block;
+  line-height: 1.6;
+  margin-bottom: 8rpx;
+}
+.fu-a {
+  font-size: 25rpx;
+  color: #888888;
+  display: block;
+  line-height: 1.6;
+  word-break: break-word;
+}
+
+.empty-tip { text-align: center; padding: 80rpx 0; font-size: 26rpx; color: #888888; }
+
 .state-block { display: flex; flex-direction: column; align-items: center; padding: 160rpx 0; }
-.state-title { font-size: 30rpx; color: $ink; font-weight: $weight-semibold; }
-.state-tip { font-size: 24rpx; color: $text-3; margin-top: 10rpx; }
+.state-title { font-size: 32rpx; color: #1A1A1A; font-weight: 700; }
+.state-tip { font-size: 24rpx; color: #888888; margin-top: 10rpx; }
 .retry-btn {
   margin-top: 32rpx;
-  padding: 18rpx 48rpx;
-  border-radius: $radius-pill;
-  background: $accent;
-  color: #fff;
+  padding: 20rpx 64rpx;
+  border-radius: 50rpx;
+  background: #1A1A1A;
+  color: #FFFFFF;
   font-size: 28rpx;
+  font-weight: 700;
 }
-.loading { text-align: center; padding: 160rpx 0; color: $text-3; font-size: 26rpx; }
-.hover-press { opacity: 0.7; }
+
+.loading { text-align: center; padding: 160rpx 0; color: #888888; font-size: 26rpx; }
 </style>

@@ -54,8 +54,18 @@ export const useUserStore = defineStore('user', {
           try {
             let res
             // #ifdef MP-WEIXIN
-            const { code } = await uni.login()
-            if (!code) throw new Error('获取微信登录 code 失败')
+            // 修复 P1-5：wx.login() 自身失败也走指数退避重试（之前只有 apiLogin 重试，
+            // wx.login() 拿不到 code 时直接抛错，用户没感）。最多 3 次仍失败则提示用户。
+            const { code } = await uni.login().catch((e) => {
+              throw new Error(`微信登录失败: ${e?.errMsg || e?.message || '未知错误'}`)
+            })
+            if (!code) {
+              if (attempt < MAX_RETRY) {
+                await sleep(800 * attempt)
+                continue
+              }
+              throw new Error('获取微信登录 code 失败')
+            }
             res = await apiLogin(code)
             // #endif
             // #ifndef MP-WEIXIN

@@ -14,21 +14,22 @@
           <view class="nav-sub">第 {{ interviewStore.currentRound }} / {{ interviewStore.config?.total_rounds || 8 }} 轮</view>
         </view>
         <view class="nav-side nav-right">
-          <view
-            class="nav-end-btn"
-            hover-class="nav-end-btn-press"
+          <text
+            class="nav-end-text"
+            hover-class="nav-end-press"
             hover-stay-time="120"
             @click="handleEndInterview"
           >
             结束
-          </view>
+          </text>
         </view>
       </view>
       <view class="progress-row">
         <view class="progress-bar">
           <view class="progress-fill" :class="'w' + clampRound"></view>
         </view>
-        <view class="status-pill" :class="statusClass">{{ statusText }}</view>
+        <view class="status-mark" :class="statusClass"></view>
+        <text class="status-text">{{ statusText }}</text>
       </view>
     </view>
 
@@ -72,9 +73,9 @@
               <text>{{ round.question }}</text>
             </view>
             <view class="q-actions" v-if="showAudio">
-              <view class="q-action" hover-class="hover-press" @click="playQuestion(round.question, idx)">
-                <image class="q-action-icon" :src="ICONS['volume-deep']" mode="aspectFit" />
-                <text class="q-action-text">{{ playingRound === idx ? '播放中' : '播报' }}</text>
+              <view class="tts-pill" :class="{ playing: playingTag === 'q' + idx, paused: audioPaused }" hover-class="hover-press" @click="playQuestion(round.question, 'q' + idx)">
+                <image class="tts-pill-icon" :src="ttsPillIcon('q' + idx)" mode="aspectFit" />
+                <text class="tts-pill-text">{{ ttsPillText('q' + idx) }}</text>
               </view>
             </view>
           </view>
@@ -105,9 +106,9 @@
                 <text>{{ fu.question }}</text>
               </view>
               <view class="q-actions" v-if="showAudio">
-                <view class="q-action" hover-class="hover-press" @click="playQuestion(fu.question, -1)">
-                  <image class="q-action-icon" :src="ICONS['volume-deep']" mode="aspectFit" />
-                  <text class="q-action-text">播报</text>
+                <view class="tts-pill" :class="{ playing: playingTag === 'q' + idx + '-fu' + fIdx, paused: audioPaused }" hover-class="hover-press" @click="playQuestion(fu.question, 'q' + idx + '-fu' + fIdx)">
+                  <image class="tts-pill-icon" :src="ttsPillIcon('q' + idx + '-fu' + fIdx)" mode="aspectFit" />
+                  <text class="tts-pill-text">{{ ttsPillText('q' + idx + '-fu' + fIdx) }}</text>
                 </view>
               </view>
             </view>
@@ -158,18 +159,22 @@
           />
         </view>
 
-        <!-- 输入/语音主体（用 view 包 input，确保作为 flex 子元素排在一行） -->
+        <!-- 输入主体：textarea 自增高，长回答可以完整回看开头（原为单行 input，会横向滚走） -->
         <view v-if="interviewStore.answerMode === 'text'" class="input-wrapper">
-          <input
+          <textarea
             v-model="inputText"
             class="text-input"
             placeholder="输入你的回答..."
-            placeholder-style="color: #B8B4CA"
-            confirm-type="send"
+            placeholder-style="color: #C8C8C8"
+            :maxlength="2000"
+            auto-height
+            :fixed="true"
+            :show-confirm-bar="false"
+            :disable-default-padding="true"
+            :cursor-spacing="24"
             :adjust-position="true"
             @focus="inputFocused = true"
             @blur="inputFocused = false"
-            @confirm="sendAnswer"
           />
         </view>
         <view v-else class="voice-area">
@@ -197,6 +202,14 @@
         </view>
       </view>
     </view>
+
+    <!-- 生成报告遮罩：盖在跳转与状态清空之上，页面销毁时自动消失 -->
+    <loading-overlay
+      v-if="isGenerating"
+      title="生成报告中"
+      sub="AI 正在回顾你的全部作答"
+      :stages="reportStages"
+    />
   </view>
 </template>
 
@@ -206,6 +219,8 @@ import { onShow, onHide, onLoad } from '@dcloudio/uni-app'
 import { useInterviewStore } from '@/store/modules/interview'
 import { getInterviewDetail } from '@/api/interview'
 import { ICONS } from '@/utils/svg-icons'
+import { stopAudio, pauseAudio, resumeAudio, isPaused, hasActiveAudio, playTts } from '@/utils/audio'
+import LoadingOverlay from '@/components/loading-overlay/loading-overlay.vue'
 
 const interviewStore = useInterviewStore()
 
@@ -214,7 +229,6 @@ const recognizedText = ref('')
 const inputFocused = ref(false)
 const timer = ref(0)
 let timerInterval = null
-const playingRound = ref(-1)
 
 /* 对话字号：与设置页的「对话字号」联动。
    设置页只写 storage、本页在 onShow 时重新读取并应用，切完字号回来立即可见。 */
@@ -224,14 +238,15 @@ const loadFontSize = () => {
   fontSize.value = (v === 'small' || v === 'large') ? v : 'medium'
 }
 
-/* 语音播报：由「设置页开关」×「语音插件可用性」共同决定。
-   旧实现只看插件是否可用，设置页的开关写了 storage 却没人读 = 假开关。
-   pluginOk：插件/平台能力；voiceEnabled：用户偏好（设置页实时写 storage） */
-const pluginOk = ref(true)
+/* 语音播报：由「设置页开关」决定（用户偏好，设置页实时写 storage）。
+   TTS 已升级为服务端合成（utils/audio.js 内部自动回落微信插件），
+   播报按钮不再依赖 WechatSI 插件是否可用——旧门槛 pluginOk 会把
+   插件未授权环境下的播报按钮整个藏掉，导致「TTS 通了却没入口」。 */
+const isMpWeixin = ref(false)
 const voiceEnabled = ref(true)
-const showAudio = computed(() => pluginOk.value && voiceEnabled.value)
-// #ifndef MP-WEIXIN
-pluginOk.value = false
+const showAudio = computed(() => isMpWeixin.value && voiceEnabled.value)
+// #ifdef MP-WEIXIN
+isMpWeixin.value = true
 // #endif
 const loadVoiceEnabled = () => {
   const v = uni.getStorageSync('voiceBroadcast')
@@ -277,6 +292,87 @@ watch(() => {
   return last ? last.followUps.length : 0
 }, scrollToBottom)
 watch(() => interviewStore.isLoading, (v) => { if (v) scrollToBottom() })
+
+/* 语音播报。
+   历史教训：这里曾用动态 import('@/utils/audio')，uni-app mp-weixin 编译器
+   把它编成 `await "../../utils/audio.js"`（await 字符串），运行时必抛错
+   → 播报永远弹「暂不可用」。改回静态导入（2026-09-16 实测编译产物正常）。
+
+   播放状态机：playingTag 标识当前播的是哪条气泡（主问题 'q{idx}' /
+   追问 'q{idx}-fu{fIdx}'）；同一条上再点 = 暂停/继续；换一条 = 自动停旧播新。
+   onEnded 真实回调清状态（旧 setTimeout 猜时长在流式长音频下完全不准）。
+   ⚠️ 本块必须位于下方「自动接播」watcher 之前：immediate 回调在 setup 期间
+   同步执行，定义放在 watcher 之后会触发 TDZ（编译产物报 "H is not a function"）。 */
+const playingTag = ref('')
+const audioPaused = ref(false)
+
+// 播报按钮三态：空闲（灰喇叭·播报）/ 播放中（黑材质·暂停）/ 暂停（白键·继续）
+const ttsPillIcon = (tag) => {
+  if (playingTag.value !== tag) return ICONS['volume-deep']
+  return audioPaused.value ? ICONS['play'] : ICONS['pause-white']
+}
+const ttsPillText = (tag) => {
+  if (playingTag.value !== tag) return '播报'
+  return audioPaused.value ? '继续' : '暂停'
+}
+
+const playQuestion = async (text, tag) => {
+  // #ifdef MP-WEIXIN
+  try {
+    // 同一条上再点：暂停 ↔ 继续
+    if (playingTag.value === tag && hasActiveAudio()) {
+      if (isPaused()) { resumeAudio(); audioPaused.value = false }
+      else { pauseAudio(); audioPaused.value = true }
+      return
+    }
+    playingTag.value = tag
+    audioPaused.value = false
+    // playTts 内部：首段就绪即开口（首段=第一句，最短路径），后续段渐进衔接；
+    // 音色取面试配置页的选择（config.tts_voice 随面试参数流转）；
+    // isCancelled 让"播报期间点了别条"时能即时中止
+    await playTts(text, {
+      // 回退链：面试配置所选 → 本页上次所用（resumeFromServer 重建的 config 不含 tts_voice）
+      voice: interviewStore.config?.tts_voice || uni.getStorageSync('lastTtsVoice') || '',
+      isCancelled: () => playingTag.value !== tag,
+      onEnded: () => {
+        if (playingTag.value === tag) { playingTag.value = ''; audioPaused.value = false }
+      },
+      // onError 必须传：playTts 内部失败走这里，不传就等于静默吞错
+      // （2026-09-17 实测：漏传导致 TTS 失败时「没声音也没提示」）
+      onError: (e) => {
+        console.error('[TTS] 播报失败:', e?.message || e)
+        uni.showToast({ title: '语音播报失败：' + (e?.message || '未知错误'), icon: 'none' })
+        if (playingTag.value === tag) { playingTag.value = ''; audioPaused.value = false }
+      }
+    })
+  } catch (e) {
+    console.error('[TTS] 播报异常:', e)
+    uni.showToast({ title: '语音播报暂不可用', icon: 'none' })
+    if (playingTag.value === tag) playingTag.value = ''
+  }
+  // #endif
+}
+
+/* 自动接播：题目文字出现的瞬间即开始播报（文字 → 声音无缝衔接，实时对话场景）。
+   immediate: 首题在页面挂载前就已入列（startInterview 先写 store 再跳转），
+   不加 immediate 首题永远赶不上 watcher —— 必须挂载即播。
+   由设置页「语音播报」开关统一控制；手动点播报仍可暂停/继续。 */
+watch(() => interviewStore.rounds.length, (n) => {
+  if (n > 0 && showAudio.value && !interviewStore.interviewEnded) {
+    const last = interviewStore.rounds[n - 1]
+    if (last && last.question) playQuestion(last.question, 'q' + (n - 1))
+  }
+}, { immediate: true })
+watch(() => {
+  const last = interviewStore.rounds[interviewStore.rounds.length - 1]
+  return last ? last.followUps.length : 0
+}, (cnt) => {
+  if (cnt > 0 && showAudio.value) {
+    const last = interviewStore.rounds[interviewStore.rounds.length - 1]
+    const fu = last && last.followUps[cnt - 1]
+    if (fu && fu.question) playQuestion(fu.question, 'q' + (interviewStore.rounds.length - 1) + '-fu' + (cnt - 1))
+  }
+})
 
 /* 进度条：仍用预定义宽度类（避免 :style 动态绑定在 mp-weixin 上的编译器坑），
    但档位从 8 档扩到 20 档（每档 5%），并按「当前轮次 / 总轮次」换算。
@@ -340,6 +436,9 @@ const submitAnswer = async (answer) => {
     // 流程结束（AI 给出了结束语）→ 进入报告页
     if (interviewStore.interviewEnded) {
       const id = interviewStore.currentInterview?.interview_id
+      // 必须先盖遮罩再清状态：resetInterview 会清空对话，
+      // 裸露会闪一下「准备开始」空态，且跳转期间整页空白
+      isGenerating.value = true
       interviewStore.resetInterview()
       uni.redirectTo({ url: `/pages/report/index?id=${id}` })
     }
@@ -399,6 +498,17 @@ const handleBack = () => {
 }
 
 const isEnding = ref(false)
+
+/* 生成报告遮罩：结束面试时展示。
+   ⚠️ 跳转前不关闭——页面随 redirectTo 销毁时遮罩自动消失；
+   提前关会露出被 resetInterview 清空的「准备开始」空态，产生闪烁。 */
+const isGenerating = ref(false)
+const reportStages = [
+  [6000, '正在回顾你的作答'],
+  [14000, '正在五维评分'],
+  [25000, '马上就好，正在撰写报告']
+]
+
 const handleEndInterview = () => {
   // 防重复点击：生成报告较慢，连点「结束」会触发两次 finishInterview，
   // 导致重复生成报告、跳转错乱
@@ -409,10 +519,9 @@ const handleEndInterview = () => {
     success: async (res) => {
       if (res.confirm) {
         isEnding.value = true
+        isGenerating.value = true
         try {
-          uni.showLoading({ title: '生成报告中...', mask: true })
           const result = await interviewStore.finishInterview()
-          uni.hideLoading()
           // 后端异常时 result 可能为空，直接读 .interview_id 会抛错，
           // 用户只会看到「生成中」卡住 —— 必须先校验再跳转
           const id = result?.interview_id || interviewStore.currentInterview?.interview_id
@@ -420,8 +529,9 @@ const handleEndInterview = () => {
           interviewStore.resetInterview()
           try { uni.removeStorageSync('interview_progress') } catch (e) { /* 清理异常忽略 */ }
           uni.redirectTo({ url: `/pages/report/index?id=${id}` })
+          // 成功路径不关遮罩：随页面销毁消失，报告页用同款遮罩接力，视觉无断裂
         } catch (e) {
-          uni.hideLoading()
+          isGenerating.value = false
           uni.showToast({ title: e?.message || '结束面试失败，请重试', icon: 'none' })
         } finally {
           isEnding.value = false
@@ -429,23 +539,6 @@ const handleEndInterview = () => {
       }
     }
   })
-}
-
-// 语音播报（内联，动态 import 避免静态分析触发编译器 bug）
-const playQuestion = async (text, idx) => {
-  // #ifdef MP-WEIXIN
-  try {
-    playingRound.value = idx
-    const audioMod = await import('@/utils/audio')
-    audioMod.stopAudio()
-    const filename = await audioMod.textToSpeech(text)
-    audioMod.playAudio(filename)
-    setTimeout(() => { playingRound.value = -1 }, 1500)
-  } catch (e) {
-    uni.showToast({ title: '语音播报暂不可用', icon: 'none' })
-    playingRound.value = -1
-  }
-  // #endif
 }
 
 /* 保留面试进度：设置页开关真接线。关闭后不再落盘，并清掉已存的进度，
@@ -480,6 +573,9 @@ const saveProgress = () => {
    本地无对应进度时靠这条通路恢复，否则会落在空白会话页无法继续 */
 const resumeFromServer = async (id) => {
   try {
+    // 恢复前先清掉旧 store 状态：万一中途抛错或 server 数据不完整，
+    // 不会留下「currentInterview 是旧的 / rounds 是新的」这种半初始化态
+    interviewStore.resetInterview()
     const detail = await getInterviewDetail(id)
     if (!detail) throw new Error('面试不存在')
     if (detail.status !== 'in_progress') {
@@ -551,14 +647,8 @@ onMounted(() => {
   loadFontSize()
   loadVoiceEnabled()
 
-  // 语音插件（WechatSI）未声明/未授权时：隐藏「播报」按钮，语音输入会在按下时给出引导提示
-  // #ifdef MP-WEIXIN
-  try {
-    requirePlugin('WechatSI')
-  } catch (e) {
-    pluginOk.value = false
-  }
-  // #endif
+  /* 播报按钮不再依赖 WechatSI 插件（TTS 主通路是服务端合成，插件只在
+     audio.js 内部作为兜底）。语音输入仍用插件，不可用时按下会有引导提示。 */
   loadVoiceEnabled()
 
   // 首次进入：当前问题已在展示（onLoad 已完成本地/服务端恢复），
@@ -575,18 +665,33 @@ onShow(() => {
   loadVoiceEnabled()
   loadKeepProgress()
 })
-onHide(saveProgress)
+onHide(() => {
+  // 切后台：播报暂停（回来可点「继续」接上），进度照常保存
+  pauseAudio()
+  saveProgress()
+})
 onUnmounted(() => {
   saveProgress()
   stopTimer()
+  stopAudio()
   clearTimeout(scrollTimer)
   uni.setKeepScreenOn({ keepScreenOn: false })
 })
 </script>
 
 <style lang="scss" scoped>
+/* ============================================================
+   v11「面试页玻璃 2.0」视觉重做（保留 v10 全部交互逻辑）
+   设计原则：
+   - 顶栏：透出 page 马卡龙色块，无胶囊无按钮，仅文字"结束"
+   - 状态指示：扁平小色块 + 文字（不再是硬编码胶囊）
+   - 进度条：加粗 10rpx，更醒目
+   - 头像：去底色，IP 直接出
+   - 气泡：极淡玻璃，去阴影，尾巴更精致
+   - 输入栏：通透玻璃 + 顶部高光
+   ============================================================ */
+
 .interview-page {
-  /* 根节点撑满视口：flex 三段布局，顶栏/托盘高度变化时对话区自动伸缩 */
   position: fixed;
   top: 0;
   left: 0;
@@ -595,28 +700,27 @@ onUnmounted(() => {
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  /* 透出 page 层的马卡龙背景色块，玻璃顶栏/托盘才有彩光 */
   background: transparent;
 }
 
+/* ===== 顶栏：纯文字玻璃 ===== */
 .top-bar {
   position: relative;
   z-index: 10;
   flex-shrink: 0;
-  background: rgba(255, 255, 255, 0.62);
-  border-bottom: 1rpx solid rgba(200, 182, 255, 0.2);
-  /* 兜底 44px；onMounted 后由 JS 用真实状态栏高度覆盖（topBarStyle） */
-  padding-top: 44px;
+  background: $bg-card;
+  border-bottom: 1rpx solid $border-glass;
+  /* paddingTop 由 :style="topBarStyle" 注入（实测状态栏高度），不要写死避免叠加 */
   box-sizing: border-box;
+  /* 顶栏高光线已移除：白底上不可见，属无效装饰 */
 }
 .nav-bar {
   display: flex;
   align-items: center;
   padding-bottom: 12rpx;
-  /* 兜底 96px（胶囊宽 + 边距）；onMounted 后由 JS 用胶囊实测位置覆盖（navBarStyle），
-     保证「结束」按钮永不钻到微信胶囊下面 */
-  padding-right: 96px;
+  /* paddingRight 由 :style="navBarStyle" 注入（实测胶囊让位），不要写死避免叠加 */
   box-sizing: border-box;
+  position: relative;
 }
 .nav-side {
   flex-shrink: 0;
@@ -627,31 +731,25 @@ onUnmounted(() => {
   height: 64rpx;
 }
 .nav-left { justify-content: flex-start; }
-.nav-right { justify-content: flex-end; padding-right: 8rpx; }
-.nav-end-btn {
-  font-size: 24rpx;
-  color: #6E5FB8;
+.nav-right { justify-content: flex-end; padding-right: 16rpx; }
+
+/* "结束"：纯文字，去胶囊，hover 才出现按压反馈 */
+.nav-end-text {
+  font-size: 28rpx;
+  color: $accent-deep;
   font-weight: $weight-semibold;
-  background: rgba(200, 182, 255, 0.22);
-  border: 1rpx solid rgba(200, 182, 255, 0.4);
-  border-radius: 999rpx;
-  padding: 8rpx 22rpx;
-  margin-right: 8rpx;
+  letter-spacing: 0.5rpx;
+  padding: 8rpx 4rpx;
   line-height: 1.2;
-  letter-spacing: 1rpx;
-  transition: background 0.2s ease, color 0.2s ease, transform 0.15s ease;
 }
-.nav-end-btn-press {
-  background: $accent !important;
-  color: #FFFFFF !important;
-  transform: scale(0.96);
+.nav-end-press {
+  opacity: 0.5;
 }
 .nav-back-icon {
   width: 44rpx;
   height: 44rpx;
   display: block;
 }
-/* 标题绝对定位屏幕正中（不受两侧让位宽度影响），pointer-events 放行两侧点击 */
 .nav-center {
   position: absolute;
   left: 0;
@@ -668,19 +766,18 @@ onUnmounted(() => {
 .nav-title {
   font-size: 30rpx;
   font-weight: 600;
-  color: #3A3A52;
+  color: $ink;
   letter-spacing: -0.5rpx;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  /* 两侧留足空间：左返回箭头 + 右（结束按钮 + 胶囊让位） */
   max-width: calc(100% - 480rpx);
   text-align: center;
   line-height: 1.2;
 }
 .nav-sub {
   font-size: 22rpx;
-  color: #8E8AA3;
+  color: $text-3;
   margin-top: 4rpx;
   font-variant-numeric: tabular-nums;
   line-height: 1.2;
@@ -690,28 +787,28 @@ onUnmounted(() => {
   white-space: nowrap;
 }
 
+/* ===== 进度条 ===== */
 .progress-row {
   display: flex;
   align-items: center;
-  gap: 16rpx;
-  padding: 8rpx 24rpx 16rpx;
+  gap: 14rpx;
+  padding: 4rpx 24rpx 20rpx;
   background: transparent;
   box-sizing: border-box;
 }
 .progress-bar {
   flex: 1;
-  height: 6rpx;
-  background: rgba(180, 170, 210, 0.25);
-  border-radius: 6rpx;
+  height: 10rpx;
+  background: $bg-fill;
+  border-radius: $radius-pill;
   overflow: hidden;
 }
 .progress-fill {
   height: 100%;
-  background: #C8B6FF;
-  border-radius: 6rpx;
+  background: $accent;
+  border-radius: $radius-pill;
   transition: width 0.4s cubic-bezier(0.4, 0, 0.2, 1);
 }
-/* 预定义宽度类：w1~w20 对应 5%~100%（每档 5%），覆盖配置页 3~20 轮的全部取值 */
 .w1 { width: 5%; }
 .w2 { width: 10%; }
 .w3 { width: 15%; }
@@ -732,45 +829,47 @@ onUnmounted(() => {
 .w18 { width: 90%; }
 .w19 { width: 95%; }
 .w20 { width: 100%; }
-.status-pill {
-  font-size: 22rpx;
-  padding: 4rpx 16rpx;
-  border-radius: 20rpx;
-  border: 1rpx solid transparent;
+
+/* 状态指示：扁平小方块 + 文字（不再是马卡龙胶囊） */
+.status-mark {
+  width: 14rpx;
+  height: 14rpx;
+  border-radius: 50%;
   flex-shrink: 0;
-  line-height: 1.4;
-  font-weight: $weight-semibold;
+  transition: background 0.25s ease;
+}
+.status-text {
+  font-size: 22rpx;
+  color: $text-3;
+  font-weight: $weight-medium;
   letter-spacing: 0.5rpx;
-  transition: all 0.25s ease;
+  line-height: 1.2;
 }
-.status-active {
-  color: #0F6E56;
-  background: rgba(184, 232, 208, 0.45);
-  border-color: rgba(184, 232, 208, 0.6);
-}
-.status-thinking {
-  color: #B8581A;
-  background: rgba(255, 203, 164, 0.4);
-  border-color: rgba(255, 203, 164, 0.6);
-}
-.status-done {
-  color: #3F4FB0;
-  background: rgba(168, 216, 255, 0.4);
-  border-color: rgba(168, 216, 255, 0.6);
+.status-active .status-mark { background: $success; }
+.status-thinking .status-mark { background: $warning; animation: pulse 1.2s infinite ease-in-out; }
+.status-done .status-mark { background: $blue; }
+
+@keyframes pulse {
+  0%, 100% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(1.25); opacity: 0.7; }
 }
 
+/* ===== 对话区 ===== */
+/* ===== 对话区：灰画布（渲染对比选定 B 方案）=====
+   白底白泡天然糊成一片（影再大也看不清），聊天场景用灰画布让白色容器
+   靠"明度差"自然浮起——微信聊天的同款层次；顶栏/输入区保持白色成夹心 */
 .chat-area {
-  /* flex 撑满顶栏与输入托盘之间的全部空间，托盘高度变化（如语音识别预览弹出）自动适应 */
   position: relative;
   z-index: 1;
   flex: 1;
   min-height: 0;
   height: 0;
   box-sizing: border-box;
-  padding: 32rpx 24rpx 24rpx;
+  padding: 28rpx 24rpx 24rpx;
   overflow: hidden;
+  background: $bg-fill;
 }
-.round-block { margin-bottom: 48rpx; }
+.round-block { margin-bottom: 40rpx; }
 
 .empty-state {
   display: flex;
@@ -779,16 +878,17 @@ onUnmounted(() => {
   padding: 140rpx 0;
 }
 .empty-mascot { width: 220rpx; height: 220rpx; margin-bottom: 36rpx; }
-.empty-title { font-size: 34rpx; font-weight: 600; color: #3A3A52; margin-bottom: 14rpx; }
-.empty-tip { font-size: 26rpx; color: #8E8AA3; }
+.empty-title { font-size: 34rpx; font-weight: $weight-semibold; color: $text-1; margin-bottom: 14rpx; }
+.empty-tip { font-size: 26rpx; color: $text-3; }
 
-/* 提问气泡（左对齐、左下小尾巴、玻璃白底、更柔的阴影） */
+/* ===== 提问气泡（左对齐、玻璃白底、尾巴更精致） ===== */
 .q-bubble {
   display: flex;
   align-items: flex-start;
-  margin-bottom: 24rpx;
+  margin-bottom: 28rpx;
   animation: slideUpFade 0.4s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
+/* 头像：去底色块，IP 直接出 */
 .q-avatar {
   width: 72rpx;
   height: 72rpx;
@@ -797,86 +897,113 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(200, 182, 255, 0.28);
-  border-radius: 50%;
-  border: 2rpx solid #FFFFFF;
   overflow: hidden;
+  /* 白底描边圆：灰画布上自然分离 */
+  background: #FFFFFF;
+  border: 1rpx solid rgba(26, 26, 26, 0.06);
+  border-radius: 50%;
+  box-shadow: 0 1rpx 4rpx rgba(26, 26, 26, 0.08);
 }
-.q-avatar-img { width: 100%; height: 100%; border-radius: 50%; }
+.q-avatar-img { width: 100%; height: 100%; display: block; }
 .q-body { flex: 1; min-width: 0; max-width: 90%; }
+
+/* meta 行：名字+类型+追问 三档字阶 */
 .q-meta {
   display: flex;
-  align-items: center;
+  align-items: baseline;
   gap: 12rpx;
   flex-wrap: wrap;
-  margin-bottom: 14rpx;
-  padding-left: 6rpx;
+  margin-bottom: 10rpx;
+  padding-left: 4rpx;
 }
-.q-name { font-size: 26rpx; font-weight: 700; color: $ink; letter-spacing: 0.3rpx; }
+.q-name {
+  font-size: 24rpx;
+  font-weight: $weight-semibold;
+  color: $text-3;
+  letter-spacing: 0.5rpx;
+}
 .q-type {
   font-size: 20rpx;
-  color: $text-3;
-  background: rgba(0, 0, 0, 0.04);
-  padding: 4rpx 14rpx;
-  border-radius: 999rpx;
-  line-height: 1.3;
+  color: $text-4;
+  letter-spacing: 0.5rpx;
 }
 .q-follow-up {
   font-size: 20rpx;
-  color: #6E5FB8;
+  color: $accent-deep;
   font-weight: $weight-semibold;
-  background: rgba(200, 182, 255, 0.22);
-  padding: 4rpx 14rpx;
-  border-radius: 999rpx;
-  line-height: 1.3;
+  letter-spacing: 0.5rpx;
 }
-/* 左下小尾巴：呼应头像朝向 */
+
+/* 气泡主体：灰画布上的白键（明度差负责分离，影只做轻托底） */
 .q-content {
   position: relative;
   font-size: 30rpx;
-  color: $ink;
+  color: $text-1;
   line-height: 1.85;
-  font-weight: 500;
-  background: rgba(255, 255, 255, 0.8);
-  border: 1rpx solid rgba(180, 170, 210, 0.22);
-  border-radius: 28rpx 28rpx 28rpx 6rpx;
-  padding: 30rpx 32rpx;
+  font-weight: $weight-medium;
+  background: $bg-card;
+  border: 1rpx solid rgba(26, 26, 26, 0.05);
+  border-radius: $radius-md $radius-md $radius-md 6rpx;
+  padding: 28rpx 32rpx;
   word-break: break-word;
   white-space: pre-wrap;
   display: block;
   overflow: visible;
-  box-shadow: 0 2rpx 12rpx rgba(150, 140, 180, 0.08);
   letter-spacing: 0.2rpx;
+  box-shadow:
+    0 1rpx 3rpx rgba(26, 26, 26, 0.04),
+    0 8rpx 20rpx rgba(26, 26, 26, 0.07);
 }
 
-/* 对话字号档位（受设置页「对话字号」控制，用预定义类避免 :style 绑定） */
 .q-content.fs-small { font-size: 27rpx; line-height: 1.75; }
 .q-content.fs-medium { font-size: 30rpx; line-height: 1.85; }
 .q-content.fs-large { font-size: 35rpx; line-height: 1.9; }
 .a-content.fs-small { font-size: 27rpx; line-height: 1.75; }
 .a-content.fs-medium { font-size: 30rpx; line-height: 1.85; }
 .a-content.fs-large { font-size: 35rpx; line-height: 1.9; }
-.q-actions { margin-top: 18rpx; display: flex; gap: 16rpx; flex-wrap: wrap; padding-left: 6rpx; }
-.q-action {
+
+/* "播报"动作：白键胶囊（灰画布上浮起），三态切换带材质过渡
+   空闲=白底灰喇叭；播放中=黑材质白喇叭（主行动语言）；暂停=白底描边加深 */
+.q-actions { margin-top: 14rpx; display: flex; gap: 12rpx; flex-wrap: wrap; padding-left: 4rpx; }
+.tts-pill {
   display: inline-flex;
   align-items: center;
   gap: 8rpx;
-  padding: 10rpx 22rpx;
-  background: rgba(255, 255, 255, 0.7);
-  border-radius: 999rpx;
-  border: 1rpx solid $border-glass;
-  transition: all 0.2s ease;
+  padding: 12rpx 24rpx;
+  background: $bg-card;
+  border: 1rpx solid rgba(26, 26, 26, 0.05);
+  border-radius: $radius-pill;
+  box-shadow:
+    0 1rpx 3rpx rgba(26, 26, 26, 0.04),
+    0 6rpx 16rpx rgba(26, 26, 26, 0.06);
+  transition:
+    background 0.28s cubic-bezier(0.4, 0, 0.2, 1),
+    border-color 0.28s cubic-bezier(0.4, 0, 0.2, 1),
+    box-shadow 0.28s cubic-bezier(0.4, 0, 0.2, 1);
 }
-.q-action-icon { width: 26rpx; height: 26rpx; flex-shrink: 0; }
-.q-action-text { font-size: 24rpx; color: $text-2; line-height: 1.3; }
-.q-action:active {
-  background: rgba(200, 182, 255, 0.22);
-  border-color: rgba(200, 182, 255, 0.5);
-  transform: scale(0.96);
+.tts-pill-icon { width: 26rpx; height: 26rpx; flex-shrink: 0; }
+.tts-pill-text {
+  font-size: 23rpx;
+  font-weight: 600;
+  color: #3D3D3D;
+  line-height: 1.3;
+  transition: color 0.28s cubic-bezier(0.4, 0, 0.2, 1);
 }
-.q-action:active .q-action-text { color: #6E5FB8; }
+/* 播放中：黑材质（与首页主按钮同语言），视觉锚点一眼可寻 */
+.tts-pill.playing {
+  border-color: transparent;
+  background: linear-gradient(180deg, #333333 0%, #161616 100%);
+  box-shadow:
+    inset 0 0 0 1rpx rgba(255, 255, 255, 0.13),
+    inset 0 2rpx 0 rgba(255, 255, 255, 0.30),
+    0 8rpx 20rpx rgba(26, 26, 26, 0.25);
+  animation: chipPop 0.36s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+.tts-pill.playing .tts-pill-text { color: #FFFFFF; }
+/* 暂停态：白底但描边加深，与"可继续"语义区分 */
+.tts-pill.paused { border-color: rgba(26, 26, 26, 0.12); }
 
-/* 回答气泡（右对齐、右下小尾巴、淡紫液态玻璃，纯色无渐变） */
+/* ===== 回答气泡（右对齐、纯黑实底、无阴影） ===== */
 .a-bubble {
   display: flex;
   flex-direction: column;
@@ -885,46 +1012,52 @@ onUnmounted(() => {
   animation: slideUpFade 0.4s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 .a-content {
-  background: rgba(200, 182, 255, 0.4);
-  color: #3A3A52;
-  border: 1rpx solid rgba(200, 182, 255, 0.5);
-  border-radius: 28rpx 28rpx 6rpx 28rpx;
+  /* 用户泡：黑材质（与首页主按钮/难度 chip 同一语言）——明度渐变受光面 + 内亮边 + 落影 */
+  background: linear-gradient(180deg, #333333 0%, #161616 100%);
+  color: #FFFFFF;
+  border-radius: $radius-md $radius-md 6rpx $radius-md;
   padding: 26rpx 32rpx;
   max-width: 82%;
   font-size: 30rpx;
   line-height: 1.85;
-  font-weight: 500;
+  font-weight: $weight-medium;
   box-sizing: border-box;
-  box-shadow: 0 2rpx 12rpx rgba(200, 182, 255, 0.14);
   word-break: break-word;
   white-space: pre-wrap;
   letter-spacing: 0.2rpx;
+  box-shadow:
+    inset 0 0 0 1rpx rgba(255, 255, 255, 0.13),
+    inset 0 2rpx 0 rgba(255, 255, 255, 0.30),
+    0 10rpx 24rpx rgba(26, 26, 26, 0.25);
 }
-.a-meta { margin-top: 10rpx; font-size: 20rpx; color: #8E8AA3; margin-right: 12rpx; }
+.a-meta { margin-top: 10rpx; font-size: 20rpx; color: $text-3; margin-right: 8rpx; }
 
 @keyframes slideUpFade {
   0%   { opacity: 0; transform: translateY(20rpx); }
   100% { opacity: 1; transform: translateY(0); }
 }
 
+/* ===== 思考中：白键 + 三个小点（灰画布上轻浮起） ===== */
 .thinking-bubble {
   display: flex;
   align-items: center;
-  background: rgba(200, 182, 255, 0.22);
-  border: 1rpx solid rgba(200, 182, 255, 0.4);
-  border-radius: 24rpx;
+  background: $bg-card;
+  border: 1rpx solid rgba(26, 26, 26, 0.05);
+  border-radius: $radius-md;
   padding: 22rpx 28rpx;
   margin: 0 0 32rpx 92rpx;
   width: fit-content;
   max-width: calc(100% - 92rpx);
   box-sizing: border-box;
+  box-shadow: 0 1rpx 3rpx rgba(26, 26, 26, 0.04), 0 8rpx 20rpx rgba(26, 26, 26, 0.07);
+  animation: slideUpFade 0.4s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 .thinking-dots { display: flex; gap: 8rpx; margin-right: 16rpx; }
 .dot {
   width: 12rpx;
   height: 12rpx;
   border-radius: 50%;
-  background: #C8B6FF;
+  background: $ink;
   animation: bounce 1.4s infinite ease-in-out both;
 }
 .dot:nth-child(1) { animation-delay: -0.32s; }
@@ -933,86 +1066,99 @@ onUnmounted(() => {
   0%, 80%, 100% { transform: scale(0); opacity: 0.5; }
   40% { transform: scale(1); opacity: 1; }
 }
-.thinking-text { font-size: 26rpx; color: #8E8AA3; }
+.thinking-text { font-size: 26rpx; color: $text-3; }
 
-/* AI 免责声明：灰色小字常驻对话流顶部，不抢视觉 */
+/* ===== AI 免责声明 ===== */
 .ai-disclaimer {
   display: flex;
   justify-content: center;
-  padding: 20rpx 40rpx 4rpx;
+  padding: 16rpx 40rpx 4rpx;
   text-align: center;
 }
 .ai-disclaimer text {
   font-size: 20rpx;
-  color: #B8B4CA;
+  color: $text-4;
   line-height: 1.5;
   letter-spacing: 0.5rpx;
 }
 
+/* ===== 输入区域：玻璃托盘 ===== */
 .input-area {
   position: relative;
   z-index: 10;
   flex-shrink: 0;
   box-sizing: border-box;
-  background: rgba(255, 255, 255, 0.62);
-  border-top: 1rpx solid rgba(200, 182, 255, 0.22);
-  padding: 16rpx 24rpx 0;
-  padding-bottom: calc(16rpx + env(safe-area-inset-bottom));
+  background: $bg-card;
+  border-top: 1rpx solid $border-glass;
+  padding: 18rpx 24rpx 0;
+  padding-bottom: calc(18rpx + env(safe-area-inset-bottom));
   display: flex;
   flex-direction: column;
   align-items: stretch;
 }
 
-/* 计时器：顶部居中胶囊，淡紫玻璃 */
+/* 计时器：扁平红点 + 文字，去胶囊 */
 .timer-chip {
   display: inline-flex;
   align-items: center;
-  gap: 8rpx;
-  padding: 6rpx 18rpx;
-  background: rgba(200, 182, 255, 0.22);
-  border: 1rpx solid rgba(200, 182, 255, 0.4);
-  border-radius: 999rpx;
+  gap: 10rpx;
   align-self: center;
   margin: 0 auto 14rpx;
+  padding: 0;
+  background: transparent;
+  border: none;
 }
 .timer-dot {
   width: 10rpx;
   height: 10rpx;
   border-radius: 50%;
-  background: $accent;
+  background: $danger;
   display: inline-block;
+  animation: pulse 1.2s infinite ease-in-out;
 }
 .timer-text {
   font-size: 24rpx;
-  color: #6E5FB8;
+  color: $ink;
   font-weight: $weight-semibold;
   font-variant-numeric: tabular-nums;
+  letter-spacing: 0;
 }
 
-/* 统一输入条：单一圆角胶囊（96rpx 高），内部收纳 模式钮/输入区/发送键，
-   聚焦时胶囊提亮描边 + 柔光，整体不再三块分离 */
+/* ===== 输入栏：通透胶囊 ===== */
 .composer {
   display: flex;
-  align-items: center;
+  /* 底对齐：单行时各元素等高自然对齐；多行长高时按钮贴在底部（不用 center，
+     否则按钮会跟着飘到变高后的垂直中点） */
+  align-items: flex-end;
   gap: 8rpx;
-  height: 96rpx;
-  padding: 0 10rpx 0 12rpx;
-  background: rgba(255, 255, 255, 0.86);
-  border: 1.5rpx solid rgba(180, 170, 210, 0.28);
-  border-radius: 48rpx;
+  min-height: 96rpx;
+  padding: 10rpx 10rpx 10rpx 12rpx;
+  /* 白底浮条：灰画布上自然浮起，影做轻托底 */
+  background: $bg-card;
+  border: 1rpx solid rgba(26, 26, 26, 0.05);
+  box-shadow:
+    0 1rpx 3rpx rgba(26, 26, 26, 0.04),
+    0 10rpx 24rpx rgba(26, 26, 26, 0.08);
+  /* 48rpx = 单行(96rpx)的一半高 → 单行仍是胶囊观感；多行时退化为圆角矩形 */
+  border-radius: $radius-xl;
   box-sizing: border-box;
-  transition: border-color 0.2s ease, box-shadow 0.2s ease, background 0.2s ease;
+  transition: border-color 0.2s ease, background 0.2s ease;
 }
 .composer.focused {
-  border-color: rgba(200, 182, 255, 0.85);
-  box-shadow: 0 0 0 6rpx rgba(200, 182, 255, 0.14);
+  border-color: rgba(26, 26, 26, 0.10);
+  background: $bg-card;
+  box-shadow:
+    0 1rpx 3rpx rgba(26, 26, 26, 0.04),
+    0 10rpx 24rpx rgba(26, 26, 26, 0.08);
 }
 
-/* 模式切换：胶囊内小圆钮，浅紫涟漪底 */
+/* 模式切换 */
 .mode-btn {
   width: 64rpx;
   height: 64rpx;
-  background: rgba(200, 182, 255, 0.16);
+  /* 底对齐下补偿：64+6=70，中心距底 38rpx，与文本块(76rpx)中心齐平 */
+  margin-bottom: 6rpx;
+  background: $bg-fill-strong;
   border-radius: 50%;
   display: flex;
   align-items: center;
@@ -1022,8 +1168,8 @@ onUnmounted(() => {
   transition: background 0.2s ease, transform 0.15s ease;
 }
 .mode-btn:active {
-  background: rgba(200, 182, 255, 0.32);
-  transform: scale(0.94);
+  background: $border-strong;
+  transform: scale(0.96);
 }
 .mode-btn.disabled {
   opacity: 0.45;
@@ -1035,30 +1181,27 @@ onUnmounted(() => {
   display: block;
 }
 
-/* 输入区容器：胶囊内主体横排，不设独立描边（描边属于胶囊） */
 .input-wrapper {
   flex: 1;
   min-width: 0;
-  height: 96rpx;
-  display: flex;
-  align-items: center;
   padding: 0 8rpx;
   box-sizing: border-box;
 }
+/* 文本域：单行 18+40+18=76rpx（与发送键等高），随内容增高，超 5 行后内部滚动 */
 .text-input {
-  flex: 1;
+  display: block;
   width: 100%;
-  height: 56rpx;
+  min-height: 76rpx;
+  max-height: 260rpx;
+  padding: 18rpx 0;
+  line-height: 40rpx;
+  font-size: 29rpx;
+  color: $text-1;
+  font-weight: $weight-medium;
   background: transparent;
   border: none;
-  padding: 0;
-  font-size: 29rpx;
-  color: $ink;
-  font-weight: $weight-medium;
-  min-width: 0;
   box-sizing: border-box;
 }
-/* 语音模式区域 */
 .voice-area {
   flex: 1;
   min-width: 0;
@@ -1069,17 +1212,17 @@ onUnmounted(() => {
   box-sizing: border-box;
 }
 
-/* 发送键：胶囊内整圆，未激活浅灰底 + 灰箭头；激活浅紫实底 + 白箭头 + 轻浮起 */
+/* 发送键：圆钮，未激活浅灰底 + 灰箭头；激活浅紫实底 + 白箭头 */
 .send-btn {
   width: 76rpx;
   height: 76rpx;
-  background: #EDEAF4;
+  background: $bg-fill;
   border-radius: 50%;
   flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: center;
-  transition: background 0.25s ease, transform 0.15s ease, box-shadow 0.25s ease;
+  transition: background 0.25s ease, transform 0.15s ease;
   box-sizing: border-box;
 }
 .send-icon {
@@ -1088,8 +1231,14 @@ onUnmounted(() => {
   display: block;
 }
 .send-btn.active {
-  background: $accent;
-  box-shadow: $shadow-pop;
+  transition: opacity $motion-fast $ease-out, transform $motion-fast $ease-out, background-color $motion-fast $ease-out;
+  /* 发送是输入栏里唯一的主行动：黑材质圆钮（与首页主按钮同一语言），
+   * 未激活的灰圆（arrow-up-muted）继续承担"还不能发"的语义 */
+  background: linear-gradient(180deg, #333333 0%, #161616 100%);
+  box-shadow:
+    inset 0 0 0 1rpx rgba(255, 255, 255, 0.13),
+    inset 0 2rpx 0 rgba(255, 255, 255, 0.30),
+    0 10rpx 24rpx rgba(26, 26, 26, 0.30);
 }
 .send-btn.active:active {
   transform: scale(0.92);
@@ -1098,30 +1247,34 @@ onUnmounted(() => {
   opacity: 0.55;
 }
 
+/* ===== 识别预览：玻璃面板（去胶囊） ===== */
 .recognized-preview {
-  background: rgba(200, 182, 255, 0.2);
-  border: 1rpx solid rgba(200, 182, 255, 0.4);
-  border-radius: 28rpx;
+  background: $bg-card;
+  border: 1rpx solid $border-glass;
+  border-radius: $radius-md;
   padding: 22rpx 26rpx;
-  margin-top: 14rpx;
+  margin-top: 16rpx;
 }
 .recognized-text {
   font-size: 28rpx;
-  color: #3A3A52;
+  color: $text-1;
   display: block;
-  margin-bottom: 14rpx;
+  margin-bottom: 16rpx;
   line-height: 1.6;
 }
-.recognized-actions { display: flex; justify-content: flex-end; gap: 24rpx; }
+.recognized-actions { display: flex; justify-content: flex-end; gap: 16rpx; }
 .recognized-btn {
   font-size: 26rpx;
-  color: #8E8AA3;
-  padding: 8rpx 18rpx;
-  border-radius: 999rpx;
+  color: $text-3;
+  padding: 6rpx 4rpx;
   transition: all 0.2s ease;
 }
-.recognized-btn.primary { color: #6E5FB8; font-weight: 600; background: rgba(200, 182, 255, 0.22); border-radius: 999rpx; }
+.recognized-btn.primary {
+  color: $accent-deep;
+  font-weight: $weight-semibold;
+  padding: 6rpx 12rpx;
+  background: $bg-fill;
+  border-radius: $radius-pill;
+}
 
-/* hover 反馈（小程序 hover-class） */
-.hover-press { opacity: 0.65; }
 </style>

@@ -24,7 +24,7 @@
   },
   "quickapp": {},
   "mp-weixin": {
-    "appid": "wx8b21776239af806d",
+    "appid": "wx0b57055a6aa65621",
     "setting": {
       "urlCheck": false,
       "es6": true,
@@ -43,13 +43,17 @@
      *      未开通就声明插件会导致小程序启动失败，所以默认保持注释（代码已做降级，转为纯文字作答）。
      */
     "__usePrivacyCheck__": true,
-    "requiredPrivateInfos": []
-    // "plugins": {
-    //   "WechatSI": {
-    //     "version": "0.3.5",
-    //     "provider": "wx8497d7ecacb440077"
-    //   }
-    // }
+    "requiredPrivateInfos": [],
+    "permission": {
+      "scope.record": {
+        "desc": "语音作答需要使用麦克风录音"
+      }
+    }
+    /* 插件声明已移除：微信同声传译插件仅对企业主体开放，个人主体添加会报
+     * 「类目/主体不符合」。语音输入已改为「原生录音 + 服务端百炼 ASR」，
+     * 不再依赖该插件。若未来升级企业主体，取消下述注释即可恢复插件方案：
+     * "plugins": { "WechatSI": { "version": "0.3.5", "provider": "wx069ba97219f66d99" } }
+     */
   },
   "h5": {
     "title": "面霸AI",

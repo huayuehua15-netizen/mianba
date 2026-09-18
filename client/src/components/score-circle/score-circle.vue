@@ -20,8 +20,15 @@ const props = defineProps({
   grade: { type: String, default: '' }
 })
 
-/* v9 等级色：白底马卡龙（及格以上浅紫，未及格浅粉） */
-const gradeColor = computed(() => (props.score >= 60 ? '#C8B6FF' : '#FFB5C5'))
+/* v22 等级色：单色体系。高分用纯黑（最有力量），中段用中灰，未达标仅保留一处低饱和红做提示。
+   不再使用马卡龙浅紫/浅粉——那会让整页失去参考 APP 的克制感。 */
+const gradeColor = computed(() => {
+  const n = Number(props.score)
+  if (!Number.isFinite(n)) return '#1A1A1A'
+  if (n >= 80) return '#1A1A1A'
+  if (n >= 60) return '#6E6E6E'
+  return '#B4453F'
+})
 
 // 分数可能是 undefined / NaN / 超出 0-100，先夹取再渲染，避免出现 NaN 或环画满一圈
 const safeScore = computed(() => {
@@ -39,7 +46,7 @@ const ringSvg = computed(() => {
   const color = gradeColor.value
   const svg =
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">` +
-    `<circle cx="50" cy="50" r="${r}" fill="none" stroke="rgba(180,170,210,0.18)" stroke-width="${sw}"/>` +
+    `<circle cx="50" cy="50" r="${r}" fill="none" stroke="rgba(26,26,26,0.08)" stroke-width="${sw}"/>` +
     `<circle cx="50" cy="50" r="${r}" fill="none" stroke="${color}" stroke-width="${sw}"` +
     ` stroke-linecap="round" stroke-dasharray="${c.toFixed(2)}" stroke-dashoffset="${offset.toFixed(2)}"` +
     ` transform="rotate(-90 50 50)"/>` +
@@ -81,10 +88,10 @@ const ringSvg = computed(() => {
   }
 
   .score {
-    font-family: $font-serif;
+    font-family: $font-display;
     font-size: 62rpx;
     font-weight: $weight-heavy;
-    color: $ink;
+    color: $text-1;
     line-height: 1;
     font-variant-numeric: tabular-nums;
     letter-spacing: -2rpx;

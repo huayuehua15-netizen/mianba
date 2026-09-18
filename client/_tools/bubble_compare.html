@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  body { margin: 0; font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; background: #fff; }
+  .col { width: 660px; padding: 24px 32px; }
+  .col h3 { font-size: 15px; color: #888; margin: 8px 0 18px; font-weight: 600; }
+  .row { display: flex; gap: 12px; margin-bottom: 28px; }
+  .avatar { width: 36px; height: 36px; border-radius: 50%; background: #fff; border: 1px solid #EBEBEB; box-shadow: 0 2px 8px rgba(26,26,26,.10); flex-shrink: 0; display:flex; align-items:center; justify-content:center; font-size: 18px; }
+  .bubble { font-size: 15px; color: #1A1A1A; line-height: 1.85; border-radius: 14px 14px 14px 3px; padding: 14px 16px; background: #fff; }
+  /* A: 现状 */
+  .a .bubble { border: 1px solid #EBEBEB; box-shadow: 0 1px 4px rgba(26,26,26,.05), 0 6px 14px rgba(26,26,26,.06); }
+  /* B: 白键加强（仅影+描边加深，页面仍白） */
+  .b .bubble { border: 1px solid #DCDCDC; box-shadow: 0 1px 5px rgba(26,26,26,.07), 0 10px 24px rgba(26,26,26,.14); }
+  /* C: 灰画布（聊天页底 #F0F0F0，白泡自然浮起） */
+  .c { background: #F0F0F0; margin: 0 -32px; padding: 24px 32px; }
+  .c .bubble { border: 1px solid rgba(26,26,26,.04); box-shadow: 0 1px 3px rgba(26,26,26,.04), 0 8px 20px rgba(26,26,26,.08); }
+  /* D: 灰画布 #EDEDED（微信聊天同款灰度） */
+  .d { background: #EDEDED; margin: 0 -32px; padding: 24px 32px; }
+  .d .bubble { border: none; box-shadow: 0 1px 2px rgba(26,26,26,.05), 0 6px 16px rgba(26,26,26,.09); }
+  .meta { font-size: 12px; color: #888; margin-bottom: 6px; padding-left: 2px; }
+</style>
+</head>
+<body>
+<div class="col">
+  <h3>A · 现状：白页 + 淡影 .05/.06</h3>
+  <div class="row a"><div class="avatar">👾</div><div><div class="meta">面霸君</div><div class="bubble">你好，欢迎参加今天的 Java 开发校招面试。我是你的技术面试官，很高兴见到你。</div></div></div>
+
+  <h3>B · 白页 + 影加深 .07/.14 + 描边 #DCDCDC</h3>
+  <div class="row b"><div class="avatar">👾</div><div><div class="meta">面霸君</div><div class="bubble">你好，欢迎参加今天的 Java 开发校招面试。我是你的技术面试官，很高兴见到你。</div></div></div>
+
+  <h3>C · 灰画布 #F0F0F0 + 白泡中影</h3>
+  <div class="c"><div class="row c"><div class="avatar">👾</div><div><div class="meta">面霸君</div><div class="bubble">你好，欢迎参加今天的 Java 开发校招面试。我是你的技术面试官，很高兴见到你。</div></div></div></div>
+
+  <h3>D · 灰画布 #EDEDED（微信同款）+ 白泡无描边</h3>
+  <div class="d"><div class="row d"><div class="avatar">👾</div><div><div class="meta">面霸君</div><div class="bubble">你好，欢迎参加今天的 Java 开发校招面试。我是你的技术面试官，很高兴见到你。</div></div></div></div>
+</div>
+</body>
+</html>

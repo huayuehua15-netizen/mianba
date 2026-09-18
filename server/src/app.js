@@ -14,9 +14,37 @@ const app = express()
 
 // 中间件
 app.use(helmet())
-app.use(cors())
-app.use(express.json({ limit: '1mb' }))
-app.use(express.urlencoded({ extended: true }))
+// 修复 P1-10：CORS 白名单
+// 全开 `app.use(cors())` 会让浏览器端任意站点都能跨域调本 API（虽然有 JWT 护栏，
+// 但会让攻击者轻松构造钓鱼页面利用用户已登录的 cookie / token）。
+// 这里改为按环境变量 CORS_ORIGINS 配置白名单（逗号分隔），未配置时按 NODE_ENV 决定：
+//   - development：放行 127.0.0.1 / localhost 全部端口（H5 本地联调方便）
+//   - production：拒绝所有跨域（小程序/API 网关同源调用不走 CORS 头）
+const corsOrigins = (process.env.CORS_ORIGINS || '').split(',').map(s => s.trim()).filter(Boolean)
+const corsOptions = corsOrigins.length > 0
+  ? {
+      origin: (origin, cb) => {
+        // 同源请求（origin 为 undefined，如小程序 / curl）放行
+        if (!origin) return cb(null, true)
+        if (corsOrigins.includes(origin)) return cb(null, true)
+        return cb(new Error(`CORS: origin ${origin} 不在白名单中`))
+      },
+      credentials: true,
+      methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
+      allowedHeaders: ['Content-Type', 'Authorization', 'X-Wx-Openid', 'X-Wx-Ai-Signature', 'X-Wx-Ai-Timestamp', 'X-Wx-Ai-Nonce']
+    }
+  : process.env.NODE_ENV === 'production'
+    ? { origin: false, credentials: false } // 生产无白名单配置 → 拒绝所有跨域
+    : { origin: true, credentials: true }   // 开发默认放行所有
+
+app.use(cors(corsOptions))
+// 修复 P0-5：保留 rawBody 用于微信 AI 平台回调签名校验（必须在 express.json 之前）。
+// verify 钩子里把原始字符串挂到 req.rawBody，下游签名中间件读它来算 HMAC。
+app.use(express.json({
+  limit: '3mb',  // ASR 语音上传：60s mp3 base64 可达 ~1.3MB
+  verify: (req, res, buf) => { req.rawBody = buf.toString('utf8') }
+}))
+app.use(express.urlencoded({ extended: true, verify: (req, res, buf) => { req.rawBody = buf.toString('utf8') } }))
 
 // 限流（AI 对话为长连接 SSE，单独放宽）
 const limiter = rateLimit({
@@ -67,6 +95,8 @@ const checkConfig = () => {
   if (!config.ai.apiKey) warnings.push('AI_API_KEY 未配置，AI 对话功能将不可用')
   if (!config.wx.appid || !config.wx.secret) warnings.push('WX_APPID / WX_SECRET 未配置，微信登录与内容安全检测将降级')
   if (config.jwt.secret === 'dev_secret') warnings.push('JWT_SECRET 仍为默认值，生产环境必须修改')
+  if (!config.wx.aiSigningSecret && config.nodeEnv === 'production') warnings.push('WX_AI_SIGNING_SECRET 未配置，微信 AI Skill 路由在生产环境会被拒')
+  if (!process.env.CORS_ORIGINS && config.nodeEnv === 'production') warnings.push('CORS_ORIGINS 未配置，生产环境将拒绝所有跨域（小程序/API 网关同源调用不受影响）')
   warnings.forEach(w => logger.warn(`[配置检查] ${w}`))
 }
 

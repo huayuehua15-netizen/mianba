@@ -41,3 +41,7 @@ server/mirrors.log
 server/env-probe-result.json
 server/port3000-result.txt
 server/hpa706/
+_design_backup/
+client/_design_backup/
+.workbuddy/
+client/probe*.txt

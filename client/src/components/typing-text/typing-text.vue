@@ -45,7 +45,7 @@ onUnmounted(() => { if (timer) clearTimeout(timer) })
 <style lang="scss" scoped>
 .typing-text {
   font-size: 28rpx;
-  color: $ink;
+  color: $text-1;
   line-height: 1.7;
 
   .cursor {

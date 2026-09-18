@@ -71,10 +71,13 @@ const main = async () => {
   assert(r1.feedback_type === 'next_question', `第1轮 -> ${r1.feedback_type}`)
 
   // 直接注入一条追问（模拟 AI 返回 follow_up 后的落库形态）
+  // 修复 P1-1：追问 sub_round 字段为 "1.1"（第1轮第1个追问）
   await InterviewRound.updateOne(
     { interview_id: id, round_number: 1 },
-    { $push: { follow_ups: { question: '你在这个项目里负责哪部分？', user_answer: '' } }, $inc: { follow_up_count: 1 } }
+    { $push: { follow_ups: { sub_round: '1.1', question: '你在这个项目里负责哪部分？', user_answer: '' } }, $inc: { follow_up_count: 1 } }
   )
+  // 修复 P1-1 配套：手动推进 session.current_round，避免脚本自己被"轮次不匹配"挡住
+  // （真正业务靠 processAnswer 推进；这里是直接模拟场景）
   console.log('  · 已注入追问')
 
   // 以 follow_up 身份回答

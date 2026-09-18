@@ -1,6 +1,11 @@
 const mongoose = require('mongoose')
 
 const followUpSchema = new mongoose.Schema({
+  // 修复 P1-1：追问的稳定子编号（"2.1" 表示第2轮第1个追问，"2.2" 表示第2轮第2个）。
+  // 引入目的是：session 重建/进程重启后，前端/后端/报告都能可靠定位到这条追问，
+  // 不再依赖数组下标（数组下标会被并发 push 破坏）。
+  // 历史追问（无 sub_round）按 null 处理，运行期按 (round_number, follow_up_count) 补回。
+  sub_round: { type: String, default: null, index: true },
   question: { type: String, required: true },
   user_answer: { type: String, default: '' },
   answer_audio_url: { type: String },

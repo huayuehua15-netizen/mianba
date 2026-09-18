@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  body { margin: 0; font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; }
+  .demo { width: 680px; padding: 20px 28px 28px; }
+  .demo h3 { font-size: 14px; color: #888; margin: 10px 0 14px; font-weight: 600; }
+  .row { display: flex; margin-bottom: 20px; }
+  .row.user { justify-content: flex-end; }
+  .avatar { width: 36px; height: 36px; border-radius: 50%; flex-shrink: 0; margin-right: 10px; display:flex; align-items:center; justify-content:center; font-size: 17px; }
+  .bubble { font-size: 15px; line-height: 1.8; padding: 13px 16px; max-width: 78%; }
+  .meta { font-size: 12px; color: #999; margin-bottom: 5px; }
+
+  /* A 现状：白画布 白泡 */
+  .A { background: #fff; }
+  .A .avatar { background:#fff; border:1px solid #DCDCDC; box-shadow:0 2px 8px rgba(26,26,26,.12); }
+  .A .ai .bubble { background:#fff; border:1px solid #DCDCDC; border-radius:14px 14px 14px 3px; box-shadow:0 2px 5px rgba(26,26,26,.07),0 10px 24px rgba(26,26,26,.14); color:#1A1A1A; }
+  .A .user .bubble { background:#1A1A1A; color:#fff; border-radius:14px 14px 3px 14px; }
+
+  /* B 灰画布 #F5F5F5 + 白泡轻影 + 用户泡黑材质 */
+  .B { background: #F5F5F5; }
+  .B .avatar { background:#fff; border:1px solid rgba(26,26,26,.06); box-shadow:0 1px 4px rgba(26,26,26,.08); }
+  .B .ai .bubble { background:#fff; border:1px solid rgba(26,26,26,.05); border-radius:14px 14px 14px 3px; box-shadow:0 1px 3px rgba(26,26,26,.04),0 8px 20px rgba(26,26,26,.07); color:#1A1A1A; }
+  .B .user .bubble { background:linear-gradient(180deg,#333 0%,#161616 100%); box-shadow: inset 0 0 0 1px rgba(255,255,255,.13), inset 0 2px 0 rgba(255,255,255,.30), 0 10px 24px rgba(26,26,26,.25); color:#fff; border-radius:14px 14px 3px 14px; }
+
+  /* C 灰画布 #EFEFEF（更狠一档） */
+  .C { background: #EFEFEF; }
+  .C .avatar { background:#fff; border:1px solid rgba(26,26,26,.06); box-shadow:0 1px 4px rgba(26,26,26,.08); }
+  .C .ai .bubble { background:#fff; border:1px solid rgba(26,26,26,.04); border-radius:14px 14px 14px 3px; box-shadow:0 1px 3px rgba(26,26,26,.04),0 8px 20px rgba(26,26,26,.06); color:#1A1A1A; }
+  .C .user .bubble { background:linear-gradient(180deg,#333 0%,#161616 100%); box-shadow: inset 0 0 0 1px rgba(255,255,255,.13), inset 0 2px 0 rgba(255,255,255,.30), 0 10px 24px rgba(26,26,26,.25); color:#fff; border-radius:14px 14px 3px 14px; }
+
+  .bar { height: 44px; display:flex; align-items:center; padding: 0 20px; font-size:13px; color:#666; border-bottom:1px solid rgba(26,26,26,.06); }
+  .B .bar, .C .bar { background:#fff; }
+  .inputbar { height: 52px; display:flex; align-items:center; margin-top: 4px; border-radius: 26px; padding: 0 16px; font-size:13px; color:#bbb; }
+  .A .inputbar { background:#fff; border:1px solid #DCDCDC; box-shadow:0 2px 5px rgba(26,26,26,.07),0 10px 24px rgba(26,26,26,.14); }
+  .B .inputbar, .C .inputbar { background:#fff; border:1px solid rgba(26,26,26,.05); box-shadow:0 1px 3px rgba(26,26,26,.04),0 8px 20px rgba(26,26,26,.07); }
+</style>
+</head>
+<body>
+
+<div class="demo A">
+  <h3>A · 现状：白画布 + 白泡（影再大也糊在白底里）</h3>
+  <div class="bar">Java开发 · 第 1 / 8 轮</div>
+  <div style="height:12px"></div>
+  <div class="row ai"><div class="avatar">👾</div><div><div class="meta">面霸君</div><div class="bubble">你好，欢迎参加今天的 Java 开发校招面试。请先用两三分钟做一个自我介绍，重点讲讲和岗位相关的经历。</div></div></div>
+  <div class="row user"><div class="bubble">面试官您好，我叫niu，三年 Java 后端经验，主导过支付网关重构…</div></div>
+  <div class="row ai"><div class="avatar">👾</div><div><div class="meta">面霸君</div><div class="bubble">很好。那你具体讲讲支付网关重构中遇到的最大挑战？</div></div></div>
+  <div class="inputbar">输入你的回答...</div>
+</div>
+
+<div class="demo B">
+  <h3>B · 灰画布 #F5F5F5：白泡自然浮起 + 用户泡黑材质（推荐候选）</h3>
+  <div class="bar">Java开发 · 第 1 / 8 轮</div>
+  <div style="height:12px"></div>
+  <div class="row ai"><div class="avatar">👾</div><div><div class="meta">面霸君</div><div class="bubble">你好，欢迎参加今天的 Java 开发校招面试。请先用两三分钟做一个自我介绍，重点讲讲和岗位相关的经历。</div></div></div>
+  <div class="row user"><div class="bubble">面试官您好，我叫niu，三年 Java 后端经验，主导过支付网关重构…</div></div>
+  <div class="row ai"><div class="avatar">👾</div><div><div class="meta">面霸君</div><div class="bubble">很好。那你具体讲讲支付网关重构中遇到的最大挑战？</div></div></div>
+  <div class="inputbar">输入你的回答...</div>
+</div>
+
+<div class="demo C">
+  <h3>C · 灰画布 #EFEFEF（对比度更狠一档）</h3>
+  <div class="bar">Java开发 · 第 1 / 8 轮</div>
+  <div style="height:12px"></div>
+  <div class="row ai"><div class="avatar">👾</div><div><div class="meta">面霸君</div><div class="bubble">你好，欢迎参加今天的 Java 开发校招面试。请先用两三分钟做一个自我介绍，重点讲讲和岗位相关的经历。</div></div></div>
+  <div class="row user"><div class="bubble">面试官您好，我叫niu，三年 Java 后端经验，主导过支付网关重构…</div></div>
+  <div class="row ai"><div class="avatar">👾</div><div><div class="meta">面霸君</div><div class="bubble">很好。那你具体讲讲支付网关重构中遇到的最大挑战？</div></div></div>
+  <div class="inputbar">输入你的回答...</div>
+</div>
+
+</body>
+</html>

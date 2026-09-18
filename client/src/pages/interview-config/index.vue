@@ -25,7 +25,6 @@
         </text>
         <text class="arrow" :class="{ open: expanded }">›</text>
       </view>
-
       <!-- 展开的岗位分类 + 全部岗位 -->
       <view v-if="expanded" class="position-expanded">
         <!-- 分类分段控件：底条内嵌浮起白块，与下方岗位胶囊在形态上拉开层级 -->
@@ -44,10 +43,8 @@
             </view>
           </scroll-view>
         </view>
-
         <!-- 当前分类微标注：让「先选分类、再选岗位」的层级一眼可见 -->
         <text class="grid-label">{{ activeCategory === '全部' ? '全部岗位' : activeCategory }}</text>
-
         <!-- 分类下的岗位 grid -->
         <view class="position-grid">
           <view
@@ -62,7 +59,6 @@
           </view>
           <view v-if="displayedPositions.length === 0" class="empty-cat">该分类暂无岗位</view>
         </view>
-
         <!-- 岗位库请求失败时给重试入口，不能只是「暂无岗位」把人打发走 -->
         <view v-if="loadError" class="reload-row">
           <text class="reload-text">岗位加载失败</text>
@@ -88,6 +84,42 @@
       </view>
     </view>
 
+    <!-- 面试官音色：单行触发 + 自定义底部弹层（与设计系统同语言） -->
+    <view class="form-section glass-panel">
+      <view class="form-row">
+        <text class="form-label">面试官音色</text>
+        <view class="voice-picker" hover-class="hover-press" @click="voiceSheetVisible = true">
+          <text class="voice-current">{{ voiceOptions[voiceIndex].label }}</text>
+          <text class="voice-arrow">›</text>
+        </view>
+      </view>
+      <text class="form-hint">{{ voiceOptions[voiceIndex].trait }} · {{ voiceOptions[voiceIndex].gender }}声 · 题目出现自动播报，气泡上可暂停/继续</text>
+    </view>
+
+    <!-- 音色选择底部弹层 -->
+    <view v-if="voiceSheetVisible" class="sheet-mask" @click="voiceSheetVisible = false">
+      <view class="sheet" @click.stop>
+        <view class="sheet-header">
+          <text class="sheet-title">面试官音色</text>
+          <text class="sheet-close" hover-class="hover-press" @click="voiceSheetVisible = false">×</text>
+        </view>
+        <view
+          v-for="(v, i) in voiceOptions"
+          :key="v.value"
+          class="sheet-row"
+          :class="{ selected: form.tts_voice === v.value }"
+          hover-class="sheet-row-press"
+          @click="onVoiceChange(i)"
+        >
+          <view class="sheet-row-main">
+            <text class="sheet-row-label">{{ v.label }}</text>
+            <text class="sheet-row-trait">{{ v.trait }}{{ v.gender ? ' · ' + v.gender + '声' : '' }}</text>
+          </view>
+          <view class="sheet-check" v-if="form.tts_voice === v.value"></view>
+        </view>
+      </view>
+    </view>
+
     <!-- 轮次设置 -->
     <view class="form-section glass-panel">
       <view class="form-row">
@@ -108,7 +140,7 @@
           :checked="form.answer_mode === 'voice'"
           :disabled="!voiceAvailable"
           @change="toggleAnswerMode"
-          color="#C8B6FF"
+          color="#1A1A1A"
         />
       </view>
       <text class="form-hint">
@@ -122,7 +154,7 @@
         <text class="form-label">每题计时</text>
         <!-- 必须以事件回传的 e.detail.value 为准：
              用 !form.timer_enabled 取反会因连续快速切换而与真实开关状态失同步 -->
-        <switch :checked="form.timer_enabled" @change="onTimerSwitch" color="#C8B6FF" />
+        <switch :checked="form.timer_enabled" @change="onTimerSwitch" color="#1A1A1A" />
       </view>
     </view>
 
@@ -133,6 +165,15 @@
         开始面试
       </view>
     </view>
+
+    <!-- 开场加载层：后端同步生成首题（AI 最长 60s），必须给出有品牌感的等待，
+         而不是系统 spinner 干转 —— IP 浮动 + 进度点 + 分阶段文案 -->
+    <loading-overlay
+      v-if="starting"
+      title="AI 面试官正在入场"
+      sub="正在根据岗位与难度准备开场提问，请稍候"
+      :stages="bootStages"
+    />
   </view>
 </template>
 
@@ -141,6 +182,7 @@ import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import { useInterviewStore } from '@/store/modules/interview'
 import { getPositions } from '@/api/position'
+import LoadingOverlay from '@/components/loading-overlay/loading-overlay.vue'
 
 const interviewStore = useInterviewStore()
 
@@ -158,6 +200,28 @@ const difficulties = [
   { value: 'hard', label: '困难', desc: '压力挑战' }
 ]
 
+// 面试官音色（与后端 ttsService.VOICES 白名单一致；cosyvoice-v3-flash 可用）
+const voiceOptions = [
+  { value: 'longanyang', label: '阳光大男孩', trait: '清爽活力', gender: '男' },
+  { value: 'longfei_v3', label: '热血磁性男', trait: '低沉磁性', gender: '男' },
+  { value: 'longyingxun_v3', label: '年轻青涩男', trait: '温和谦逊', gender: '男' },
+  { value: 'longanhuan', label: '欢脱元气女', trait: '明亮活泼', gender: '女' },
+  { value: 'longyingjing_v3', label: '低调冷静女', trait: '知性沉稳', gender: '女' },
+  // 声音复刻音色：value 为百炼 customization 接口注册返回的 voice_id，须与后端白名单一致。
+  // v2（2026-09-18）：参考音频降噪后重新注册，旧 voice_id 已废弃，后端白名单同步替换。
+  { value: 'cosyvoice-v3-flash-mianba-955358dc8f504f4295d34d760b090faf', label: '专属复刻音', trait: '真人声音复刻', gender: '' }
+]
+// 自定义底部弹层：可见性 + 选中即收起
+const voiceSheetVisible = ref(false)
+const voiceIndex = computed({
+  get: () => Math.max(0, voiceOptions.findIndex((v) => v.value === form.value.tts_voice)),
+  set: (i) => { form.value.tts_voice = voiceOptions[i].value }
+})
+const onVoiceChange = (i) => {
+  voiceIndex.value = i
+  voiceSheetVisible.value = false
+}
+
 // 语音插件（WechatSI）需要在微信公众平台开通并在 manifest 声明后才可用。
 // 默认改为文字作答：旧的默认 voice 在插件不可用时，用户一进面试就撞上「语音不可用」。
 const voiceAvailable = ref(false)
@@ -167,6 +231,7 @@ const form = ref({
   position_id: '',
   position_name: '',
   difficulty: 'medium',
+  tts_voice: 'longanyang',
   total_rounds: 8,
   answer_mode: 'text',
   timer_enabled: false
@@ -178,6 +243,16 @@ const categories = ref(['全部'])
 const activeCategory = ref('全部')
 const loadError = ref(false)
 const starting = ref(false)
+
+/* 开场加载分阶段文案：首题由 AI 同步生成（10~30s 常态），
+   静态一句"正在准备"会让 20 秒的等待像卡死，按时间推进文案给出"在动"的感觉。
+   计时器在 loading-overlay 组件内部管理，页面销毁时自动清理 */
+const bootStages = [
+  [8000, '正在阅读岗位要求'],
+  [18000, '正在打磨第一道问题'],
+  [30000, '马上就好，正在做最后检查']
+]
+
 // 分类兜底：接口失败/数据为空时也至少有完整分类可点，避免只剩「全部」一个空壳
 const FALLBACK_CATEGORIES = ['全部', '技术', '产品', '运营', '市场', '专升本专业', '考研专业']
 
@@ -224,9 +299,10 @@ const startInterview = async () => {
   // 防重复点击：AI 生成首题较慢，连点会创建出多场面试、浪费额度也污染历史列表
   if (starting.value) return
   starting.value = true
+
   try {
-    uni.showLoading({ title: '正在准备面试...', mask: true })
     const payload = { ...form.value }
+
     // 若来自"自定义题目"，携带题目进入面试。
     // 注意：只读不删——创建成功后才清，创建失败（网络/超时）时保留题组便于重试，避免用户重填
     let usedCustomQuestions = false
@@ -242,18 +318,21 @@ const startInterview = async () => {
         }
       } catch (e) { /* 忽略解析异常 */ }
     }
+
+    // 记录本次所用音色：服务端恢复会话（resumeFromServer）重建的 config 不含 tts_voice，
+    // 面试页回退到这份 storage，保证恢复的会话也用用户选的音色
+    uni.setStorageSync('lastTtsVoice', form.value.tts_voice)
     await interviewStore.startInterview(payload)
     // 创建成功：本次题组已随面试提交，清掉本地暂存
     if (usedCustomQuestions) uni.removeStorageSync('current_custom_questions')
     // 语音不可用时强制回落文字模式，避免进入面试页后是语音盘却用不了
     interviewStore.answerMode = voiceAvailable.value ? payload.answer_mode : 'text'
-    uni.hideLoading()
     uni.redirectTo({ url: '/pages/interview/index' })
+    // 成功路径不关遮罩：页面随 redirectTo 销毁，遮罩自动消失。
+    // 若在这里 starting=false，跳转动画期间会露出配置页 → 闪烁。
   } catch (e) {
-    uni.hideLoading()
-    uni.showToast({ title: e?.message || '创建面试失败，请重试', icon: 'none' })
-  } finally {
     starting.value = false
+    uni.showToast({ title: e?.message || '创建面试失败，请重试', icon: 'none' })
   }
 }
 
@@ -293,13 +372,10 @@ onLoad((options = {}) => {
 })
 
 onMounted(async () => {
-  // 检测语音插件可用性：未开通/未声明时隐藏语音开关
+  // 语音回答（按住说话）已改为「原生录音 + 服务端 ASR」，不再依赖微信同声传译插件
+  // （该插件仅对企业主体开放，个人主体添加被拒），微信端恒可用
   // #ifdef MP-WEIXIN
-  try {
-    voiceAvailable.value = !!requirePlugin('WechatSI')
-  } catch (e) {
-    voiceAvailable.value = false
-  }
+  voiceAvailable.value = true
   // #endif
 
   uni.$on('positionSelected', onPositionSelected)
@@ -324,7 +400,7 @@ onMounted(async () => {
     categories.value = FALLBACK_CATEGORIES
   }
 
-  // 首页「热门岗位」直达：自动选中并展开，少一步“重新选岗”
+  // 首页「热门岗位」直达：自动选中并展开，少一步「重新选岗」
   const quick = uni.getStorageSync('quick_position')
   if (quick) {
     try {
@@ -348,83 +424,137 @@ onUnmounted(() => {
 </script>
 
 <style lang="scss" scoped>
-/* 本页使用微信原生导航栏（pages.json 未设 custom），不加 status-bar 高度，
-   否则顶部会多出一截 44px 空白。底部留白需避开 fixed 按钮栏 + 小黑条。 */
+.page::before {
+  display: none;
+}
+
 .page {
-  padding: 24rpx 32rpx calc(220rpx + env(safe-area-inset-bottom));
-  background: $bg-page;
+  padding: 24rpx 48rpx calc(220rpx + env(safe-area-inset-bottom));
+  background: #FFFFFF;
   min-height: 100vh;
   box-sizing: border-box;
 }
-.form-section { padding: 28rpx; margin-bottom: 20rpx; }
-.form-label { font-size: 28rpx; font-weight: $weight-bold; color: $ink; display: block; margin-bottom: 20rpx; }
-.form-row { display: flex; justify-content: space-between; align-items: center; }
-.form-hint { font-size: 22rpx; color: $text-3; margin-top: 12rpx; }
-.type-tabs { display: flex; flex-wrap: wrap; gap: 16rpx; }
-.type-tab { padding: 14rpx 28rpx; border-radius: $radius-pill; background: $bg-muted; font-size: 26rpx; color: $text-2; border: 1rpx solid $border-glass; }
-.type-tab.active { background: $accent; color: #fff; border-color: $accent; }
+
+.form-section {
+  padding: 28rpx;
+  margin-bottom: 20rpx;
+  background: $bg-card;
+  border: 1rpx solid $border-glass;
+  border-radius: $radius-xl;
+}
+
+.form-label {
+  font-size: 28rpx;
+  font-weight: 700;
+  color: #1A1A1A;
+  display: block;
+  margin-bottom: 20rpx;
+}
+
+.form-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.form-hint {
+  font-size: 22rpx;
+  color: #888888;
+  margin-top: 12rpx;
+}
+
+.type-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16rpx;
+}
+
+.type-tab {
+  padding: 14rpx 28rpx;
+  border-radius: $radius-pill;
+  background: #F5F5F5;
+  font-size: 26rpx;
+  color: #3D3D3D;
+  transition: background 0.28s cubic-bezier(0.4, 0, 0.2, 1), color 0.28s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.type-tab.active {
+  background: #1A1A1A;
+  color: #FFFFFF;
+}
+
 .position-selector {
   display: flex;
   justify-content: space-between;
   align-items: center;
   padding: 20rpx 0;
-  border-bottom: 1rpx solid $border-glass;
+  border-bottom: 1rpx solid #EBEBEB;
 }
-.position-text { font-size: 30rpx; color: $ink; }
-.position-text.placeholder { color: $text-4; }
+
+.position-text {
+  font-size: 30rpx;
+  color: #1A1A1A;
+}
+
+.position-text.placeholder {
+  color: #C8C8C8;
+}
+
 .arrow {
   font-size: 36rpx;
-  color: $text-4;
-  transition: transform $motion-fast $ease-smooth;
+  color: #C8C8C8;
+  transition: transform 0.2s ease;
 }
-.arrow.open { transform: rotate(90deg); color: $accent; }
 
-/* 展开的岗位区：内联在表单内，不弹窗 */
+.arrow.open {
+  transform: rotate(90deg);
+  color: #1A1A1A;
+}
+
 .position-expanded {
   margin-top: 20rpx;
   padding-top: 20rpx;
-  border-top: 1rpx dashed $border-glass;
+  border-top: 1rpx dashed #EBEBEB;
 }
 
-/* 分类分段控件：浅紫底条 + 选中白块浮起（iOS segmented 语言），
-   与下方岗位胶囊（白玻璃块）在形态上明确分层：上面是控制器、下面是选项 */
 .cat-tabs-wrap {
   margin-bottom: 20rpx;
-  background: rgba(200, 182, 255, 0.14);
-  border-radius: 999rpx;
+  background: #F5F5F5;
+  border-radius: $radius-pill;
   padding: 6rpx;
 }
+
 .cat-tabs {
   white-space: nowrap;
   width: 100%;
   box-sizing: border-box;
 }
+
 .cat-tabs-inner {
   display: inline-flex;
   padding-right: 8rpx;
 }
+
 .cat-tab {
   display: inline-block;
   padding: 12rpx 30rpx;
-  border-radius: 999rpx;
+  border-radius: $radius-pill;
   background: transparent;
   font-size: 25rpx;
-  color: $text-2;
-  transition: background 0.2s ease, color 0.2s ease, box-shadow 0.2s ease;
-}
-.cat-tab.active {
-  background: #FFFFFF;
-  color: #6E5FB8;
-  font-weight: $weight-bold;
-  box-shadow: 0 2rpx 8rpx rgba(150, 140, 180, 0.16);
+  color: #3D3D3D;
 }
 
-/* 当前分类微标注 */
+.cat-tab.active {
+  background: #FFFFFF;
+  color: #1A1A1A;
+  font-weight: 700;
+}
+
 .grid-label {
   display: block;
   font-size: 20rpx;
-  color: $text-3;
-  letter-spacing: 2rpx;
+  color: #888888;
+  letter-spacing: 0;
   margin-bottom: 14rpx;
 }
 
@@ -433,66 +563,297 @@ onUnmounted(() => {
   flex-wrap: wrap;
   gap: 12rpx;
 }
-/* 岗位选项：白玻璃块（与分段控件同层级语言），选中染紫加粗 */
+
 .position-pill {
   padding: 14rpx 28rpx;
   border-radius: $radius-pill;
-  background: rgba(255, 255, 255, 0.85);
+  background: #FFFFFF;
   font-size: 25rpx;
-  color: $text-2;
-  border: 1rpx solid rgba(180, 170, 210, 0.2);
-  transition: background 0.2s ease, color 0.2s ease, border-color 0.2s ease;
+  color: #3D3D3D;
+  border: 1rpx solid #EBEBEB;
+  transition: background 0.28s cubic-bezier(0.4, 0, 0.2, 1), color 0.28s cubic-bezier(0.4, 0, 0.2, 1), border-color 0.28s cubic-bezier(0.4, 0, 0.2, 1);
 }
+
 .position-pill.active {
-  background: $accent-soft;
-  color: #6E5FB8;
-  border-color: rgba(200, 182, 255, 0.75);
-  font-weight: $weight-bold;
+  background: #1A1A1A;
+  color: #FFFFFF;
+  border-color: #1A1A1A;
+  font-weight: 700;
 }
+
 .empty-cat {
   font-size: 24rpx;
-  color: $text-4;
+  color: #C8C8C8;
   padding: 16rpx 0;
 }
+
 .reload-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
   margin-top: 20rpx;
   padding-top: 16rpx;
-  border-top: 1rpx solid $border-glass;
+  border-top: 1rpx solid #EBEBEB;
 }
-.reload-text { font-size: 24rpx; color: $text-3; }
-.reload-btn { font-size: 24rpx; color: $accent; font-weight: $weight-semibold; padding: 4rpx 16rpx; }
 
-.difficulty-options { display: flex; gap: 16rpx; }
-.difficulty-option { flex: 1; padding: 20rpx; border-radius: $radius-md; border: 2rpx solid $border-glass; text-align: center; background: $bg-muted; }
-.difficulty-option.active { border-color: $accent; background: $accent-soft; }
-.diff-label { font-size: 28rpx; font-weight: $weight-bold; color: $ink; display: block; }
-.diff-desc { font-size: 22rpx; color: $text-3; margin-top: 6rpx; display: block; }
-.stepper { display: flex; align-items: center; }
-.step-btn { width: 56rpx; height: 56rpx; border-radius: 50%; background: $bg-muted; display: flex; align-items: center; justify-content: center; font-size: 32rpx; color: $ink; }
-.step-value { width: 80rpx; text-align: center; font-size: 30rpx; font-weight: $weight-bold; }
+.reload-text {
+  font-size: 24rpx;
+  color: #888888;
+}
+
+.reload-btn {
+  font-size: 24rpx;
+  color: #1A1A1A;
+  font-weight: 600;
+  padding: 4rpx 16rpx;
+}
+
+.difficulty-options {
+  display: flex;
+  gap: 16rpx;
+}
+
+.difficulty-option {
+  flex: 1;
+  padding: 24rpx 20rpx;
+  border: 1rpx solid $border-glass;
+  border-radius: $radius-pill;
+  text-align: center;
+  background: $bg-card;
+  /* 选中态切换动画：材质渐变、描边、落影、文字色一起过渡；
+     transform 用带回弹的曲线，按下/选中都有"键"的手感 */
+  transition:
+    background 0.32s cubic-bezier(0.4, 0, 0.2, 1),
+    border-color 0.32s cubic-bezier(0.4, 0, 0.2, 1),
+    box-shadow 0.32s cubic-bezier(0.4, 0, 0.2, 1),
+    transform 0.32s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.difficulty-option:active {
+  transform: scale(0.96);
+}
+
+.difficulty-option.active {
+  /* 与首页主按钮/段位卡同一套黑材质：明度渐变 + 内亮边倒角 + 落影。
+   * 纯黑平面（改前）在三颗白键中间只是一块"更黑的色"，没有可以按的暗示。 */
+  border-color: transparent;
+  background: linear-gradient(180deg, #333333 0%, #161616 100%);
+  box-shadow:
+    inset 0 0 0 1rpx rgba(255, 255, 255, 0.13),
+    inset 0 2rpx 0 rgba(255, 255, 255, 0.30),
+    0 10rpx 24rpx rgba(26, 26, 26, 0.30);
+  /* 切到哪颗，哪颗做一次回弹 pop —— 切换"发生了"的可感反馈 */
+  animation: chipPop 0.36s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+@keyframes chipPop {
+  0%   { transform: scale(0.93); }
+  55%  { transform: scale(1.03); }
+  100% { transform: scale(1); }
+}
+
+.difficulty-option.active .diff-label {
+  color: #FFFFFF;
+}
+
+.difficulty-option.active .diff-desc {
+  /* 副文案不再纯白 —— 拉开主/副文字层次 */
+  color: rgba(255, 255, 255, 0.72);
+}
+
+.diff-label {
+  font-size: 30rpx;
+  font-weight: 700;
+  color: #1A1A1A;
+  display: block;
+  transition: color 0.32s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.diff-desc {
+  font-size: 22rpx;
+  color: #888888;
+  margin-top: 6rpx;
+  display: block;
+  transition: color 0.32s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.stepper {
+  display: flex;
+  align-items: center;
+  gap: 8rpx;
+}
+
+.step-btn {
+  transition: opacity $motion-fast $ease-out, transform $motion-fast $ease-out, background-color $motion-fast $ease-out;
+  width: 60rpx;
+  height: 60rpx;
+  border-radius: 50%;
+  background: #F5F5F5;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 36rpx;
+  color: #1A1A1A;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.step-btn:active {
+  background: #EBEBEB;
+}
+
+.step-value {
+  min-width: 100rpx;
+  text-align: center;
+  font-size: 56rpx;
+  font-weight: 900;
+  color: #1A1A1A;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -2rpx;
+}
+
 .footer {
   position: fixed;
   bottom: 0;
   left: 0;
   right: 0;
-  padding: 20rpx 32rpx calc(40rpx + env(safe-area-inset-bottom));
-  background: $bg-page;
-  box-shadow: 0 -2rpx 12rpx rgba(150,140,180,0.06);
+  padding: 20rpx 48rpx calc(28rpx + env(safe-area-inset-bottom));
+  background: rgba(255, 255, 255, 0.9);
+  border-top: 1rpx solid #EBEBEB;
 }
-.estimate { text-align: center; font-size: 24rpx; color: $text-3; margin-bottom: 16rpx; }
+
+.estimate {
+  text-align: center;
+  font-size: 24rpx;
+  color: #888888;
+  margin-bottom: 16rpx;
+}
+
 .start-btn {
-  height: 88rpx;
+  height: 96rpx;
   display: flex;
   align-items: center;
   justify-content: center;
-  background: $accent;
-  color: #fff;
-  border-radius: $radius-lg;
-  box-shadow: $shadow-pop;
+  background: #1A1A1A;
+  color: #FFFFFF;
+  border-radius: $radius-btn;
+  font-size: 32rpx;
+  font-weight: 700;
+  letter-spacing: 0;
 }
-.start-btn.disabled { opacity: 0.5; }
-.hover-press { opacity: 0.65; }
+
+.start-btn.disabled {
+  opacity: 0.5;
+}
+
+/* ===== 面试官音色：触发行 + 底部弹层 ===== */
+.voice-picker {
+  display: flex;
+  align-items: center;
+  gap: 8rpx;
+  padding: 12rpx 24rpx;
+  background: #F5F5F5;
+  border-radius: $radius-pill;
+}
+
+.voice-current {
+  font-size: 26rpx;
+  font-weight: 600;
+  color: #1A1A1A;
+  line-height: 1.2;
+}
+
+.voice-arrow {
+  font-size: 30rpx;
+  color: #888888;
+  line-height: 1;
+  transform: rotate(90deg);
+}
+
+.sheet-mask {
+  position: fixed;
+  top: 0; left: 0; right: 0; bottom: 0;
+  z-index: 998;
+  background: rgba(26, 26, 26, 0.45);
+  animation: sheetFadeIn 0.2s ease both;
+}
+
+.sheet {
+  position: fixed;
+  left: 0; right: 0; bottom: 0;
+  z-index: 999;
+  background: #FFFFFF;
+  border-radius: $radius-xl $radius-xl 0 0;
+  padding: 8rpx 0 calc(28rpx + env(safe-area-inset-bottom));
+  animation: sheetUp 0.3s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes sheetFadeIn {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+
+@keyframes sheetUp {
+  from { transform: translateY(100%); }
+  to   { transform: translateY(0); }
+}
+
+.sheet-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 30rpx 36rpx 14rpx;
+}
+
+.sheet-title {
+  font-size: 30rpx;
+  font-weight: 700;
+  color: #1A1A1A;
+}
+
+.sheet-close {
+  font-size: 42rpx;
+  color: #C8C8C8;
+  line-height: 1;
+  padding: 0 10rpx;
+}
+
+.sheet-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 26rpx 36rpx;
+  transition: background 0.2s ease;
+}
+
+.sheet-row-press { background: #F7F7F7; }
+
+.sheet-row-main {
+  display: flex;
+  flex-direction: column;
+}
+
+.sheet-row-label {
+  font-size: 29rpx;
+  font-weight: 600;
+  color: #1A1A1A;
+}
+
+.sheet-row.selected .sheet-row-label { font-weight: 800; }
+
+.sheet-row-trait {
+  font-size: 22rpx;
+  color: #888888;
+  margin-top: 4rpx;
+}
+
+.sheet-check {
+  width: 18rpx;
+  height: 18rpx;
+  border-radius: 50%;
+  background: #1A1A1A;
+  flex-shrink: 0;
+}
+
+
 </style>

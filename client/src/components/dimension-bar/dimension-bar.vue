@@ -18,7 +18,7 @@ const props = defineProps({
   label: { type: String, default: '' },
   score: { type: Number, default: 0 },
   comment: { type: String, default: '' },
-  color: { type: String, default: '#C8B6FF' }
+  color: { type: String, default: '#1A1A1A' }
 })
 
 const percent = computed(() => Math.max(0, Math.min(100, (props.score / 10) * 100)))
@@ -26,7 +26,7 @@ const percent = computed(() => Math.max(0, Math.min(100, (props.score / 10) * 10
 
 <style lang="scss" scoped>
 .dimension-bar {
-  margin-bottom: 28rpx;
+  margin-bottom: $sp-5;
 
   .dim-header {
     display: flex;
@@ -36,7 +36,7 @@ const percent = computed(() => Math.max(0, Math.min(100, (props.score / 10) * 10
 
     .dim-name {
       font-size: 28rpx;
-      color: $ink;
+      color: $text-1;
       font-weight: $weight-semibold;
     }
 
@@ -48,15 +48,15 @@ const percent = computed(() => Math.max(0, Math.min(100, (props.score / 10) * 10
   }
 
   .dim-track {
-    height: 16rpx;
-    background: $bg-muted;
+    height: 14rpx;
+    background: $bg-fill;
     border-radius: $radius-pill;
     overflow: hidden;
 
     .dim-fill {
       height: 100%;
       border-radius: $radius-pill;
-      transition: width $motion-base $ease-smooth;
+      transition: width $motion-slow $ease-out;
     }
   }
 

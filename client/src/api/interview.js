@@ -1,7 +1,8 @@
 import http from './request'
 
 // 创建面试
-export const createInterview = (data) => http.request({ url: '/interviews', method: 'POST', data })
+// 后端 create 内同步生成首题（AI 最长 60s），默认 15s 必超时 —— 「开始面试加载很久然后失败」的根因
+export const createInterview = (data) => http.request({ url: '/interviews', method: 'POST', data, timeout: 60000 })
 
 // 提交回答（流式）
 export const submitAnswer = (id, data, onChunk) =>

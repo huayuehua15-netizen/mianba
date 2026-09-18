@@ -1,33 +1,43 @@
 // API 请求封装
 //
 // ===== 上线必读 =====
-// 1) 生产环境走 PROD_BASE_URL。本项目采用「微信云托管」部署（详见 server/deploy/微信云托管部署指南.md），
-//    部署后把下面占位符替换为云托管分配的「默认域名」+ /api/v1（形如
-//    https://mianba-server-xxx.ap-shanghai.run.tcloudbase.com/api/v1）。
-//    该域名已被微信自动加入 request 合法域名白名单，无需再手动配置、也无需自己买域名/备案。
-// 2) 开发环境（npm run dev:mp-weixin）走 DEV_BASE_URL。
-//    真机预览时把 DEV_BASE_URL 换成电脑局域网 IP（如 http://192.168.1.x:3100/api/v1），
-//    并确认后端监听 0.0.0.0、Windows 防火墙放行 3100 入站、开发者工具勾选「不校验合法域名」。
-// 3) 临时覆盖（联调用）：在任意页面执行
-//    uni.setStorageSync('api_base_url', 'http://192.168.1.x:3100/api/v1')
-//    下次请求即生效，无需改代码重新编译。上线前请执行 uni.removeStorageSync('api_base_url')。
-// === 部署后请替换此处的云托管默认域名 ===
-// 当前暂指本地后端（开发联调用）：build:mp-weixin 是生产构建，NODE_ENV=production 会走这里，
-// 若保持占位符则请求全部 ERR_NAME_NOT_RESOLVED。后端已部署云托管后，把下面域名换成
-// https://mianba-server-xxx.ap-shanghai.run.tcloudbase.com/api/v1 再重新构建。
-const PROD_BASE_URL = 'http://127.0.0.1:3100/api/v1'
-const DEV_BASE_URL = 'http://127.0.0.1:3100/api/v1'
+// 后端部署在阿里云服务器（47.102.152.63:3100，Docker：mianba-app/mongo/redis），
+// 开发/真机调试直接连该地址即可，不依赖本机局域网 IP，换 Wi-Fi 无需任何操作。
+// 开发者工具需勾选「不校验合法域名」（project.config.json 的 urlCheck:false 已默认关闭）；
+// 真机预览需点右上角胶囊菜单「开启调试」。
+//
+// ⚠️ 正式上线前必须做两件事（域名备案通过后）：
+//   1) 把下面的 PROD_BASE_URL 换成已备案的 HTTPS 域名，如 https://api.mianba-ai.com/api/v1
+//   2) 微信公众平台「开发设置 → 服务器域名」添加该 request 合法域名
+//   然后重新执行 npm run build:mp-weixin。IP + HTTP 只能用于开发调试，审核不会通过。
+//   完整流程见 server/deploy/自有服务器上线（备案路线）.md。
+//
+// 临时覆盖（联调用）：uni.setStorageSync('api_base_url', 'http://IP:3100/api/v1')，
+// 下次请求即生效、无需重编译；上线前务必 uni.removeStorageSync('api_base_url')。
+const PROD_BASE_URL = 'http://47.102.152.63:3100/api/v1'
+const DEV_BASE_URL = 'http://47.102.152.63:3100/api/v1'
 
 const resolveBaseUrl = () => {
   // 运行时覆盖优先（联调利器）
   try {
     const override = uni.getStorageSync('api_base_url')
-    if (override && typeof override === 'string' && override.trim()) return override.trim()
+    if (override && typeof override === 'string' && override.trim()) {
+      // 覆盖值优先级最高且会跨重新编译残留，真机报网络错时必须能一眼看出用的是哪个地址，
+      // 否则很容易误判成「改了代码没生效」。非开发环境不打印，避免线上泄露内网地址。
+      if (process.env.NODE_ENV === 'development') {
+        console.warn(`[request] BASE_URL 来自 storage 覆盖（非编译值）：${override.trim()}`)
+      }
+      return override.trim()
+    }
   } catch (e) { /* storage 异常时忽略，走编译期默认值 */ }
   return process.env.NODE_ENV === 'development' ? DEV_BASE_URL : PROD_BASE_URL
 }
 
 const BASE_URL = resolveBaseUrl()
+
+if (process.env.NODE_ENV === 'development') {
+  console.warn(`[request] 当前后端地址：${BASE_URL}`)
+}
 
 // 默认超时 15s；AI 生成较慢，调用方可通过 options.timeout 覆盖
 const DEFAULT_TIMEOUT = 15000
@@ -196,7 +206,9 @@ const streamRequest = (options) => {
   })
   // #endif
   // #ifndef MP-WEIXIN
-  // H5等其他平台使用 fetch + ReadableStream
+  // H5 等平台：fetch + ReadableStream
+  // 关键：fetch 失败（断网/DNS/超时）、HTTP 非 200、reader.read() 抛错时都必须 reject，
+  // 否则 .catch 不会被触发，调用方会拿到 undefined 以为是成功，面试流式 SSE 静默卡死
   const controller = typeof AbortController !== 'undefined' ? new AbortController() : null
   const timer = setTimeout(() => controller && controller.abort(), options.timeout || STREAM_TIMEOUT)
   return fetch(BASE_URL + options.url, {
@@ -207,8 +219,16 @@ const streamRequest = (options) => {
     },
     body: JSON.stringify(options.data || {}),
     signal: controller ? controller.signal : undefined
-  }).then(async (res) => {
-    const reader = res.body.getReader()
+    }).then(async (res) => {
+    if (!res.ok) {
+      // 非 2xx：HTTP 401 / 500 等要走 reject，否则 SSE 永远不进入 catch
+      if (res.status === 401) clearAuth()
+      const msg = res.status >= 500 ? '服务暂时不可用，请稍后重试' : `请求失败（${res.status}）`
+      // 不弹 toast：交给上层 page/store 统一提示（避免与页面内 toast 重复）
+      throw Object.assign(new Error(msg), { statusCode: res.status })
+    }
+    const reader = res.body && res.body.getReader ? res.body.getReader() : null
+    if (!reader) return
     // 跨 chunk 连续解码：中文多字节字符跨分片时不产生 U+FFFD
     const decoder = new TextDecoder('utf-8', { stream: true })
     while (true) {
@@ -217,6 +237,9 @@ const streamRequest = (options) => {
       const chunk = decoder.decode(value, { stream: true })
       if (options.onChunk) options.onChunk(chunk)
     }
+  }, (err) => {
+    // fetch 本身失败（断网/DNS/超时）：重新抛出，往上传导
+    throw err
   }).finally(() => clearTimeout(timer))
   // #endif
 }

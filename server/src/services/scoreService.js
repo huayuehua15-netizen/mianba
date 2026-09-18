@@ -15,6 +15,20 @@ const WEIGHTS = {
   structure_completeness: 1.0
 }
 
+// =========================================================================
+// 修复 P1-2 历史事故记录（PROGRESS.md 2026-08-21 末轮）
+// 现象：调用"结束面试"接口返回 HTTP 400。
+// 真因（已在此代码块中修复）：
+//   1) total_score 计算链上若出现 NaN/undefined，mongoose CastError 抛出"Cast to Number failed for value NaN"。
+//   2) dimension_scores.*.score 若不是有限数，CastError 同理。
+//   3) grade 不是 ['S','A','B','C','D'] 之一，ValidationError 抛出。
+// 防御层：
+//   A) calcDimensionAverages 过滤 ai_parse_failed=true 的轮次（避免兜底分污染统计）；
+//   B) 生成报告时 safeTotalScore / safeDimensionScores / safeGrade 三重 Number.isFinite 兜底；
+//   C) CastError/ValidationError 捕获后再查一次 DB，避免"前端报 400 但其实报告已生成"。
+// 后人改动 score 计算时务必保持 B/C 不变——这是踩过的坑。
+// =========================================================================
+
 /**
  * 由总分推导等级（文档 §7.5.2）
  */
@@ -100,7 +114,9 @@ const _generateReport = async (interview_id, user_id) => {
     let text = `【第${r.round_number}轮 - ${r.question_type}】\n问：${r.question}\n答：${r.user_answer || '(未回答)'}`
     if (r.follow_ups && r.follow_ups.length > 0) {
       r.follow_ups.forEach((fu, idx) => {
-        text += `\n追问${idx + 1}：${fu.question}\n答：${fu.user_answer || '(未回答)'}`
+        // 修复 P1-1：追问带上 sub_round 编号（如 "追问 2.1"）便于报告读者跟踪上下文
+        const fuLabel = fu.sub_round ? `追问 ${fu.sub_round}` : `追问${idx + 1}`
+        text += `\n${fuLabel}：${fu.question}\n答：${fu.user_answer || '(未回答)'}`
       })
     }
     return text
@@ -151,14 +167,31 @@ const _generateReport = async (interview_id, user_id) => {
   const percentile = Math.min(95, Math.max(5, Math.round((total_score - 50) * 1.5)))
 
   // 保存报告（并发防重：若唯一索引冲突，说明另一请求已生成，直接返回已有报告）
+  // 修复 P1-2：落库前强校验 total_score 为 0-100 的有限数，dimension_scores 各维度也在 0-10 范围内，
+  // 否则会被 mongoose CastError/ValidationError 拒掉并抛 400（历史"结束面试 400"事故的真因之一）。
+  // 关键：total_score 必须为有限数——若 scoredRounds 全是 ai_parse_failed=true 的脏数据，
+  // dimensionAverages 会全为 0，weightedSum=0，总分=0 是合法值（说明"无评分可用"）。
+  // 但如果计算链上出现 NaN/undefined（譬如有人未来误改了维度名），必须显式兜底为 0，
+  // 而不能让 mongoose 报"score: Cast to Number failed for value NaN"。
+  const safeTotalScore = Number.isFinite(total_score)
+    ? Math.min(100, Math.max(0, Math.round(total_score)))
+    : 0
+  const safeDimensionScores = {}
+  DIMENSIONS.forEach(dim => {
+    const s = dimension_scores[dim]
+    const dimScore = Number.isFinite(s?.score) ? Math.min(10, Math.max(0, Math.round(s.score))) : 0
+    safeDimensionScores[dim] = { score: dimScore, comment: typeof s?.comment === 'string' ? s.comment : '' }
+  })
+  const safeGrade = ['S', 'A', 'B', 'C', 'D'].includes(grade) ? grade : 'D'
+
   let report
   try {
     report = await ScoreReport.create({
       interview_id,
       user_id,
-      total_score,
-      grade,
-      dimension_scores,
+      total_score: safeTotalScore,
+      grade: safeGrade,
+      dimension_scores: safeDimensionScores,
       strengths: aiReport.strengths || [],
       weaknesses: aiReport.weaknesses || [],
       suggestions: aiReport.suggestions || [],
@@ -171,6 +204,16 @@ const _generateReport = async (interview_id, user_id) => {
       logger.warn(`报告并发生成冲突（E11000），返回已有报告: interview=${interview_id}`)
       report = await ScoreReport.findOne({ interview_id })
       if (!report) throw err
+    } else if (err && (err.name === 'CastError' || err.name === 'ValidationError')) {
+      // 修复 P1-2：兜底"落库校验失败"——理论上不会走到这里（已前置 safeTotalScore 校验），
+      // 但兜底再读一次 DB 上的报告，若不存在则放弃并清面试状态，避免"结束面试 400"事故复发
+      logger.error(`报告落库校验失败，已降级为返回旧报告: interview=${interview_id}, ${err.message}`)
+      report = await ScoreReport.findOne({ interview_id })
+      if (report) return report
+      // 实在没有：抛 BadRequestError 而非原始 mongoose 错误，让前端拿到友好提示
+      const e = new Error('报告数据异常，请重新结束面试')
+      e.statusCode = 400
+      throw e
     } else {
       throw err
     }

@@ -52,8 +52,8 @@ const draw = (canvas) => {
   ctx.clearRect(0, 0, W, H)
 
   const INK = '#1A1A1A'
-  const ACCENT = '#C8B6FF'
-  const MUTED = '#E8E5F0'
+  const ACCENT = '#6E6E6E'      // 次级信息（等级）：中灰，与主分数拉开层级
+  const MUTED = '#F0F0F0'       // 底环/底带：中性浅灰（原为浅紫 #E8E5F0）
 
   // 白底
   ctx.fillStyle = '#FFFFFF'

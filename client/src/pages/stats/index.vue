@@ -1,42 +1,98 @@
 <template>
   <view class="page">
-    <view class="stats-grid">
-      <view class="stat-item glass-panel"><text class="num">{{ stats?.total_interviews || 0 }}</text><text class="label">面试次数</text></view>
-      <view class="stat-item glass-panel"><text class="num">{{ stats?.total_practice_minutes || 0 }}</text><text class="label">练习分钟</text></view>
-      <view class="stat-item glass-panel"><text class="num">{{ stats?.total_questions_answered || 0 }}</text><text class="label">答题总数</text></view>
-      <view class="stat-item glass-panel"><text class="num">{{ stats?.average_score != null ? stats.average_score : '--' }}</text><text class="label">平均分</text></view>
+    <view class="status-bar" :style="{ height: statusBar + 'px' }"></view>
+
+    <view class="nav">
+      <view class="nav-side nav-left"></view>
+      <view class="nav-center">
+        <text class="nav-title">数据</text>
+      </view>
+      <view class="nav-side nav-right"></view>
     </view>
-    <view class="card glass-panel">
-      <text class="card-title">能力雷达</text>
-      <score-radar :scores="radarData" />
-    </view>
-    <view class="card glass-panel">
-      <text class="card-title">分数趋势（近30天）</text>
-      <echart v-if="trendOption" :option="trendOption" :height="300" />
-      <view v-else class="trend-empty">
-        <text class="placeholder-text">暂无足够数据，多完成几次面试即可看到趋势</text>
+
+    <!-- 数据总览：平均分是这页的主角，单独一张黑卡承载段位与距离下一段位的进度；
+         其余指标是配角，退成一条细分隔带，主次一眼可分。 -->
+    <view class="overview" v-if="stats">
+      <view class="hero" :class="{ 'hero-s': isSGrade }">
+        <view class="hero-top">
+          <text class="hero-label">平均分</text>
+          <view class="hero-grade">
+            <text class="hero-grade-letter">{{ gradeText }}</text>
+          </view>
+        </view>
+        <view class="hero-num-row">
+          <text class="hero-num">{{ avgDisplay }}</text>
+          <text class="hero-unit" v-if="avgScore !== null">分</text>
+        </view>
+        <!-- 进度条 = 当前分数在 0-100 的位置，配合下方文案「距 X 级还差 Y 分」，
+             让一个死数字变成一个有方向的目标。 -->
+        <view class="hero-bar">
+          <view class="hero-bar-fill" :style="{ width: barPct + '%' }"></view>
+        </view>
+        <text class="hero-tip">{{ gradeTip }}</text>
+      </view>
+
+      <view class="strip">
+        <view class="strip-cell">
+          <text class="strip-num">{{ stats.total_interviews || 0 }}</text>
+          <text class="strip-label">面试场次</text>
+        </view>
+        <view class="strip-cell">
+          <text class="strip-num">{{ stats.total_questions_answered || 0 }}</text>
+          <text class="strip-label">答题总数</text>
+        </view>
+        <view class="strip-cell">
+          <view class="strip-num-row">
+            <text class="strip-num">{{ practice.num }}</text>
+            <text class="strip-unit">{{ practice.unit }}</text>
+          </view>
+          <text class="strip-label">练习时长</text>
+        </view>
+        <view class="strip-cell">
+          <text class="strip-num">{{ stats.streak_days || 0 }}</text>
+          <text class="strip-label">连续天数</text>
+        </view>
       </view>
     </view>
 
-    <!-- 练习频率热力图（近8周） -->
-    <view class="card glass-panel">
-      <text class="card-title">练习日历</text>
-      <calendar-heatmap :data="heatmapData" :weeks="8" />
-      <view v-if="!hasHeatmapData" class="heatmap-empty">
-        <text class="placeholder-text">还没有练习记录，开始一场面试点亮日历吧</text>
+    <!-- 能力雷达 -->
+    <view class="section">
+      <text class="section-title">能力雷达</text>
+      <view class="card">
+        <score-radar :scores="radarData" />
+      </view>
+    </view>
+
+    <!-- 分数趋势：严格近30天。窗口内没数据时不回退历史，
+         但空态文案必须说清是「没练过」还是「练过但太久」——否则用户看着
+         上面的平均分有值、这里却说「暂无数据」，会以为是 bug。 -->
+    <view class="section">
+      <text class="section-title">分数趋势 · 近30天</text>
+      <view class="card">
+        <echart v-if="trendOption" :option="trendOption" :height="300" />
+        <view v-else class="empty">{{ trendEmptyText }}</view>
+      </view>
+    </view>
+
+    <!-- 练习日历 -->
+    <view class="section">
+      <text class="section-title">练习日历 · {{ heatmapRangeLabel }}</text>
+      <view class="card">
+        <calendar-heatmap :data="heatmapData" :weeks="8" />
+        <view v-if="!hasHeatmapData" class="empty-sub">还没有练习记录，开始一场面试点亮日历吧</view>
       </view>
     </view>
 
     <view v-if="loadError" class="error-block">
       <text class="error-tip">统计加载失败，请检查网络</text>
-      <view class="error-btn" hover-class="hover-press" @click="loadData">重新加载</view>
+      <view class="error-btn" @click="loadData">重新加载</view>
     </view>
     <view v-else-if="!stats" class="loading">加载中...</view>
   </view>
 </template>
 
 <script setup>
-import { ref, computed } from 'vue'
+import { ref, computed, watch } from 'vue'
 import { onShow, onPullDownRefresh } from '@dcloudio/uni-app'
 import { useUserStore } from '@/store/modules/user'
 import ScoreRadar from '@/components/score-radar/score-radar.vue'
@@ -48,13 +104,21 @@ const userStore = useUserStore()
 const stats = ref(null)
 const loadError = ref(false)
 
+const statusBar = ref(44)
+try {
+  const win = typeof uni.getWindowInfo === 'function' ? uni.getWindowInfo() : uni.getSystemInfoSync()
+  statusBar.value = win.statusBarHeight || 44
+} catch (e) {}
+
 const loadData = async () => {
   loadError.value = false
+  // 未登录：给全 0 的空统计（fetchStats 401 时不抛错只返回 null，直接等会卡"加载中"）
+  if (!userStore.isLoggedIn) { stats.value = {}; return }
   try {
     stats.value = await userStore.fetchStats()
-  } catch (e) {
-    loadError.value = true
-  }
+    // fetchStats 失败不抛错（内部吞掉只返回 null）→ 显式判空进错误态
+    if (!stats.value) loadError.value = true
+  } catch (e) { loadError.value = true }
 }
 
 const radarData = computed(() => {
@@ -70,47 +134,290 @@ const trendOption = computed(() => {
   const yData = trend.map((t) => t.score)
   return getLineOption(xData, yData)
 })
+// 空态分两种：从没面过（真没数据）/ 面过但都在 30 天前（数据过期）。
+// 前者催他去练，后者告诉他历史还在、只是窗口内没有——不能说「暂无数据」。
+const trendEmptyText = computed(() => {
+  if (avgScore.value === null) return '暂无足够数据，多完成几次面试即可看到趋势'
+  return '近30天没有新的面试记录，完成一场即可看到走势'
+})
 
-// 后端返回 [{ date: 'YYYY-MM-DD', count }]，转换为组件期望的 { 'YYYY-MM-DD': count }
 const heatmapData = computed(() => {
   const list = stats.value?.heatmap || []
   const map = {}
-  list.forEach((item) => {
-    if (item?.date) map[item.date] = item.count || 1
-  })
+  list.forEach((item) => { if (item?.date) map[item.date] = item.count || 1 })
   return map
 })
 const hasHeatmapData = computed(() => Object.keys(heatmapData.value).length > 0)
+// 同 trendRangeLabel：后端回退全部历史时标「全部记录」，标题与数据必须一致
+const heatmapRangeLabel = computed(() => stats.value?.heatmap_range || '近90天')
 
-// tab 页 onShow 每次切回都刷新（首页/我的统一行为），避免刚结束面试却看到旧数据
 onShow(loadData)
-onPullDownRefresh(async () => {
-  await loadData()
-  uni.stopPullDownRefresh()
+onPullDownRefresh(async () => { await loadData(); uni.stopPullDownRefresh() })
+
+/* ===== 平均分主角卡 =====
+ * 段位线：S 90 / A 80 / B 70 / C 60，与报告页、个人页的等级定义保持一致。
+ * 没有报告时 average_score 为 0，不能显示「0 分 D 级」——那是系统在骂人。
+ */
+const avgScore = computed(() => {
+  const s = stats.value?.average_score
+  return typeof s === 'number' && s > 0 ? s : null
+})
+const avgDisplay = computed(() => (avgScore.value === null ? '—' : avgScore.value))
+
+const gradeText = computed(() => {
+  if (avgScore.value === null) return '—'
+  if (avgScore.value >= 90) return 'S'
+  if (avgScore.value >= 80) return 'A'
+  if (avgScore.value >= 70) return 'B'
+  if (avgScore.value >= 60) return 'C'
+  return 'D'
+})
+const isSGrade = computed(() => avgScore.value !== null && avgScore.value >= 90)
+
+// 「距 A 级还差 2.5 分」：有目标感的文案，比孤零零一个数字有动力
+const gradeTip = computed(() => {
+  if (avgScore.value === null) return '完成一场面试后显示平均分'
+  if (avgScore.value >= 90) return 'S 级·面霸水准，保持住'
+  const lines = [
+    { min: 80, next: 'S', at: 90 },
+    { min: 70, next: 'A', at: 80 },
+    { min: 60, next: 'B', at: 70 },
+    { min: 0, next: 'C', at: 60 }
+  ]
+  const line = lines.find(l => avgScore.value >= l.min)
+  const need = Math.round((line.at - avgScore.value) * 10) / 10
+  return `距 ${line.next} 级还差 ${need} 分`
+})
+
+/* 练习时长：不足 1 小时显示分钟。
+   原来是 Math.round(minutes / 60)，练 20 分钟会显示「0 小时」，像功能坏了。 */
+const practice = computed(() => {
+  const m = Math.round(stats.value?.total_practice_minutes || 0)
+  if (m < 60) return { num: String(m), unit: '分钟' }
+  const h = m / 60
+  return { num: h < 10 ? (Math.round(h * 10) / 10).toString() : String(Math.round(h)), unit: '小时' }
+})
+
+/* 进度条从 0 滚到当前分位，给一个「数据加载完成」的反馈。
+   初始 0，等 stats 回来后再设真值，过渡才有起点；
+   用 watch 而不是 onMounted——onMounted 时 stats 往往还没请求回来。 */
+const barPct = ref(0)
+watch(avgScore, (v) => {
+  setTimeout(() => {
+    barPct.value = v === null ? 0 : Math.min(100, Math.max(3, v))
+  }, 240)
 })
 </script>
 
 <style lang="scss" scoped>
-.page { padding: calc(var(--status-bar-height) + 24rpx) 32rpx 48rpx; background: $bg-page; }
-.stats-grid { display: flex; flex-wrap: wrap; gap: 16rpx; margin-bottom: 20rpx; }
-.stat-item { flex: 1; min-width: 45%; padding: 28rpx; text-align: center; }
-.num { font-size: 44rpx; font-weight: $weight-heavy; color: $accent; font-family: $font-serif; display: block; }
-.label { font-size: 24rpx; color: $text-3; margin-top: 6rpx; display: block; }
-.card { padding: 28rpx; margin-bottom: 20rpx; }
-.card-title { font-size: 30rpx; font-weight: $weight-bold; display: block; margin-bottom: 16rpx; color: $ink; }
-.trend-empty { height: 300rpx; display: flex; align-items: center; justify-content: center; background: $bg-muted; border-radius: $radius-sm; }
-.heatmap-empty { margin-top: 16rpx; padding: 24rpx; text-align: center; background: $bg-muted; border-radius: $radius-sm; }
-.placeholder-text { font-size: 24rpx; color: $text-4; }
-.loading { text-align: center; padding: 100rpx; color: $text-3; }
-.error-block { display: flex; flex-direction: column; align-items: center; padding: 140rpx 40rpx; }
-.error-tip { font-size: 26rpx; color: $text-3; margin-bottom: 32rpx; }
-.error-btn {
-  padding: 16rpx 48rpx;
-  border-radius: $radius-pill;
-  background: $accent;
-  color: #fff;
-  font-size: 28rpx;
-  font-weight: $weight-semibold;
+.page {
+  min-height: 100vh;
+  background: #FFFFFF;
+  padding: 0 48rpx 48rpx;
+  box-sizing: border-box;
 }
-.hover-press { opacity: 0.7; }
+.page::before { display: none; }
+.status-bar { width: 100%; }
+
+.nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 88rpx;
+  position: relative;
+}
+.nav-side { flex-shrink: 0; width: 80rpx; height: 64rpx; }
+.nav-center {
+  position: absolute; left: 0; right: 0; top: 0; bottom: 0;
+  display: flex; align-items: center; justify-content: center;
+  pointer-events: none;
+}
+.nav-title {
+  font-size: 34rpx;
+  font-weight: 800;
+  color: #1A1A1A;
+  letter-spacing: -0.5rpx;
+}
+
+/* ===== 数据总览 ===== */
+.overview { margin-bottom: 48rpx; }
+
+/* 主角卡：黑材质。整页只有这一处大块深色，视线必然先落在这里。 */
+.hero {
+  position: relative;
+  border-radius: $radius-xl;
+  padding: 36rpx 40rpx 32rpx;
+  margin-bottom: 20rpx;
+  background: linear-gradient(180deg, #333333 0%, #161616 100%);
+  box-shadow:
+    inset 0 0 0 1rpx rgba(255, 255, 255, 0.13),
+    inset 0 2rpx 0 rgba(255, 255, 255, 0.30),
+    0 10rpx 24rpx rgba(26, 26, 26, 0.30);
+  overflow: hidden;
+}
+.hero-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+}
+.hero-label {
+  font-size: 24rpx;
+  color: rgba(255, 255, 255, 0.55);
+  font-weight: $weight-semibold;
+  letter-spacing: 2rpx;
+}
+/* 段位徽章：S 级用实心白底黑字，是整页唯一的「奖励感」高光 */
+.hero-grade {
+  width: 56rpx;
+  height: 56rpx;
+  border-radius: 18rpx;
+  background: rgba(255, 255, 255, 0.10);
+  box-shadow: inset 0 0 0 1rpx rgba(255, 255, 255, 0.18);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.hero-grade-letter {
+  font-size: 32rpx;
+  font-weight: $weight-heavy;
+  color: #FFFFFF;
+  line-height: 1;
+}
+.hero-s .hero-grade {
+  background: #FFFFFF;
+  box-shadow: 0 4rpx 12rpx rgba(0, 0, 0, 0.35);
+}
+.hero-s .hero-grade-letter { color: $ink; }
+
+.hero-num-row {
+  display: flex;
+  align-items: baseline;
+  margin-top: 20rpx;
+  gap: 8rpx;
+}
+.hero-num {
+  font-size: 88rpx;
+  font-weight: $weight-heavy;
+  color: #FFFFFF;
+  line-height: 0.95;
+  letter-spacing: -2rpx;
+  font-variant-numeric: tabular-nums;
+}
+.hero-unit {
+  font-size: 24rpx;
+  color: rgba(255, 255, 255, 0.45);
+  font-weight: $weight-medium;
+}
+
+/* 进度条：凹槽 + 白条。轨道用更深的黑，和卡面拉开但不抢戏。 */
+.hero-bar {
+  height: 6rpx;
+  border-radius: 4rpx;
+  background: rgba(0, 0, 0, 0.35);
+  margin-top: 28rpx;
+  overflow: hidden;
+}
+.hero-bar-fill {
+  height: 100%;
+  border-radius: 4rpx;
+  background: #FFFFFF;
+  /* 宽度由 JS 从 0 推到目标，这里负责滚过去 */
+  transition: width 0.9s $ease-out;
+}
+.hero-tip {
+  display: block;
+  margin-top: 16rpx;
+  font-size: 24rpx;
+  color: rgba(255, 255, 255, 0.55);
+  font-weight: $weight-medium;
+}
+
+/* 配角带：四个指标平铺，只靠细分隔线分区，不再各自套卡。
+   与主角卡一大一小、一深一浅，层级关系才立得住。 */
+.strip {
+  display: flex;
+  align-items: stretch;
+  padding: 4rpx 0 0;
+}
+.strip-cell {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8rpx;
+  padding: 12rpx 4rpx;
+}
+.strip-cell + .strip-cell {
+  border-left: 1rpx solid $border-glass;
+}
+.strip-num-row {
+  display: flex;
+  align-items: baseline;
+  gap: 4rpx;
+}
+.strip-num {
+  font-size: 40rpx;
+  font-weight: $weight-heavy;
+  color: $ink;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+.strip-unit {
+  font-size: 20rpx;
+  color: #999999;
+  font-weight: $weight-medium;
+}
+.strip-label {
+  font-size: 20rpx;
+  color: #999999;
+  font-weight: $weight-medium;
+}
+
+/* 区块 */
+.section { padding: 0 0 40rpx; }
+.section-title {
+  font-size: 32rpx;
+  font-weight: 800;
+  color: #1A1A1A;
+  display: block;
+  margin-bottom: 20rpx;
+}
+.card {
+  background: $bg-card;
+  border: 1rpx solid $border-glass;
+  border-radius: $radius-xl;
+  padding: 28rpx;
+}
+
+.empty {
+  height: 300rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #888888;
+  font-size: 24rpx;
+}
+.empty-sub {
+  text-align: center;
+  padding: 24rpx;
+  font-size: 22rpx;
+  color: #888888;
+}
+
+.loading { text-align: center; padding: 100rpx; color: #888888; }
+.error-block {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 140rpx 40rpx;
+}
+.error-tip { font-size: 26rpx; color: #888888; margin-bottom: 32rpx; }
+.error-btn {
+  padding: 20rpx 64rpx;
+  border-radius: 50rpx;
+  background: #1A1A1A;
+  color: #FFFFFF;
+  font-size: 28rpx;
+  font-weight: 700;
+}
 </style>

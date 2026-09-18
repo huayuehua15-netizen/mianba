@@ -23,8 +23,9 @@ exports.login = async (req, res, next) => {
       if (!user) {
         user = await User.create({ openid: 'dev_openid', nickname: '开发者' })
       }
+      // 修复 P1-3：JWT payload 带 tokenVersion，单点作废时让其失效
       const token = jwt.sign(
-        { userId: user._id, openid: user.openid },
+        { userId: user._id, openid: user.openid, tv: user.tokenVersion || 0 },
         config.jwt.secret,
         { expiresIn: config.jwt.expiresIn }
       )
@@ -72,9 +73,10 @@ exports.login = async (req, res, next) => {
       await user.save()
     }
 
-    // 签发 JWT（包含 userId 与 openid，供后续鉴权中间件使用）
+    // 签发 JWT（包含 userId、openid、tokenVersion，供后续鉴权中间件校验）
+    // 修复 P1-3：带 tokenVersion 后，"清空数据/改密码/退出登录"只需 tokenVersion++ 即可作废该用户全部历史 token
     const token = jwt.sign(
-      { userId: user._id, openid },
+      { userId: user._id, openid, tv: user.tokenVersion || 0 },
       config.jwt.secret,
       { expiresIn: config.jwt.expiresIn }
     )

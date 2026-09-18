@@ -56,71 +56,66 @@ onHide(() => {
 </script>
 
 <style lang="scss">
-/* ===== 全局基础：白底马卡龙玻璃 v9 =====
-   1. page 纯白底
-   2. 极淡马卡龙圆形色块层 fixed 撑背景（让玻璃透出彩光）
-   3. 玻璃面板：半透明白 + 1rpx 极浅紫灰描边 + 顶部 1px 高光 + blur
-   4. 无渐变、无 glow、无阴影 */
+/* ============================================================================
+ * 全局基础 —— 单色极简 v22（对标：小鸡专注）
+ * 层次只靠两件事：1rpx hairline 描边 / 浅填充底。禁用重阴影与彩色阴影。
+ * ========================================================================== */
+
+/* 全局统一缓动变量：让按压反馈的进入与回弹同速，避免"跳变" */
 page {
   position: relative;
-  background-color: $bg-page;
+  background-color: $bg-page;         /* 纯白：不可改暖色，否则过度滚动区域露色 */
   color: $text-1;
   font-family: $font-sans;
   font-size: 28rpx;
-  line-height: 1.5;
+  line-height: 1.55;
   -webkit-font-smoothing: antialiased;
-  /* 关键兜底：所有 .page padding-top / nav-bar 依赖这两个 CSS 变量 */
-  --status-bar-height: 44px; /* iPhone X+ 安全值 44px（Android 普遍 24-32px 也够），后续可被 JS 覆盖 */
-  --capsule-width: 87px;       /* 微信胶囊按钮实测宽度 */
-  --capsule-height: 32px;      /* 微信胶囊按钮实测高度 */
+  -webkit-tap-highlight-color: transparent;
+  --status-bar-height: 44px;
+  --capsule-width: 87px;
+  --capsule-height: 32px;
 }
 
-/* 背景层：4 个超大超淡马卡龙色块（fixed），玻璃透出彩光 */
-page::before {
-  content: '';
-  position: fixed;
-  inset: 0;
-  background:
-    radial-gradient(circle at 12% 8%, rgba(255, 181, 197, 0.35) 0%, transparent 32%),
-    radial-gradient(circle at 88% 18%, rgba(168, 216, 255, 0.32) 0%, transparent 36%),
-    radial-gradient(circle at 18% 78%, rgba(200, 182, 255, 0.30) 0%, transparent 38%),
-    radial-gradient(circle at 82% 82%, rgba(255, 233, 192, 0.30) 0%, transparent 36%);
-  pointer-events: none;
-  z-index: 0;
-}
+/* 文本选中/长按不选中（小程序手感） */
+view, text { -webkit-user-select: none; user-select: none; }
 
-/* 工具类（.serif 是衬线巨数字工具类） */
-.serif { font-family: $font-serif; font-weight: $weight-bold; }
+/* ===== 工具类 =====
+ * .serif 为历史命名，现已改为无衬线展示体（宋体在小程序端会发脏，已废弃）。
+ */
+.serif { font-family: $font-display; font-weight: $weight-heavy; }
 .mono  { font-family: $font-mono; font-variant-numeric: tabular-nums; }
+
+/* ===== 展示级字阶（参考 APP：粗体 + 轻微负字距，收紧才显精致） ===== */
+.display-xl { font-size: 88rpx;  font-weight: $weight-heavy; letter-spacing: -2rpx;   line-height: 1.05; color: $text-1; }
+.display-lg { font-size: 64rpx;  font-weight: $weight-heavy; letter-spacing: -1.5rpx; line-height: 1.08; color: $text-1; }
+.display-md { font-size: 48rpx;  font-weight: $weight-bold;  letter-spacing: -1rpx;   line-height: 1.18; color: $text-1; }
+.display-sm { font-size: 36rpx;  font-weight: $weight-bold;  letter-spacing: -0.5rpx; line-height: 1.25; color: $text-1; }
 
 /* ===== 页面骨架 ===== */
 .page-shell {
   position: relative;
   z-index: 1;
   min-height: 100vh;
-  padding: 48rpx 32rpx calc(64rpx + env(safe-area-inset-bottom));
+  padding: $sp-6 $page-padding calc($sp-7 + env(safe-area-inset-bottom));
   box-sizing: border-box;
 }
 
-/* ===== 通用容器 ===== */
-.container {
-  padding: $page-padding;
-}
+.container { padding: $page-padding; }
 
 /* ===== 页头（tab 页统一） ===== */
 .page-head {
   display: flex;
   align-items: flex-end;
   justify-content: space-between;
-  margin-bottom: 48rpx;
+  margin-bottom: $sp-6;
 }
 .page-head-title {
-  font-family: $font-serif;
+  font-family: $font-display;
   font-size: 64rpx;
-  font-weight: $weight-black;
+  font-weight: $weight-heavy;
   color: $text-1;
-  line-height: 1.1;
-  letter-spacing: -2rpx;
+  line-height: 1.08;
+  letter-spacing: -1.5rpx;
 }
 .page-head-meta {
   font-size: 26rpx;
@@ -130,18 +125,18 @@ page::before {
 
 /* ===== 区块标题 ===== */
 .sec-title {
-  font-family: $font-serif;
+  font-family: $font-display;
   font-size: 44rpx;
-  font-weight: $weight-black;
+  font-weight: $weight-heavy;
   color: $text-1;
   line-height: 1.2;
   letter-spacing: -1rpx;
-  margin-bottom: 28rpx;
+  margin-bottom: $sp-4;
 }
 .section-title { /* 旧名兼容 */
-  font-family: $font-serif;
+  font-family: $font-display;
   font-size: 44rpx;
-  font-weight: $weight-black;
+  font-weight: $weight-heavy;
   color: $text-1;
   line-height: 1.2;
   letter-spacing: -1rpx;
@@ -150,67 +145,87 @@ page::before {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  margin-bottom: 28rpx;
+  margin-bottom: $sp-4;
 }
 .sec-title-more {
   font-size: 26rpx;
-  color: $accent;
+  color: $text-3;
 }
 
-/* ===== 玻璃面板（v9 核心） ===== */
-/* 性能铁律：不在 WXSS 用 backdrop-filter——小程序 WebView 对 blur 逐帧重绘开销极大，
-   页面切换卡顿的元凶。玻璃感由「半透明白 + 1rpx 描边 + 顶部高光」仅靠颜色叠层实现，
-   背景彩光由 page::before 的固定色块透出。 */
+/* ===== 面板 / 卡片 =====
+ * 两种层次手段，同一张页面里只选一种，不要混用：
+ *   .glass-panel / .card  → 白底 + 1rpx hairline（有边界感的"容器"）
+ *   .card-flat            → 浅填充无描边（更柔和的"分组"）
+ */
 .glass-panel {
   position: relative;
   background: $bg-card;
   border: 1rpx solid $border-glass;
-  border-radius: $radius-lg;
-  box-shadow: $shadow-card;
-}
-/* 顶部 1px 高光线：玻璃边缘反光 */
-.glass-panel::before {
-  content: '';
-  position: absolute;
-  left: 24rpx;
-  right: 24rpx;
-  top: 0;
-  height: 1rpx;
-  background: rgba(255, 255, 255, 0.85);
-  border-radius: 1rpx;
+  border-radius: $radius-xl;
 }
 
 .card {
   @extend .glass-panel;
   padding: $card-padding;
-  margin-bottom: 24rpx;
+  margin-bottom: $sp-4;
 }
 
 .card-section {
   @extend .glass-panel;
   padding: $card-padding;
-  margin-bottom: 24rpx;
+  margin-bottom: $sp-4;
 }
 
-/* 底部固定栏：玻璃板 + 顶部描边 */
+/* 浅填充卡：无描边，参考 APP 的"轻分组" */
+.card-flat {
+  background: $bg-muted;
+  border-radius: $radius-xl;
+  padding: $card-padding;
+  margin-bottom: $sp-4;
+}
+
+/* 底部固定栏 */
 .glass {
-  background: rgba(255, 255, 255, 0.78);
+  background: #FFFFFF;
   border-top: 1rpx solid $border-glass;
   border-radius: 0;
 }
 
+/* 底部抽屉 */
+.sheet {
+  background: $bg-card;
+  border-radius: $radius-2xl $radius-2xl 0 0;
+  box-shadow: $shadow-sheet;
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+/* 图标底座（参考 APP 的小方块图标容器） */
+.icon-tile {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 72rpx;
+  height: 72rpx;
+  border-radius: $radius-md;
+  background: $bg-fill;
+  flex-shrink: 0;
+}
+.icon-tile.lg { width: 96rpx; height: 96rpx; border-radius: $radius-lg; }
+.icon-tile.ink { background: $ink; }
+.icon-tile .tile-icon { width: 40rpx; height: 40rpx; }
+
 /* ===== 信息图数据卡 ===== */
 .stat-card {
   @extend .glass-panel;
-  padding: 28rpx 24rpx;
+  padding: $sp-4 $sp-3;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
 }
 .stat-card-num {
-  font-family: $font-serif;
+  font-family: $font-display;
   font-size: 64rpx;
-  font-weight: $weight-black;
+  font-weight: $weight-heavy;
   color: $text-1;
   line-height: 1;
   font-variant-numeric: tabular-nums;
@@ -221,119 +236,117 @@ page::before {
 .stat-card-label {
   font-size: 22rpx;
   color: $text-3;
-  margin-top: 12rpx;
+  margin-top: $sp-2;
   font-weight: $weight-medium;
-  letter-spacing: 0.5rpx;
 }
 
-/* ===== 按钮（v9：主按钮浅紫填色，副按钮白底浅紫描边，禁渐变/禁 glow） ===== */
+/* ===== 按钮 =====
+ * 参考 APP：主按钮纯黑实底方圆形，字重 700，无阴影、无字距（中文加字距会显松散）。
+ */
 .btn {
   display: flex;
   align-items: center;
   justify-content: center;
-  height: 96rpx;
-  border-radius: $radius-xl;
+  height: 104rpx;
+  border-radius: $radius-btn;
   font-size: 32rpx;
   font-weight: $weight-bold;
-  letter-spacing: 4rpx;
-  transition: opacity $motion-fast $ease-smooth;
+  letter-spacing: 0;
+  transition: opacity $motion-fast $ease-out, transform $motion-fast $ease-out, background-color $motion-fast $ease-out;
 }
-.btn:active {
-  opacity: 0.7;
-  transform: scale(0.985);
-}
+.btn:active { opacity: 0.72; transform: scale(0.975); }
 
-/* 主按钮：浅紫实底 + 极浅浮起阴影 */
+/* 主按钮：纯黑实底 */
 .btn-primary {
-  background: $accent;
+  background: $ink;
   color: #FFFFFF;
-  box-shadow: $shadow-pop;
-}
-.btn-primary.disabled {
-  background: rgba(200, 182, 255, 0.4);
-  color: #FFFFFF;
-  opacity: 0.6;
   box-shadow: none;
 }
-
-/* 强调按钮：奶黄 */
-.btn-accent {
-  background: $cream;
-  color: $text-1;
-  box-shadow: 0 4rpx 16rpx rgba(255, 217, 160, 0.4);
+.btn-primary.disabled {
+  background: $bg-fill-strong;
+  color: $text-4;
+  box-shadow: none;
+  transform: none;
 }
 
-/* 玻璃副按钮：白底 + 极浅紫描边 */
+/* 次要按钮：浅填充，无描边（参考 APP 的次级操作） */
 .btn-secondary {
-  background: $bg-card;
-  color: $text-1;
-  border: 1rpx solid $border-glass-strong;
+  background: $bg-fill;
+  color: $ink;
+}
+.btn-secondary:active { background: $bg-fill-strong; }
+
+/* 描边按钮：白底 + hairline（参考 APP 的"左滑取消"类弱操作） */
+.btn-outline {
+  background: transparent;
+  color: $text-2;
+  border: 1rpx solid $border-glass;
+  letter-spacing: 0;
 }
 
-/* 次级入口 */
 .btn-soft {
   background: $accent-soft;
   color: $accent;
-  border: 1rpx solid transparent;
 }
 
-/* 矮按钮 */
-.btn-sm {
-  height: 72rpx;
-  font-size: 28rpx;
-  letter-spacing: 2rpx;
-  border-radius: $radius-md;
+.btn-accent {
+  background: $ink;
+  color: #FFFFFF;
+  box-shadow: none;
 }
 
-/* 文字按钮 */
+.btn-sm { height: 80rpx; font-size: 28rpx; border-radius: $radius-btn; }
+.btn-lg { height: 112rpx; font-size: 34rpx; }
+
 .btn-ghost {
   background: transparent;
-  color: $accent;
+  color: $text-3;
   font-size: 28rpx;
   letter-spacing: 0;
   height: auto;
-  padding: 8rpx 0;
+  padding: $sp-2 0;
 }
 
-/* ===== 按压反馈 ===== */
+/* ===== 按压反馈（全站唯一实现，页面不得再各自覆写） =====
+ * 进入有过渡；配合基础类上的 transition，回弹同速 → 手感一致不生硬。
+ */
 .hover-press {
-  opacity: 0.7;
-  transform: scale(0.98);
-  transition: all $motion-fast $ease-smooth;
+  opacity: 0.72;
+  transform: scale(0.975);
+  transition: opacity $motion-fast $ease-out, transform $motion-fast $ease-out;
 }
 
-/* ===== 选择芯片（玻璃 + 浅紫选中） ===== */
+/* ===== 选择芯片 ===== */
 .chip {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  height: 72rpx;
-  padding: 0 32rpx;
+  height: 68rpx;
+  padding: 0 $sp-4;
   border-radius: $radius-pill;
-  background: $bg-card;
-  border: 1rpx solid $border-glass;
+  background: $bg-fill;
   color: $text-2;
-  font-size: 28rpx;
-  transition: all $motion-fast $ease-smooth;
+  font-size: 26rpx;
+  font-weight: $weight-medium;
+  transition: background-color $motion-fast $ease-out, color $motion-fast $ease-out;
 }
-.chip:active { opacity: 0.7; }
 .chip.active {
-  background: $accent;
+  background: $ink;
   color: #FFFFFF;
   font-weight: $weight-bold;
-  border-color: transparent;
-  box-shadow: $shadow-pop;
 }
 
 /* ===== 列表行 ===== */
 .list-row {
   display: flex;
   align-items: center;
-  padding: 32rpx 0;
+  padding: $sp-4 0;
+  min-height: 104rpx;
+  box-sizing: border-box;
   border-bottom: 1rpx solid $border-glass;
+  transition: opacity $motion-fast $ease-out;
 }
 .list-row:last-child { border-bottom: none; }
-.list-row:active { opacity: 0.7; }
 .list-row-main { flex: 1; min-width: 0; }
 .list-row-title {
   font-size: 32rpx;
@@ -348,62 +361,36 @@ page::before {
   line-height: 1.4;
 }
 .list-row-value {
-  font-family: $font-serif;
+  font-family: $font-display;
   font-size: 32rpx;
   font-weight: $weight-bold;
   color: $text-1;
-  margin-left: 24rpx;
+  margin-left: $sp-3;
+  font-variant-numeric: tabular-nums;
 }
 .list-row-arrow {
-  font-size: 40rpx;
+  font-size: 34rpx;
   color: $text-4;
   margin-left: 12rpx;
   line-height: 1;
+  font-weight: $weight-regular;
 }
 
-/* ===== 输入框（玻璃） ===== */
+/* ===== 输入框（浅填充无描边，参考 APP 做法） ===== */
 .input-field {
   background: $input-bg;
-  border: 1rpx solid $border-glass;
   border-radius: $radius-md;
-  height: 96rpx;
-  padding: 0 32rpx;
+  height: 104rpx;
+  padding: 0 $sp-4;
   font-size: 30rpx;
   color: $text-1;
 }
 
 /* ===== 巨数字 ===== */
-.num-hero {
-  font-family: $font-serif;
-  font-size: 120rpx;
-  font-weight: $weight-black;
-  color: $text-1;
-  line-height: 1;
-  font-variant-numeric: tabular-nums;
-  letter-spacing: -4rpx;
-}
-.num-xl {
-  font-family: $font-serif;
-  font-size: 88rpx;
-  font-weight: $weight-black;
-  color: $text-1;
-  line-height: 1.05;
-  font-variant-numeric: tabular-nums;
-  letter-spacing: -2rpx;
-}
-.num-lg {
-  font-family: $font-serif;
-  font-size: 56rpx;
-  font-weight: $weight-black;
-  color: $text-1;
-  line-height: 1.1;
-  font-variant-numeric: tabular-nums;
-}
-.num-label {
-  font-size: 22rpx;
-  color: $text-3;
-  margin-top: 12rpx;
-}
+.num-hero { font-family: $font-display; font-size: 120rpx; font-weight: $weight-heavy; color: $text-1; line-height: 1;   font-variant-numeric: tabular-nums; letter-spacing: -4rpx; }
+.num-xl   { font-family: $font-display; font-size: 88rpx;  font-weight: $weight-heavy; color: $text-1; line-height: 1.05; font-variant-numeric: tabular-nums; letter-spacing: -2rpx; }
+.num-lg   { font-family: $font-display; font-size: 56rpx;  font-weight: $weight-heavy; color: $text-1; line-height: 1.1;  font-variant-numeric: tabular-nums; }
+.num-label { font-size: 22rpx; color: $text-3; margin-top: 12rpx; }
 
 /* ===== 文本省略 ===== */
 .text-ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -414,41 +401,43 @@ page::before {
   overflow: hidden;
 }
 
-/* ===== 标签徽章（马卡龙浅色系） ===== */
+/* ===== 标签徽章（默认走胶囊，与 chip 同语言） ===== */
 .tag {
   display: inline-flex;
   align-items: center;
-  padding: 6rpx 16rpx;
-  border-radius: $radius-sm;
+  padding: 6rpx 20rpx;
+  border-radius: $radius-pill;
   font-size: 22rpx;
   line-height: 1.5;
   font-weight: $weight-medium;
 }
-.tag-default { background: rgba(0, 0, 0, 0.04); color: $text-3; }
+.tag-default { background: $bg-fill; color: $text-3; }
 .tag-ink { background: $ink; color: #FFFFFF; }
 .tag-primary { background: $accent-soft; color: $accent; }
-.tag-success { background: $success-soft; color: #3F9466; }
-.tag-warning { background: $warning-soft; color: #A87D2A; }
-.tag-danger { background: $danger-soft; color: #C8526B; }
+.tag-success { background: $success-soft; color: $success-deep; }
+.tag-warning { background: $warning-soft; color: $warning-deep; }
+.tag-danger { background: $danger-soft; color: $danger-deep; }
 .tag-accent { background: $accent-soft; color: $accent; }
 
-/* ===== 状态小圆点 ===== */
+/* ===== 状态小圆点（单色阶，不再引入蓝色） ===== */
 .status-dot {
   display: inline-flex;
   align-items: center;
   gap: 8rpx;
   font-size: 22rpx;
+  color: $text-3;
 }
 .status-dot::before {
   content: '';
   width: 12rpx;
   height: 12rpx;
   border-radius: 50%;
+  background: $text-4;
 }
 .status-dot.completed { color: $text-2; }
-.status-dot.completed::before { background: $accent; }
-.status-dot.in_progress { color: #5A8FB0; }
-.status-dot.in_progress::before { background: $blue; }
+.status-dot.completed::before { background: $ink; }
+.status-dot.in_progress { color: $text-2; }
+.status-dot.in_progress::before { background: $mauve; }
 .status-dot.interrupted { color: $text-3; }
 .status-dot.interrupted::before { background: $text-4; }
 
@@ -456,32 +445,30 @@ page::before {
 .pill-badge {
   display: inline-flex;
   align-items: center;
-  padding: 6rpx 18rpx;
-  border-radius: $radius-sm;
+  padding: 6rpx 20rpx;
+  border-radius: $radius-pill;
   font-size: 22rpx;
   line-height: 1.5;
   font-weight: $weight-medium;
 }
 .pill-badge.ink { background: $ink; color: #FFFFFF; }
 .pill-badge.accent { background: $accent-soft; color: $accent; }
-.pill-badge.muted { background: rgba(0, 0, 0, 0.04); color: $text-3; }
+.pill-badge.muted { background: $bg-fill; color: $text-3; }
 
-/* ===== 入场动效 ===== */
+/* ===== 入场动效（位移克制到 12rpx，参考 APP 不会大位移"飘入"） ===== */
 @keyframes fadeUp {
-  from { opacity: 0; transform: translateY(20rpx); }
-  to { opacity: 1; transform: none; }
+  from { opacity: 0; transform: translateY(12rpx); }
+  to   { opacity: 1; transform: none; }
 }
 
-.anim-in {
-  animation: fadeUp $motion-base $ease-smooth both;
-}
+.anim-in { animation: fadeUp $motion-base $ease-out both; }
 
-.anim-in.d1 { animation-delay: 0.04s; }
-.anim-in.d2 { animation-delay: 0.08s; }
-.anim-in.d3 { animation-delay: 0.12s; }
-.anim-in.d4 { animation-delay: 0.16s; }
-.anim-in.d5 { animation-delay: 0.20s; }
-.anim-in.d6 { animation-delay: 0.24s; }
+.anim-in.d1 { animation-delay: 0.03s; }
+.anim-in.d2 { animation-delay: 0.06s; }
+.anim-in.d3 { animation-delay: 0.09s; }
+.anim-in.d4 { animation-delay: 0.12s; }
+.anim-in.d5 { animation-delay: 0.15s; }
+.anim-in.d6 { animation-delay: 0.18s; }
 
 /* ===== 加载/思考动画 ===== */
 @keyframes waveDot {
@@ -489,9 +476,9 @@ page::before {
   40% { transform: scale(1); opacity: 1; }
 }
 
-/* 骨架屏（白底浅紫灰） */
+/* 骨架屏（中性灰，不带紫调） */
 .skeleton {
-  background: rgba(200, 182, 255, 0.2);
+  background: $bg-fill;
   border-radius: $radius-sm;
 }
 
@@ -504,11 +491,11 @@ page::before {
 
 .page-padding { padding-left: $page-padding; padding-right: $page-padding; }
 
-/* 底部分隔线 */
+/* 分隔线 */
 .subtle-border {
   border-top: 1rpx solid $border-glass;
-  padding-top: 20rpx;
-  margin-top: 20rpx;
+  padding-top: $sp-3;
+  margin-top: $sp-3;
 }
 
 /* 顶部圆角分隔条 */
@@ -517,11 +504,10 @@ page::before {
   border-top-right-radius: $radius-xl;
 }
 
-/* ===== segmented（玻璃 + 浅紫滑块，无渐变） ===== */
+/* ===== segmented ===== */
 .seg-bar {
   display: flex;
-  background: $bg-card;
-  border: 1rpx solid $border-glass;
+  background: $bg-fill;
   border-radius: $radius-pill;
   padding: 6rpx;
 }
@@ -532,13 +518,12 @@ page::before {
   font-size: 26rpx;
   color: $text-2;
   border-radius: $radius-pill;
-  transition: all $motion-fast $ease-smooth;
+  transition: background-color $motion-fast $ease-out, color $motion-fast $ease-out;
 }
 .seg-item.active {
-  background: $accent;
+  background: $ink;
   color: #FFFFFF;
   font-weight: $weight-semibold;
-  box-shadow: $shadow-pop;
 }
 
 /* 尊重系统的减弱动效偏好 */

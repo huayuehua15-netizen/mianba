@@ -14,14 +14,20 @@
  * 不依赖 echarts，避免小程序端 DOM API 缺失导致的运行时错误。
  * option 结构与 utils/charts.js 中 getRadarOption / getLineOption 的返回值对齐。
  *
- * v9 设计：白底 + 马卡龙色（主黑 #3A3A52 描边/字，浅紫 #C8B6FF 主色，浅紫灰 rgba(200,182,255,.15) 网格）。
+ * v22 设计：单色极简（Canvas 无法读取 SCSS 变量，色值必须与 uni.scss 手工保持一致）。
+ * 主色/轴线 = #1A1A1A，网格 = #EBEBEB（hairline），次要文字 = #888888。
+ * 填充一律用黑色低透明度，禁止彩色与渐变。
  */
 import { ref, onMounted, watch, getCurrentInstance } from 'vue'
 
-const INK = '#3A3A52'
-const ACCENT = '#C8B6FF'
-const GRID = 'rgba(200,182,255,0.18)'
-const TEXT_3 = 'rgba(142,138,163,0.95)'
+/* 与 uni.scss 单色板对齐：改动此处须同步 uni.scss 的 $ink / $border-glass / $mauve */
+const INK = '#1A1A1A'
+const ACCENT = '#1A1A1A'
+const GRID = '#EBEBEB'
+const GRID_SOFT = 'rgba(0,0,0,0.04)'
+const AREA_FILL = 'rgba(26,26,26,0.06)'
+const POLY_FILL = 'rgba(26,26,26,0.08)'
+const TEXT_3 = '#888888'
 
 const props = defineProps({
   option: { type: Object, required: true },
@@ -69,13 +75,57 @@ const drawRadar = (ctx, w, h, option) => {
   const n = indicator.length
   const cx = w / 2
   const cy = h / 2 + 6
-  const radius = Math.min(w, h) / 2 - 44
   const split = 5
   const angleOf = (i) => -Math.PI / 2 + (2 * Math.PI * i) / n
   const pointAt = (i, r) => ({
     x: cx + Math.cos(angleOf(i)) * r,
     y: cy + Math.sin(angleOf(i)) * r
   })
+
+  /* 标签宽度各不相同（「结构完整性」5 字 vs「流畅度」3 字），先量出来才好留位置 */
+  const FONT = '500 12px sans-serif'
+  ctx.font = FONT
+  const halfW = indicator.map((ind) => Math.max(6, (ctx.measureText(ind.name || '').width || 12) / 2))
+  const hh = 8        // 12px 字号半高（含一点余量）
+  const gap = 10      // 标签与最外圈网格之间要求的净空
+
+  /* 标签沿轴外推，直到「文字矩形离圆心」≥ radius + gap，返回最终径向距离。
+   * 旧实现固定 radius+16 居中：宽标签横向铺开后，朝圆心的那一角反而比顶点
+   * 更靠近圆心，于是多边形顶点戳进了文字里（上方两个顶点近水平，最明显）。 */
+  const labelDist = (i, radius) => {
+    const ang = angleOf(i)
+    const cos = Math.cos(ang), sin = Math.sin(ang)
+    const hw = halfW[i]
+    const need = radius + gap
+    let L = need + hh
+    for (let step = 0; step < 80; step++) {
+      const nx = Math.max(0, Math.abs(L * cos) - hw)
+      const ny = Math.max(0, Math.abs(L * sin) - hh)
+      if (Math.hypot(nx, ny) >= need) break
+      L += 2
+    }
+    return L
+  }
+
+  /* 自适应半径：窄屏遇上长标签时，标签既要不压图、又不能出画布，只能缩小图。
+   * 从大往小试，直到所有标签都放得下——这是唯一两全的几何解。 */
+  let radius = Math.min(w, h) / 2 - 40
+  for (let trial = 0; trial < 24; trial++) {
+    let allFit = true
+    for (let i = 0; i < n; i++) {
+      const ang = angleOf(i)
+      const L = labelDist(i, radius)
+      const x = cx + Math.cos(ang) * L
+      const y = cy + Math.sin(ang) * L
+      if (x - halfW[i] < 4 || x + halfW[i] > w - 4 || y - hh < 4 || y + hh > h - 4) {
+        allFit = false
+        break
+      }
+    }
+    if (allFit) break
+    radius -= 4
+    if (radius < 32) break
+  }
 
   // 分层网格多边形（极浅灰描边）
   for (let k = split; k >= 1; k--) {
@@ -86,7 +136,7 @@ const drawRadar = (ctx, w, h, option) => {
         i === 0 ? c.moveTo(p.x, p.y) : c.lineTo(p.x, p.y)
       })
       c.closePath()
-    }, k === split ? GRID : 'rgba(200,182,255,0.08)', 1)
+    }, k === split ? GRID : GRID_SOFT, 1)
   }
 
   // 轴线
@@ -109,7 +159,7 @@ const drawRadar = (ctx, w, h, option) => {
       i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)
     })
     ctx.closePath()
-    ctx.fillStyle = 'rgba(200,182,255,0.28)'
+    ctx.fillStyle = POLY_FILL
     ctx.fill()
     ctx.strokeStyle = INK
     ctx.lineWidth = 2
@@ -126,14 +176,14 @@ const drawRadar = (ctx, w, h, option) => {
     })
   }
 
-  // 维度标签
+  // 维度标签（按各自字宽外推，保证不压最外圈顶点）
   ctx.fillStyle = INK
-  ctx.font = '12px sans-serif'
+  ctx.font = FONT
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
   indicator.forEach((ind, i) => {
     const name = ind.name || ''
-    const p = pointAt(i, radius + 16)
+    const p = pointAt(i, labelDist(i, radius))
     ctx.fillText(name, p.x, p.y)
   })
 }
@@ -186,7 +236,7 @@ const drawLine = (ctx, w, h, option) => {
   ctx.lineTo(pad.left + step * (n - 1), pad.top + plotH)
   ctx.lineTo(pad.left, pad.top + plotH)
   ctx.closePath()
-  ctx.fillStyle = 'rgba(200,182,255,0.18)'
+  ctx.fillStyle = AREA_FILL
   ctx.fill()
 
   if (n <= 15) {

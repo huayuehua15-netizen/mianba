@@ -1,13 +1,15 @@
 <template>
   <view class="page">
+    <!-- 状态栏占位 -->
+    <view class="status-bar" :style="{ height: statusBar + 'px' }"></view>
+
     <!-- 问候头部 -->
-    <view class="header">
+    <view class="header anim-in">
       <view class="user-info" @click="onUserInfoTap">
         <image class="avatar" :src="userStore.userInfo?.avatar_url || '/static/default-avatar.png'" mode="aspectFill" @error="onAvatarError" />
         <view class="user-detail">
           <text class="greeting">{{ greeting }}，{{ userStore.userInfo?.nickname || '同学' }}</text>
           <view class="streak-row" v-if="userStore.isLoggedIn">
-            <image class="streak-icon" :src="ICONS.calendar" mode="aspectFit" v-if="userStore.stats?.streak_days" />
             <text class="streak" v-if="userStore.stats?.streak_days">已连续练习 {{ userStore.stats.streak_days }} 天</text>
             <text class="streak muted" v-else>今天也来练习一题吧</text>
           </view>
@@ -20,7 +22,7 @@
     </view>
 
     <!-- 继续上次面试 -->
-    <view class="resume-card" v-if="resumeInfo" @click="goResume">
+    <view class="resume-card anim-in d1" v-if="resumeInfo" @click="goResume">
       <view class="resume-icon">
         <image class="resume-icon-img" :src="ICONS.mic" mode="aspectFit" />
       </view>
@@ -32,7 +34,7 @@
     </view>
 
     <!-- 核心数据四格 -->
-    <view class="stats-card glass-panel">
+    <view class="stats-card anim-in d2">
       <view class="stat-item">
         <text class="stat-num">{{ userStore.stats?.total_interviews || 0 }}</text>
         <text class="stat-label">面试次数</text>
@@ -54,19 +56,23 @@
       </view>
     </view>
 
-    <!-- 主操作区 -->
-    <view class="action-area">
-      <view class="main-btn" @click="goToConfig">
-        <image class="main-btn-icon" :src="ICONS.mic" mode="aspectFit" />
-        <text class="btn-text">开始面试</text>
+    <!-- 主操作区：两个按钮都挂全局 .btn 拿几何（104rpx 高 / $radius-btn 方圆），
+         只靠「实底 / 描边」区分主次。 -->
+    <view class="action-area anim-in d3">
+      <view class="btn main-btn" @click="goToConfig">
+        <view class="main-btn-chip">
+          <image class="main-btn-chip-icon" :src="ICONS['mic-white']" mode="aspectFit" />
+        </view>
+        <text class="main-btn-text">开始面试</text>
       </view>
-      <view class="btn-secondary" @click="goToQuickPractice">
-        <text class="btn-text">快速练习（单题）</text>
+      <view class="btn sub-btn" @click="goToQuickPractice">
+        <text class="sub-btn-text">快速练习</text>
+        <text class="sub-btn-tag">单题</text>
       </view>
     </view>
 
     <!-- 热门岗位 -->
-    <view class="section" v-if="hotPositions.length > 0">
+    <view class="section anim-in d4" v-if="hotPositions.length > 0">
       <view class="section-header">
         <text class="section-title">热门岗位</text>
         <text class="section-more" @click="goToPositions">岗位库</text>
@@ -88,7 +94,7 @@
     </view>
 
     <!-- 最近面试记录 -->
-    <view class="section" v-if="recentInterviews.length > 0">
+    <view class="section anim-in d5" v-if="recentInterviews.length > 0">
       <view class="section-header">
         <text class="section-title">最近面试</text>
         <text class="section-more" @click="goToHistory">查看全部</text>
@@ -101,14 +107,13 @@
       />
     </view>
 
-    <!-- 空状态 -->
     <empty-state v-if="recentInterviews.length === 0" text="还没有面试记录，来一场真实的模拟面试吧" />
   </view>
 </template>
 
 <script setup>
 import { ref, computed, onMounted } from 'vue'
-import { onShow, onPullDownRefresh } from '@dcloudio/uni-app'
+import { onShow, onPullDownRefresh, onShareAppMessage } from '@dcloudio/uni-app'
 import { useUserStore } from '@/store/modules/user'
 import InterviewCard from '@/components/interview-card/interview-card.vue'
 import EmptyState from '@/components/empty-state/empty-state.vue'
@@ -118,11 +123,18 @@ import { getInterviewProgress } from '@/utils/interview'
 import { ICONS } from '@/utils/svg-icons'
 
 const userStore = useUserStore()
+
+const statusBar = ref(44)
+const initStatusBar = () => {
+  try {
+    const win = typeof uni.getWindowInfo === 'function' ? uni.getWindowInfo() : uni.getSystemInfoSync()
+    statusBar.value = win.statusBarHeight || 44
+  } catch (e) {}
+}
 const recentInterviews = ref([])
 const hotPositions = ref([])
 const resumeInfo = ref(null)
 
-// 按时间段问候
 const greeting = computed(() => {
   const h = new Date().getHours()
   if (h < 6) return '夜深了'
@@ -137,7 +149,7 @@ const practiceHours = computed(() => {
   return Math.round(minutes / 60) || 0
 })
 
-const onAvatarError = () => { /* 头像加载失败静默，image 组件有默认占位 */ }
+const onAvatarError = () => {}
 
 const loadResume = () => {
   const saved = getInterviewProgress()
@@ -151,8 +163,6 @@ const loadResume = () => {
 const loadData = async () => {
   try {
     if (!userStore.isLoggedIn) {
-      // 退出登录标记期间不给未登录用户静默自动登录（wxLogin 内部处理标记）；
-      // 等用户显式点击「点击登录」再登。未登录时首页只展示引导，不发业务请求。
       const res = await userStore.wxLogin()
       if (!res && !userStore.isLoggedIn) return
     }
@@ -162,7 +172,6 @@ const loadData = async () => {
       getPositions({})
     ])
     recentInterviews.value = interviewRes.value?.list || []
-    // 精选前 4 个岗位（按接口默认 sort_order 排序）
     const list = positionRes.value || []
     hotPositions.value = list.slice(0, 4)
   } catch (e) {
@@ -171,7 +180,6 @@ const loadData = async () => {
   loadResume()
 }
 
-// 未登录时点头像区 = 登录；已登录时点击无操作（昵称编辑入口在看板/我的页）
 const onUserInfoTap = () => {
   if (userStore.isLoggedIn) return
   uni.showLoading({ title: '登录中...', mask: true })
@@ -186,15 +194,15 @@ const goToQuickPractice = () => uni.navigateTo({ url: '/pages/quick-practice/ind
 const goToHistory = () => uni.switchTab({ url: '/pages/history/index' })
 const goToPositions = () => uni.navigateTo({ url: '/pages/positions/index' })
 const goToDetail = (id) => uni.navigateTo({ url: `/pages/history-detail/index?id=${id}` })
-// 进行中的面试：直接进面试页，由该页恢复进度
 const goResume = () => uni.navigateTo({ url: '/pages/interview/index' })
-// 热门岗位直接开练：携带岗位信息跳到配置页，省去重新选岗
 const startFromHot = (pos) => {
   uni.setStorageSync('quick_position', JSON.stringify({ name: pos.name, id: pos._id }))
-  uni.navigateTo({ url: '/pages/interview-config/index?auto=1' })
+  uni.navigateTo({ url: '/pages/interview-config/index' })
 }
+const goSettings = () => uni.navigateTo({ url: '/pages/settings/index' })
 
-onMounted(() => { /* 占位：数据加载统一走 onShow（tab 切回即刷新，避免数据陈旧） */ })
+onMounted(() => { initStatusBar() })
+onShareAppMessage(() => ({ title: '面霸AI · AI 模拟面试，随时开练', path: '/pages/index/index' }))
 onShow(loadData)
 onPullDownRefresh(async () => {
   await loadData()
@@ -205,16 +213,18 @@ onPullDownRefresh(async () => {
 <style lang="scss" scoped>
 .page {
   min-height: 100vh;
-  padding: calc(var(--status-bar-height) + 24rpx) 32rpx 48rpx;
-  background: $bg-page;
+  padding: 0 48rpx 48rpx;
+  background: #FFFFFF;
 }
+.page::before { display: none; }
+.status-bar { width: 100%; flex-shrink: 0; }
 
 /* ===== 顶部问候 ===== */
 .header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 20rpx 4rpx 28rpx;
+  padding: 16rpx 4rpx 28rpx;
 }
 .user-info { display: flex; align-items: center; flex: 1; min-width: 0; }
 .avatar {
@@ -222,44 +232,45 @@ onPullDownRefresh(async () => {
   height: 96rpx;
   border-radius: 50%;
   margin-right: 20rpx;
-  background: $accent-soft;
+  background: #F5F5F5;
   flex-shrink: 0;
-  border: 3rpx solid rgba(200, 182, 255, 0.4);
+  border: 3rpx solid #1A1A1A;
 }
 .user-detail { display: flex; flex-direction: column; min-width: 0; }
-.greeting { font-size: 36rpx; font-weight: $weight-black; color: $ink; letter-spacing: -0.5rpx; }
-.daily-row { display: flex; align-items: center; margin-top: 8rpx; gap: 8rpx; }
-.streak-icon { width: 26rpx; height: 26rpx; }
-.streak { font-size: 23rpx; color: $accent-deep; }
-.streak.muted { color: $text-3; }
+.greeting { font-size: 36rpx; font-weight: 800; color: #1A1A1A; letter-spacing: -0.5rpx; }
+.streak-row { display: flex; align-items: center; margin-top: 8rpx; gap: 8rpx; }
+.streak { font-size: 23rpx; color: #1A1A1A; }
+.streak.muted { color: #888888; }
 .header-settings {
+  transition: opacity $motion-fast $ease-out, transform $motion-fast $ease-out, background-color $motion-fast $ease-out;
   width: 72rpx;
   height: 72rpx;
   border-radius: 50%;
-  background: rgba(200, 182, 255, 0.15);
+  background: #F5F5F5;
   display: flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
 }
+.header-settings:active { background: $bg-fill-strong; }
 .settings-icon { width: 36rpx; height: 36rpx; }
 
 /* ===== 继续上次面试 ===== */
 .resume-card {
+  transition: opacity $motion-fast $ease-out, transform $motion-fast $ease-out, background-color $motion-fast $ease-out;
   display: flex;
   align-items: center;
   padding: 24rpx 28rpx;
   margin-bottom: 20rpx;
-  border-radius: $radius-lg;
-  background: rgba(168, 216, 255, 0.18);
-  border: 1rpx solid rgba(168, 216, 255, 0.45);
+  border-radius: $radius-xl;
+  background: #1A1A1A;
 }
-.resume-card:active { opacity: 0.7; }
+.resume-card:active { opacity: 0.6; }
 .resume-icon {
   width: 72rpx;
   height: 72rpx;
-  border-radius: 24rpx;
-  background: rgba(168, 216, 255, 0.35);
+  border-radius: $radius-md;
+  background: #FFFFFF;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -268,15 +279,15 @@ onPullDownRefresh(async () => {
 }
 .resume-icon-img { width: 38rpx; height: 38rpx; }
 .resume-main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
-.resume-title { font-size: 30rpx; font-weight: $weight-bold; color: $ink; }
-.resume-sub { font-size: 23rpx; color: $text-3; margin-top: 6rpx; }
+.resume-title { font-size: 30rpx; font-weight: 700; color: #FFFFFF; }
+.resume-sub { font-size: 23rpx; color: #888888; margin-top: 6rpx; }
 .resume-btn {
   padding: 12rpx 32rpx;
   border-radius: $radius-pill;
-  background: $accent;
-  color: #fff;
+  background: #FFFFFF;
+  color: #1A1A1A;
   font-size: 26rpx;
-  font-weight: $weight-semibold;
+  font-weight: 700;
 }
 
 /* ===== 数据四格 ===== */
@@ -285,72 +296,106 @@ onPullDownRefresh(async () => {
   align-items: center;
   padding: 30rpx 20rpx;
   margin-bottom: 24rpx;
+  background: $bg-card;
+  border: 1rpx solid $border-glass;
+  border-radius: $radius-xl;
 }
 .stat-item { flex: 1; display: flex; flex-direction: column; align-items: center; }
-.stat-num { font-size: 40rpx; font-weight: $weight-black; color: $ink; line-height: 1.1; font-variant-numeric: tabular-nums; }
-.stat-unit { font-size: 20rpx; color: $text-2; font-weight: $weight-regular; }
-.stat-label { font-size: 21rpx; color: $text-3; margin-top: 8rpx; }
-.stat-divider { width: 1rpx; height: 56rpx; background: $border-glass; }
+.stat-num { font-size: 40rpx; font-weight: 900; color: #1A1A1A; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.stat-unit { font-size: 20rpx; color: #888888; font-weight: 400; }
+.stat-label { font-size: 21rpx; color: #888888; margin-top: 8rpx; }
+.stat-divider { width: 1rpx; height: 56rpx; background: #EBEBEB; }
 
 /* ===== 主操作区 ===== */
-.action-area { margin-bottom: 32rpx; }
+.action-area { margin-bottom: $sp-4; }
+
+/* 主按钮：黑键的立体感来自三样东西（均不引入彩色）——
+ *   ① 纵向明度渐变 #333→#161616：黑键自己的受光面（顶部微亮、底部沉下去）
+ *   ② 内亮边：全周 1rpx rgba(255,255,255,.13) + 顶部 2rpx rgba(255,255,255,.30)，
+ *      相当于给键加一圈"倒角高光"
+ *   ③ 落影 0 20rpx 48rpx rgba(26,26,26,.30)：让它明确浮在页面之上
+ * 图标装进 56rpx 半透明白圆（mic 在 44rpx 框里只是几根细线，撑不起 104rpx 高的键）。 */
 .main-btn {
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(180deg, #333333 0%, #161616 100%);
+  color: #FFFFFF;
+  gap: 14rpx;
+  margin-bottom: $sp-3;
+  box-shadow:
+    inset 0 0 0 1rpx rgba(255, 255, 255, 0.13),
+    inset 0 2rpx 0 rgba(255, 255, 255, 0.30),
+    0 20rpx 48rpx rgba(26, 26, 26, 0.30);
+}
+.main-btn-chip {
+  width: 56rpx;
+  height: 56rpx;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.14);
+  box-shadow: inset 0 2rpx 0 rgba(255, 255, 255, 0.22);
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 12rpx;
-  height: 100rpx;
-  margin-bottom: 20rpx;
-  background: $accent;
-  color: #fff;
-  border-radius: $radius-lg;
-  box-shadow: $shadow-pop;
+  flex-shrink: 0;
 }
-.main-btn:active { opacity: 0.85; }
-.main-btn-icon { width: 44rpx; height: 44rpx; }
-.btn-text { font-size: 32rpx; font-weight: $weight-semibold; letter-spacing: 2rpx; }
-.btn-secondary {
-  background: $bg-muted;
-  color: $accent;
-  border-radius: $radius-lg;
-  height: 84rpx;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 28rpx;
-  font-weight: $weight-medium;
-  border: 1rpx solid $border-glass;
+.main-btn-chip-icon { width: 30rpx; height: 30rpx; }
+.main-btn:active {
+  opacity: 0.88;
+  transform: scale(0.98);
+  box-shadow:
+    inset 0 0 0 1rpx rgba(255, 255, 255, 0.13),
+    inset 0 2rpx 0 rgba(255, 255, 255, 0.30),
+    0 8rpx 20rpx rgba(26, 26, 26, 0.30);
 }
-.btn-secondary:active { opacity: 0.7; }
+.main-btn-text { color: #FFFFFF; font-size: 32rpx; font-weight: $weight-bold; }
+
+/* 副按钮：白键的体积感靠双层投影（贴地的一层 + 悬浮的一层），
+ * 只用一根细线围白块（改前）在白页上没有"可以按"的暗示。 */
+.sub-btn {
+  background: $bg-card;
+  border: 1rpx solid #E3E3E3;
+  color: $ink;
+  box-shadow:
+    0 2rpx 6rpx rgba(26, 26, 26, 0.08),
+    0 16rpx 44rpx rgba(26, 26, 26, 0.13);
+}
+.sub-btn:active {
+  background: $bg-fill;
+  box-shadow: 0 2rpx 6rpx rgba(26, 26, 26, 0.08);
+}
+.sub-btn-text { font-size: 32rpx; font-weight: $weight-semibold; color: $ink; }
+.sub-btn-tag { font-size: 24rpx; font-weight: $weight-medium; color: $text-3; margin-left: 8rpx; }
 
 /* ===== 区块通用 ===== */
 .section { margin-bottom: 28rpx; }
 .section-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16rpx; padding: 0 4rpx; }
-.section-title { font-size: 30rpx; font-weight: $weight-bold; color: $ink; }
-.section-more { font-size: 24rpx; color: $text-3; }
+.section-title { font-size: 30rpx; font-weight: 700; color: #1A1A1A; }
+.section-more { font-size: 24rpx; color: #888888; }
 
 /* ===== 热门岗位横滑 ===== */
 .hot-scroll { width: 100%; }
 .hot-inner { display: flex; gap: 16rpx; padding: 4rpx 4rpx 8rpx; }
 .hot-card {
+  transition: opacity $motion-fast $ease-out, transform $motion-fast $ease-out, background-color $motion-fast $ease-out;
   flex-shrink: 0;
-  width: 200rpx;
-  padding: 24rpx;
-  border-radius: $radius-lg;
-  background: rgba(255, 255, 255, 0.8);
+  width: 220rpx;
+  padding: 28rpx 24rpx;
   border: 1rpx solid $border-glass;
+  border-radius: $radius-xl;
+  background: $bg-card;
   display: flex;
   flex-direction: column;
 }
-.hot-card:active { opacity: 0.7; }
+.hot-card:active { opacity: 0.6; }
 .hot-cat {
   align-self: flex-start;
   font-size: 20rpx;
-  color: $accent-deep;
-  background: $accent-soft;
+  color: #1A1A1A;
+  background: $bg-fill;
   padding: 4rpx 14rpx;
   border-radius: $radius-pill;
+  font-weight: 500;
 }
-.hot-name { font-size: 28rpx; font-weight: $weight-bold; color: $ink; margin-top: 16rpx; }
-.hot-go { font-size: 22rpx; color: $text-3; margin-top: 12rpx; }
+.hot-name { font-size: 30rpx; font-weight: 700; color: #1A1A1A; margin-top: 16rpx; line-height: 1.3; }
+.hot-go { font-size: 22rpx; color: #888888; margin-top: 16rpx; }
 </style>

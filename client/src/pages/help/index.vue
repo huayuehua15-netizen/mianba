@@ -1,26 +1,27 @@
 <template>
   <view class="page">
-    <!-- 顶部导航 -->
-    <view class="nav">
-      <view class="nav-left" hover-class="hover-press" @click="goBack">
+    <!-- 自定义导航栏：图标 + 居中标题（避开微信胶囊） -->
+    <view class="nav" :style="navBarStyle">
+      <view class="nav-side nav-left" hover-class="hover-press" @click="goBack">
         <image class="nav-back-icon" :src="ICONS['arrow-left']" mode="aspectFit" />
       </view>
-      <text class="nav-title">帮助与反馈</text>
-      <view class="nav-right"></view>
+      <view class="nav-center">
+        <text class="nav-title">帮助与反馈</text>
+      </view>
+      <view class="nav-side nav-right"></view>
     </view>
 
     <view class="content">
       <!-- 页头 -->
       <view class="page-head">
-        <text class="head-title">遇到问题了？</text>
-        <text class="head-sub">先看看常见问题，不行就直接找我们</text>
+        <text class="page-head-title">遇到问题了？</text>
+        <text class="page-head-meta">先看看常见问题，不行就直接找我们</text>
       </view>
 
-      <!-- 固定入口：联系客服 + 意见反馈 -->
-      <view class="quick-actions glass-panel">
-        <!-- open-type=contact 是微信原生「联系客服」会话，真实可用 -->
+      <!-- 快捷联系入口 -->
+      <view class="quick-actions">
         <button class="qa-item" open-type="contact" hover-class="hover-press">
-          <view class="qa-icon" style="background: #F3EEFF;"><image class="qa-icon-img" :src="ICONS['help-circle']" mode="aspectFit" /></view>
+          <view class="qa-icon"><image class="qa-icon-img" :src="ICONS['help-circle']" mode="aspectFit" /></view>
           <view class="qa-info">
             <text class="qa-title">联系微信客服</text>
             <text class="qa-desc">人工在线，工作日 9:00 - 21:00</text>
@@ -28,7 +29,7 @@
           <text class="qa-arrow">›</text>
         </button>
         <button class="qa-item" open-type="feedback" hover-class="hover-press">
-          <view class="qa-icon" style="background: #FFEAF0;"><image class="qa-icon-img" :src="ICONS['edit-pen']" mode="aspectFit" /></view>
+          <view class="qa-icon"><image class="qa-icon-img" :src="ICONS['edit-pen']" mode="aspectFit" /></view>
           <view class="qa-info">
             <text class="qa-title">意见反馈</text>
             <text class="qa-desc">填写问卷，帮我们做得更好</text>
@@ -40,12 +41,15 @@
       <!-- 常见问题 -->
       <view class="faq-group">
         <text class="group-title">常见问题</text>
-        <view class="faq-list glass-panel">
+        <view class="faq-list">
           <view v-for="(item, idx) in faqs" :key="idx" class="faq-item" @click="toggle(idx)">
             <view class="faq-q">
               <text class="faq-q-text">{{ item.q }}</text>
-              <text class="faq-toggle">{{ openIdx === idx ? '−' : '+' }}</text>
+              <image class="faq-toggle" :src="openIdx === idx ? ICONS['minus'] : ICONS['plus']" mode="aspectFit" />
             </view>
+            <!-- 答案：背景/圆角/内边距放在 view 上（block），text 只管文字。
+                 text 是 inline，若把 padding 挂在它身上，垂直 padding 不撑开行盒，
+                 文字会上下溢出被裁 —— 上一版就是这么坏的。 -->
             <view class="faq-a" v-if="openIdx === idx">
               <text class="faq-a-text">{{ item.a }}</text>
             </view>
@@ -57,7 +61,7 @@
 </template>
 
 <script setup>
-import { ref } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import { ICONS } from '@/utils/svg-icons'
 
 const openIdx = ref(-1)
@@ -72,50 +76,113 @@ const faqs = [
   { q: '我的得分为什么这么低 / 分数怎么算？', a: '报告从表达逻辑、专业深度、应变能力、语言流畅度、结构完整性五个维度评分，由 AI 结合你的实际作答综合给出。具体维度得分与评语见报告页，可针对性练习提升。' }
 ]
 
-// 页面栈没有上一页时兜底回 tab 页
 const goBack = () => {
   const pages = getCurrentPages()
   if (pages.length > 1) uni.navigateBack()
   else uni.switchTab({ url: '/pages/profile/index' })
 }
+
+const navMetrics = ref({ statusBar: 44, capsuleGap: 96 })
+const initNavMetrics = () => {
+  try {
+    const win = typeof uni.getWindowInfo === 'function' ? uni.getWindowInfo() : uni.getSystemInfoSync()
+    const statusBar = win.statusBarHeight || 44
+    let capsuleGap = 96
+    // #ifdef MP-WEIXIN
+    try {
+      const rect = uni.getMenuButtonBoundingClientRect()
+      if (rect && rect.width > 0) capsuleGap = win.windowWidth - rect.left + 14
+    } catch (e) {}
+    // #endif
+    navMetrics.value = { statusBar, capsuleGap }
+  } catch (e) {}
+}
+onMounted(initNavMetrics)
+const navBarStyle = computed(() => ({
+  paddingTop: navMetrics.value.statusBar + 'px',
+  paddingRight: navMetrics.value.capsuleGap + 'px'
+}))
 </script>
 
 <style lang="scss" scoped>
-.page { min-height: 100vh; background: $bg-page; }
+.page {
+  min-height: 100vh;
+  background: #FFFFFF;
+  padding: 0 $page-padding $sp-6;
+  box-sizing: border-box;
+}
+.page::before { display: none; }
 
+/* 导航栏 */
 .nav {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: calc(var(--status-bar-height) + 16rpx) 24rpx 16rpx;
-  background: $bg-page;
+  padding-left: 0;
+  padding-bottom: 16rpx;
+  background: #FFFFFF;
+  box-sizing: border-box;
+  position: relative;
 }
-.nav-left { width: 56rpx; flex-shrink: 0; display: flex; align-items: center; justify-content: flex-start; }
-.nav-back-icon { width: 44rpx; height: 44rpx; display: block; }
-.nav-title { font-size: 34rpx; font-weight: $weight-bold; color: $ink; }
+.nav-side {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  padding: 0 24rpx;
+  box-sizing: border-box;
+  height: 64rpx;
+}
+.nav-left { justify-content: flex-start; padding-left: 0; }
 .nav-right { width: 56rpx; flex-shrink: 0; }
+.nav-back-icon { width: 44rpx; height: 44rpx; display: block; }
+.nav-center {
+  position: absolute;
+  left: 0; right: 0; top: 0; bottom: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+.nav-title {
+  font-size: 34rpx;
+  font-weight: 800;
+  color: #1A1A1A;
+  letter-spacing: -0.5rpx;
+}
 
-.content { padding: 12rpx 32rpx 48rpx; }
+.content { padding: 8rpx 0 48rpx; }
 
-.page-head { padding: 24rpx 8rpx 32rpx; }
-.head-title {
+/* 页头 */
+.page-head { padding: 16rpx 0 32rpx; }
+.page-head-title {
   display: block;
-  font-family: $font-serif;
   font-size: 56rpx;
-  font-weight: $weight-black;
-  color: $ink;
-  letter-spacing: -1rpx;
+  font-weight: 900;
+  color: #1A1A1A;
+  letter-spacing: -2rpx;
   line-height: 1.1;
 }
-.head-sub { display: block; font-size: 24rpx; color: $text-3; margin-top: 12rpx; }
+.page-head-meta {
+  display: block;
+  font-size: 24rpx;
+  color: #888888;
+  margin-top: 12rpx;
+}
 
-/* 快捷联系入口：button 默认样式清零 */
-.quick-actions { border-radius: $radius-lg; overflow: hidden; margin-bottom: 32rpx; }
+/* 快捷联系入口 */
+.quick-actions {
+  background: $bg-card;
+  border: 1rpx solid $border-glass;
+  border-radius: $radius-xl;
+  overflow: hidden;
+  margin-bottom: 32rpx;
+}
 .qa-item {
+  transition: opacity $motion-fast $ease-out, transform $motion-fast $ease-out, background-color $motion-fast $ease-out;
   display: flex;
   align-items: center;
   padding: 28rpx;
-  border-bottom: 1rpx solid $border-glass;
+  border-bottom: 1rpx solid #EBEBEB;
   background: transparent;
   width: 100%;
   margin: 0;
@@ -124,50 +191,79 @@ const goBack = () => {
   line-height: inherit;
   text-align: left;
 }
-.qa-item:last-child { border-bottom: none; }
+.qa-item:first-child { border-radius: $radius-xl $radius-xl 0 0; }
+.qa-item:last-child { border-bottom: none; border-radius: 0 0 $radius-xl $radius-xl; }
 .qa-item::after { border: none; }
-.qa-item:active { background: rgba(200, 182, 255, 0.1); }
+.qa-item:active { opacity: 0.6; }
 .qa-icon {
-  width: 88rpx;
-  height: 88rpx;
-  border-radius: 28rpx;
+  width: 80rpx;
+  height: 80rpx;
+  border-radius: $radius-md;
   display: flex;
   align-items: center;
   justify-content: center;
   margin-right: 20rpx;
   flex-shrink: 0;
+  background: $bg-fill;
 }
-.qa-icon-img { width: 44rpx; height: 44rpx; }
+.qa-icon-img { width: 40rpx; height: 40rpx; }
 .qa-info { flex: 1; display: flex; flex-direction: column; min-width: 0; }
-.qa-title { font-size: 30rpx; font-weight: $weight-semibold; color: $ink; }
-.qa-desc { font-size: 22rpx; color: $text-3; margin-top: 6rpx; }
-.qa-arrow { font-size: 36rpx; color: $text-4; flex-shrink: 0; }
+.qa-title { font-size: 30rpx; font-weight: 700; color: #1A1A1A; }
+.qa-desc { font-size: 22rpx; color: #888888; margin-top: 6rpx; }
+.qa-arrow { font-size: 32rpx; color: #C8C8C8; flex-shrink: 0; font-weight: 300; }
 
 .faq-group { margin-bottom: 28rpx; }
 .group-title {
   display: block;
-  font-size: 22rpx;
+  font-size: 24rpx;
   font-weight: $weight-semibold;
   color: $text-3;
-  letter-spacing: 2rpx;
-  padding: 0 8rpx 12rpx;
+  padding: 0 0 $sp-2;
+  letter-spacing: 0;
 }
-.glass-list { border-radius: $radius-lg; overflow: hidden; }
-.faq-item { padding: 28rpx; border-bottom: 1rpx solid $border-glass; }
-.faq-item:last-child { border-bottom: none; }
-.faq-item:active { background: rgba(200, 182, 255, 0.08); }
+.faq-list {
+  background: $bg-card;
+  border: 1rpx solid $border-glass;
+  border-radius: $radius-xl;
+  overflow: hidden;
+}
+.faq-item {
+  padding: $sp-4;
+  border-bottom: 1rpx solid $border-glass;
+  transition: opacity $motion-fast $ease-out;
+}
+.faq-item:first-child { border-radius: $radius-xl $radius-xl 0 0; }
+.faq-item:last-child { border-bottom: none; border-radius: 0 0 $radius-xl $radius-xl; }
+.faq-item:active { opacity: 0.6; }
+
 .faq-q { display: flex; align-items: center; justify-content: space-between; }
-.faq-q-text { font-size: 28rpx; color: $ink; font-weight: $weight-medium; flex: 1; padding-right: 16rpx; }
-.faq-toggle { font-size: 32rpx; color: $accent; width: 32rpx; text-align: center; flex-shrink: 0; }
-.faq-a { margin-top: 16rpx; }
+.faq-q-text {
+  font-size: 28rpx;
+  color: $ink;
+  font-weight: $weight-medium;
+  flex: 1;
+  padding-right: $sp-3;
+  line-height: 1.45;
+}
+/* 展开/折叠符号：SVG 图标。图标在 24 网格里主体约 19，
+   故容器取 34rpx 时视觉尺寸约 27rpx，与原来 36rpx 的 "+" 字重相当。 */
+.faq-toggle { width: 34rpx; height: 34rpx; flex-shrink: 0; }
+
+/* 答案块：白底从灰卡里"浮"出来 —— 这是参考 APP 常见的内容区做法。
+   圆角必须小于外层卡片的 48rpx，否则嵌套圆角会互相打架（上一版用 48rpx
+   在 #FAFAFA 卡里看起来像"卡中卡"）。 */
+.faq-a {
+  margin-top: $sp-3;
+  background: $bg-fill;
+  border-radius: $radius-md;
+  padding: $sp-3;
+  animation: fadeUp $motion-base $ease-out both;
+}
 .faq-a-text {
+  display: block;
   font-size: 26rpx;
   color: $text-2;
-  line-height: 1.7;
-  background: $accent-soft;
-  border-radius: $radius-sm;
-  padding: 20rpx 24rpx;
+  line-height: 1.75;
 }
 
-.hover-press { opacity: 0.7; }
 </style>

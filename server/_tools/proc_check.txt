@@ -1,0 +1,12 @@
+﻿杀前实例数: 9
+kill 75912
+kill 81436
+kill 19612
+kill 79096
+kill 82512
+kill 49804
+kill 85600
+kill 84592
+kill 35816
+最终状态: LISTENING
+启动后实例数: 2

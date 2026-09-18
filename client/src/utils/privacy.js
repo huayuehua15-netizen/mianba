@@ -63,16 +63,19 @@ export const ensurePrivacyAuthorize = async () => {
   // #ifdef MP-WEIXIN
   if (typeof wx !== 'undefined' && typeof wx.requirePrivacyAuthorize === 'function') {
     try {
+      // 超时兜底：官方接口在《用户隐私保护指引》未配置时可能双不回调（不 success 不 fail），
+      // 没有超时会永久挂起 → 用户看到「点了没反应」
       await new Promise((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error('官方隐私接口超时')), 3000)
         wx.requirePrivacyAuthorize({
-          success: () => resolve(),
-          fail: () => reject(new Error('官方隐私接口不可用'))
+          success: () => { clearTimeout(timer); resolve() },
+          fail: () => { clearTimeout(timer); reject(new Error('官方隐私接口不可用')) }
         })
       })
       markPrivacyAgreed()
       return true
     } catch (e) {
-      // 后端未配置隐私指引时降级到自定义弹窗
+      // 超时/失败降级到自定义弹窗
     }
   }
   // #endif
