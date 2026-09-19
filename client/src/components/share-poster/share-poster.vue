@@ -133,6 +133,13 @@ const draw = (canvas) => {
 
   // 底部信息带：固定在画布最下方且与五维条保留下方留白的 14px 空隙，杜绝任何重叠
   const footerTop = H - 56
+  // AI 免责声明：海报会被保存到相册脱离小程序传播，必须自带「AI 生成」标识，
+  // 否则分数会被当作客观成绩二次传播（审核与合规要求）
+  ctx.fillStyle = '#B8B8B8'
+  ctx.font = '10px sans-serif'
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+  ctx.fillText('成绩由 AI 生成，仅供学习参考', W / 2, footerTop - 10)
   ctx.fillStyle = MUTED
   ctx.fillRect(0, footerTop, W, H - footerTop)
   const qx = 24

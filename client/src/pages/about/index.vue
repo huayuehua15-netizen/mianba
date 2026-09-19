@@ -99,7 +99,7 @@ const navBarStyle = computed(() => ({
 .page {
   min-height: 100vh;
   background: #FFFFFF;
-  padding: 0 48rpx 48rpx;
+  padding: 0 48rpx calc(48rpx + env(safe-area-inset-bottom));
   box-sizing: border-box;
 }
 .page::before { display: none; }

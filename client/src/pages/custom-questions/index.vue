@@ -39,12 +39,13 @@
           maxlength="30"
           placeholder-style="color: #C8C8C8"
         />
-        <text class="popup-label">题目（每行一道）</text>
+        <text class="popup-label">题目（每行一道，单题 ≤ 500 字）</text>
         <textarea
           class="input-field popup-textarea"
           v-model="newQuestionsText"
           placeholder="每行一道题，如：你的优势是什么？；为什么选择我们公司？"
           placeholder-style="color: #C8C8C8"
+          :maxlength="5000"
           auto-height
         />
         <view class="popup-actions">
@@ -82,7 +83,12 @@ const closeAdd = () => { showAdd.value = false }
 const addItem = () => {
   const name = (newItem.value.position_name || '').trim()
   if (!name) { uni.showToast({ title: '请输入名称', icon: 'none' }); return }
-  const questions = newQuestionsText.value.split('\n').map(q => q.trim()).filter(Boolean)
+  // 单题限长 500 字：超长题会生成巨型 prompt、拖慢 AI 且触发后端内容安全分片检测；
+  // 与作答框（2000 字）同思路做前端硬约束，后端另有兜底
+  const questions = newQuestionsText.value
+    .split('\n')
+    .map(q => q.trim().slice(0, 500))
+    .filter(Boolean)
   if (questions.length === 0) { uni.showToast({ title: '请输入至少一道题', icon: 'none' }); return }
 
   list.value.unshift({ position_name: name, questions })
