@@ -427,18 +427,20 @@ const chooseAvatar = async () => {
       avatarChanged.value = true
       // #endif
     },
-    // fail 绝不能静默：__usePrivacyCheck__ 开启且《用户隐私保护指引》未配置时，
-    // 微信会直接拦截 chooseImage，只有这里能暴露原因
     fail: (err) => {
-      console.error('chooseImage fail:', err)
       const msg = err?.errMsg || ''
+      // 用户取消是正常操作：不打印不提示，保持控制台干净
+      if (msg.includes('cancel')) return
+      // fail 绝不能静默：__usePrivacyCheck__ 开启且《用户隐私保护指引》未配置时，
+      // 微信会直接拦截 chooseImage，只有这里能暴露原因
+      console.error('chooseImage fail:', err)
       if (msg.includes('privacy') || msg.includes('privacyPermission')) {
         uni.showModal({
           title: '需要隐私授权',
           content: '小程序后台尚未配置《用户隐私保护指引》，暂时无法选择图片。请在 mp.weixin.qq.com → 设置 → 服务内容声明 中完成配置。',
           showCancel: false
         })
-      } else if (!msg.includes('cancel')) {
+      } else {
         uni.showToast({ title: '无法打开相册：' + msg, icon: 'none' })
       }
     }
