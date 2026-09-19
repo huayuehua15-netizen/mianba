@@ -3,6 +3,7 @@ const router = express.Router()
 const authMiddleware = require('../middleware/auth')
 const { createUserRateLimiter } = require('../utils/sseRateLimiter')
 const ttsService = require('../services/ttsService')
+const contentSecurity = require('../utils/contentSecurity')
 const { success, error } = require('../utils/response')
 
 // 播报按字符计费：per-user 20 次/分钟足够防刷
@@ -18,9 +19,12 @@ router.get('/voices', authMiddleware, (req, res) => {
 // - 全部段已就绪（预合成完成/重复播报）→ { done: true, urls: [...] }，客户端直接播
 // - 进行中 → { done: false, job_id }，客户端轮询 GET /tts/job/:id
 // voice 可选（白名单校验，缺省用服务端默认）；未配置密钥时 code=TTS_NOT_CONFIGURED
-router.post('/', authMiddleware, ttsLimiter, (req, res, next) => {
+router.post('/', authMiddleware, ttsLimiter, async (req, res, next) => {
   try {
     const { text, voice } = req.body || {}
+    // 内容安全：text 由客户端传入，不过检的话该接口会被当成
+    // 「任意文本 → 公开可访问语音」的合成通道，绕过全部内容安全链路
+    await contentSecurity.checkText(text, { scene: 'tts' })
     const result = ttsService.startJob(text, voice)
     res.json(success(result))
   } catch (e) {

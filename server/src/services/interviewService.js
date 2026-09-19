@@ -31,7 +31,7 @@ exports.createInterview = async (params) => {
   if (Array.isArray(custom_questions) && custom_questions.length > 0) {
     cleanCustomQuestions = custom_questions
       .map(q => (typeof q === 'string' ? q : q?.question || ''))
-      .map(q => q.trim())
+      .map(q => q.trim().slice(0, 500)) // 单题限长 500 字：超长文本会被分片检测放大成对微信接口的顺序轰炸
       .filter(Boolean)
       .slice(0, 20)
     for (const q of cleanCustomQuestions) {

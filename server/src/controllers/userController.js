@@ -5,6 +5,7 @@ const ScoreReport = require('../models/ScoreReport')
 const CustomQuestion = require('../models/CustomQuestion')
 const { success } = require('../utils/response')
 const aiService = require('../services/aiService')
+const contentSecurity = require('../utils/contentSecurity')
 const logger = require('../utils/logger')
 
 // 统一按东八区（小程序用户所在时区）计算日期，避免 server 部署在 UTC 时统计日历/连续天数错位一天
@@ -146,7 +147,16 @@ exports.updateProfile = async (req, res, next) => {
   try {
     const { nickname, avatar_url, bio, target_positions, education_stage } = req.body
     const update = {}
-    if (nickname !== undefined) update.nickname = String(nickname).slice(0, 30)
+    // 昵称/简介会出现在面试报告、分享海报等公开场景，必须过内容安全检测
+    //（此前只做截断，是内容安全链路仅有的两个漏网入口）
+    if (nickname !== undefined) {
+      await contentSecurity.checkText(nickname, { scene: 'profile_nickname' })
+      update.nickname = String(nickname).slice(0, 30)
+    }
+    if (bio !== undefined) {
+      await contentSecurity.checkText(bio, { scene: 'profile_bio' })
+      update.bio = String(bio).slice(0, 200)
+    }
     if (avatar_url !== undefined) {
       const avatar = String(avatar_url)
       // 体积校验：超过 750KB（base64 字符数）直接拒绝。
@@ -206,7 +216,6 @@ exports.updateProfile = async (req, res, next) => {
       }
       update.avatar_url = avatar.slice(0, 500000) // 双重保险限制 base64 体积
     }
-    if (bio !== undefined) update.bio = String(bio).slice(0, 200)
     if (target_positions !== undefined) update.target_positions = target_positions
     if (education_stage !== undefined) update.education_stage = education_stage
 

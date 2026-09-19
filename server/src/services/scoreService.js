@@ -4,6 +4,7 @@ const InterviewRound = require('../models/InterviewRound')
 const aiService = require('./aiService')
 const logger = require('../utils/logger')
 const { ForbiddenError, NotFoundError } = require('../utils/errors')
+const { withLock } = require('../utils/distributedLock')
 
 // 五维权重（文档 §7.5.2）：表达逻辑25% 专业深度30% 应变能力20% 流畅度15% 结构完整性10%
 const DIMENSIONS = ['expression_logic', 'professional_depth', 'adaptability', 'fluency', 'structure_completeness']
@@ -64,29 +65,34 @@ const calcDimensionAverages = (scoredRounds) => {
 
 /**
  * 生成评分报告
+ *
+ * 修复 P0-2 落地：用 Redis 分布式锁替换原进程内 Set（generatingReports）。
+ * 进程内集合只在单进程生效，PM2 多 worker / 多容器部署时 N 个进程会同时对
+ * 同一场面试触发 AI 生成（重复扣费 + 后写者覆盖报告）。
+ * Redis 不可用时 withLock 自动降级放行，Mongo 唯一索引（interview_id unique）仍为最后防线。
  */
-// 进程内「报告生成中」集合：并发请求避免重复触发 AI 生成（多实例部署下唯一索引仍为最后防线）
-const generatingReports = new Set()
-
 exports.generateReport = async (interview_id, user_id) => {
   // 检查是否已存在报告
   const existing = await ScoreReport.findOne({ interview_id })
   if (existing) return existing
 
-  // 并发防重：同一 interview 同一时刻只允许一个生成任务
-  if (generatingReports.has(String(interview_id))) {
-    // 稍候片刻再查一次（生成通常 30-60s，这里等 1.5s 后重试）
-    await new Promise(resolve => setTimeout(resolve, 1500))
-    const retried = await ScoreReport.findOne({ interview_id })
-    if (retried) return retried
-    // 仍在生成中则直接抛错，提示用户稍后查看，避免无限等
-    throw new Error('报告正在生成中，请稍后查看')
-  }
-  generatingReports.add(String(interview_id))
   try {
-    return await _generateReport(interview_id, user_id)
-  } finally {
-    generatingReports.delete(String(interview_id))
+    return await withLock(
+      `lock:report:${String(interview_id)}`,
+      120000, // 报告生成通常 30-60s，TTL 留足裕量且自动过期防死锁
+      () => _generateReport(interview_id, user_id),
+      { conflictMessage: '报告正在生成中，请稍后查看' }
+    )
+  } catch (e) {
+    if (e && e.code === 'CONFLICT') {
+      // 保留旧「等待重试」语义：另一请求正在生成，稍候再查一次；
+      // 仍没有则抛错交给调用方（报告页有「重新加载」出口，不会无限等）
+      await new Promise(resolve => setTimeout(resolve, 1500))
+      const retried = await ScoreReport.findOne({ interview_id })
+      if (retried) return retried
+      throw new Error('报告正在生成中，请稍后查看')
+    }
+    throw e
   }
 }
 
