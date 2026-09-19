@@ -125,13 +125,28 @@ export const useUserStore = defineStore('user', {
       return updated
     },
 
-    // 退出登录
-    logout() {
+    // 系统级清除登录态（token 过期/被顶号 401 时由 request 层触发）：
+    // 与 logout 的区别是【不写「已退出」标记】——否则过期 token 会把用户锁死在
+    // 「永不重登」状态（401 → logout → 标记 → wxLogin 被拒 → 死循环）。
+    // 清完后 wxLogin(false) 即可正常静默重登。
+    clearSession() {
       this.token = ''
       this.userInfo = null
       this.stats = null
       uni.removeStorageSync('token')
       uni.removeStorageSync('userInfo')
+    },
+
+    // 用户主动退出登录：清登录态 + 账号级本地数据 + 写「已退出」标记
+    //（标记存在期间 wxLogin(false) 拒绝静默重登，直到用户显式点击登录 wxLogin(true)）
+    logout() {
+      this.clearSession()
+      // 账号级数据必须一并清理：同一设备换账号登录时，
+      // 残留的面试进度/勋章已读标记/自定义题目会让新账号看到上一账号的数据
+      const ACCOUNT_KEYS = ['interview_progress', 'medalSeen', 'current_custom_questions', 'custom_questions', 'lastTtsVoice', 'quick_position']
+      ACCOUNT_KEYS.forEach((k) => {
+        try { uni.removeStorageSync(k) } catch (e) { /* 忽略单个 key 清理失败 */ }
+      })
       // 标记退出：本次会话内（App 未冷启动）不再无感自动登录，除非用户显式登录
       uni.setStorageSync(LOGGED_OUT_KEY, '1')
     }

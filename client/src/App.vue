@@ -21,8 +21,10 @@ onLaunch(async () => {
 
   // 登录态自愈：任何接口 401 时（token 过期/被顶号），除了清 storage，
   // 还要清掉 store 内存里的 token，否则 isLoggedIn 一直为 true、wxLogin 也放行不了重新登录。
+  // 关键：走 clearSession 而非 logout——logout 会写「已退出」标记，把「token 过期」
+  // 误标成「用户主动退出」，之后 wxLogin(false) 被永久拒绝，形成「永不重登」死循环。
   // 监听由 request.js 的 clearAuth() 广播，注册一次（App 单例）。
-  uni.$on('auth:invalid', () => userStore.logout())
+  uni.$on('auth:invalid', () => userStore.clearSession())
 
   // 恢复本地登录态；未登录则静默走微信登录（真机/开发者工具均走真实 code2session）
   userStore.checkLogin()

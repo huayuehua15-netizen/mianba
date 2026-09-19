@@ -14,8 +14,16 @@
 //
 // 临时覆盖（联调用）：uni.setStorageSync('api_base_url', 'http://IP:3100/api/v1')，
 // 下次请求即生效、无需重编译；上线前务必 uni.removeStorageSync('api_base_url')。
+import { useUserStore } from '@/store/modules/user'
+
 const PROD_BASE_URL = 'http://47.102.152.63:3100/api/v1'
 const DEV_BASE_URL = 'http://47.102.152.63:3100/api/v1'
+
+// 构建期断言：正式包绝不允许打着 HTTP + 裸 IP 出门（request 合法域名只收已备案 HTTPS），
+// 忘记替换 BASE_URL 就打包，正式版所有请求必失败——在构建阶段直接炸出来
+if (process.env.NODE_ENV === 'production' && !/^https:\/\//.test(PROD_BASE_URL)) {
+  throw new Error('[request] 生产环境 PROD_BASE_URL 必须是 HTTPS 域名（当前: ' + PROD_BASE_URL + '），请完成域名备案配置后再构建')
+}
 
 const resolveBaseUrl = () => {
   // 运行时覆盖优先（联调利器）
@@ -77,10 +85,31 @@ const request = (options) => {
             reject(res.data)
           }
         } else if (res.statusCode === 401) {
-          // token 缺失/过期/无效：清掉本地登录态，下次启动自动重新登录。
-          // 注意：HTTP 401 直接走这里，不能进上面的 200 分支（旧代码把 401 判断放在 200 里，导致过期 token 永远清不掉）
+          // 401 有两种完全不同的成因，处理必须分开（否则出现「永不重登」死循环）：
+          //   a) token 过期/被顶号 → 清态后静默重登一次并重放原请求，用户无感自愈；
+          //   b) 用户主动退出过（mianba_logged_out 标记）→ 尊重用户选择不静默重登，
+          //      reject 携带 authRequired，由页面展示「去登录」引导。
+          // 注意：clearAuth 只清 storage 并广播（App 侧走 clearSession，不写退出标记），
+          // 旧实现广播给 logout() 会把「过期」误标成「已退出」，导致重登被永久拒绝。
+          const loggedOut = (() => { try { return uni.getStorageSync('mianba_logged_out') === '1' } catch (e) { return false } })()
           clearAuth()
-          reject(Object.assign({}, res.data, { statusCode: 401 }))
+          if (!loggedOut && !options._authRetry) {
+            // 静默重登（wxLogin 内部有并发去重，多个请求同时 401 只会触发一次登录）
+            useUserStore().wxLogin()
+              .then(() => {
+                if (useUserStore().isLoggedIn) {
+                  // 重放一次（_authRetry 防止重放后的 401 再次触发登录循环）
+                  resolve(request(Object.assign({}, options, { _authRetry: true })))
+                  return
+                }
+                reject(Object.assign({}, res.data, { statusCode: 401, authRequired: true, message: '登录已过期，请重新登录' }))
+              })
+              .catch(() => {
+                reject(Object.assign({}, res.data, { statusCode: 401, authRequired: true, message: '登录已过期，请重新登录' }))
+              })
+            return
+          }
+          reject(Object.assign({}, res.data, { statusCode: 401, authRequired: true, message: loggedOut ? '请先登录' : '登录已过期，请重新登录' }))
         } else {
           // 502/503/504 通常是后端未启动、端口被防火墙拦截或局域网 IP 失效导致，
           // 给出可操作的提示，避免开发者误以为是前端代码报错。
@@ -164,7 +193,14 @@ const streamRequest = (options) => {
         clearTimeout(timer)
         // 校验 HTTP 状态码：流式接口出错时（400/401/500）success 也会触发，不能当成功处理
         if (res.statusCode !== 200) {
-          if (res.statusCode === 401) clearAuth()
+          if (res.statusCode === 401) {
+            clearAuth()
+            // SSE 不做静默重登重放（流式重建复杂度高，且面试中 token 过期极罕见）：
+            // 标记 authRequired 供页面识别，文案区分「已退出」与「过期」
+            const loggedOut = (() => { try { return uni.getStorageSync('mianba_logged_out') === '1' } catch (e) { return false } })()
+            reject(Object.assign({}, res.data, { statusCode: 401, authRequired: true, message: loggedOut ? '请先登录' : '登录已过期，请重试' }))
+            return
+          }
           const msg = (res.data && res.data.message)
             ? res.data.message
             : (res.statusCode >= 500 ? '服务暂时不可用，请稍后重试' : '请求失败，请重试')

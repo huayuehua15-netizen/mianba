@@ -12,8 +12,14 @@
       <view class="nav-side nav-right"></view>
     </view>
 
+    <!-- 未登录（主动退出过）：给登录入口，而不是「加载失败」死循环 -->
+    <view v-if="needLogin" class="error-block">
+      <text class="error-tip">登录后可查看你的面试记录与评分报告</text>
+      <view class="error-btn" @click="onLogin">去登录</view>
+    </view>
+
     <!-- 失败重试 -->
-    <view v-if="loadError && list.length === 0" class="error-block">
+    <view v-else-if="loadError && list.length === 0" class="error-block">
       <text class="error-tip">加载失败，请检查网络</text>
       <view class="error-btn" @click="loadData">重新加载</view>
     </view>
@@ -46,12 +52,16 @@ import { ref } from 'vue'
 import { onShow, onReachBottom, onPullDownRefresh, onShareAppMessage } from '@dcloudio/uni-app'
 import EmptyState from '@/components/empty-state/empty-state.vue'
 import { getInterviewList } from '@/api/interview'
+import { useUserStore } from '@/store/modules/user'
 
+const userStore = useUserStore()
 const list = ref([])
 const loading = ref(true)
 const loadingMore = ref(false)
 const hasMore = ref(true)
 const loadError = ref(false)
+// 未登录（主动退出过）态：显示登录引导而不是「加载失败」
+const needLogin = ref(false)
 const PAGE_SIZE = 10
 
 const statusBar = ref(44)
@@ -65,16 +75,35 @@ initStatusBar()
 
 const loadData = async () => {
   loadError.value = false
+  // 未登录（主动退出过）：不发注定 401 的请求，直接展示登录引导
+  if (!userStore.isLoggedIn) {
+    needLogin.value = true
+    loading.value = false
+    return
+  }
+  needLogin.value = false
   loading.value = true
   try {
     const res = await getInterviewList({ page: 1, page_size: PAGE_SIZE })
     list.value = res?.list || []
     hasMore.value = (res?.total || 0) > list.value.length
   } catch (e) {
-    loadError.value = true
+    // 401 且无法自愈（主动退出过）：转登录引导；其余才按网络失败处理
+    if (e?.authRequired) needLogin.value = true
+    else loadError.value = true
   } finally {
     loading.value = false
   }
+}
+
+// 登录引导：显式登录（force 清「已退出」标记）后重新加载
+const onLogin = () => {
+  if (userStore.isLoggedIn) { loadData(); return }
+  uni.showLoading({ title: '登录中...', mask: true })
+  userStore.wxLogin(true)
+    .then(() => loadData())
+    .catch(() => uni.showToast({ title: '登录失败，请重试', icon: 'none' }))
+    .finally(() => uni.hideLoading())
 }
 
 const loadMore = async () => {

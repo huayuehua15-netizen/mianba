@@ -440,7 +440,7 @@ const onLogout = () => {
   if (loggingOut.value) return
   uni.showModal({
     title: '退出登录',
-    content: '确定退出当前账号吗？面试进度会保留，下次登录后继续。',
+    content: '确定退出当前账号吗？本机的面试进度与该账号的本地数据将一并清除，云端记录不受影响。',
     confirmColor: '#1A1A1A',
     success: (res) => {
       if (!res.confirm) return

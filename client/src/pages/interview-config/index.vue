@@ -181,6 +181,7 @@
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import { useInterviewStore } from '@/store/modules/interview'
+import { useUserStore } from '@/store/modules/user'
 import { getPositions } from '@/api/position'
 import LoadingOverlay from '@/components/loading-overlay/loading-overlay.vue'
 
@@ -294,6 +295,25 @@ const pickPosition = (pos) => {
 const startInterview = async () => {
   if (!canStart.value) {
     uni.showToast({ title: '请选择目标岗位', icon: 'none' })
+    return
+  }
+  // 登录前置：主动退出过的用户走到这里必然 401，与其让用户等 15s 超时后
+  // 看到「创建面试失败」（文案还误导），不如当场给出登录引导
+  const userStore = useUserStore()
+  if (!userStore.isLoggedIn) {
+    uni.showModal({
+      title: '请先登录',
+      content: '登录后即可开始模拟面试，并同步你的面试记录与评分报告',
+      confirmText: '去登录',
+      success: (r) => {
+        if (!r.confirm) return
+        uni.showLoading({ title: '登录中...', mask: true })
+        userStore.wxLogin(true)
+          .then(() => { startInterview() })
+          .catch(() => uni.showToast({ title: '登录失败，请重试', icon: 'none' }))
+          .finally(() => uni.hideLoading())
+      }
+    })
     return
   }
   // 防重复点击：AI 生成首题较慢，连点会创建出多场面试、浪费额度也污染历史列表

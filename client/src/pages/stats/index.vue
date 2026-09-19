@@ -10,6 +10,13 @@
       <view class="nav-side nav-right"></view>
     </view>
 
+    <!-- 未登录（主动退出过）：登录引导，而不是全 0 假数据 -->
+    <view v-if="needLogin" class="error-block">
+      <text class="error-tip">登录后查看你的平均分、能力雷达与练习日历</text>
+      <view class="error-btn" @click="onLogin">微信一键登录</view>
+    </view>
+
+    <template v-else>
     <!-- 数据总览：平均分是这页的主角，单独一张黑卡承载段位与距离下一段位的进度；
          其余指标是配角，退成一条细分隔带，主次一眼可分。 -->
     <view class="overview" v-if="stats">
@@ -88,6 +95,7 @@
       <view class="error-btn" @click="loadData">重新加载</view>
     </view>
     <view v-else-if="!stats" class="loading">加载中...</view>
+    </template>
   </view>
 </template>
 
@@ -103,6 +111,8 @@ import { getLineOption } from '@/utils/charts'
 const userStore = useUserStore()
 const stats = ref(null)
 const loadError = ref(false)
+// 未登录（主动退出过）态：显示登录引导而不是全 0 假数据
+const needLogin = ref(false)
 
 const statusBar = ref(44)
 try {
@@ -112,13 +122,28 @@ try {
 
 const loadData = async () => {
   loadError.value = false
-  // 未登录：给全 0 的空统计（fetchStats 401 时不抛错只返回 null，直接等会卡"加载中"）
-  if (!userStore.isLoggedIn) { stats.value = {}; return }
+  // 未登录（主动退出过）：给登录引导而不是全 0 假数据（那会让用户以为数据丢了）
+  if (!userStore.isLoggedIn) {
+    needLogin.value = true
+    stats.value = null
+    return
+  }
+  needLogin.value = false
   try {
     stats.value = await userStore.fetchStats()
     // fetchStats 失败不抛错（内部吞掉只返回 null）→ 显式判空进错误态
     if (!stats.value) loadError.value = true
   } catch (e) { loadError.value = true }
+}
+
+// 登录引导：显式登录（force 清「已退出」标记）后重新加载
+const onLogin = () => {
+  if (userStore.isLoggedIn) { loadData(); return }
+  uni.showLoading({ title: '登录中...', mask: true })
+  userStore.wxLogin(true)
+    .then(() => loadData())
+    .catch(() => uni.showToast({ title: '登录失败，请重试', icon: 'none' }))
+    .finally(() => uni.hideLoading())
 }
 
 const radarData = computed(() => {

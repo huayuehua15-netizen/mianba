@@ -3,8 +3,8 @@
     <!-- 状态栏占位 -->
     <view class="status-bar" :style="{ height: statusBar + 'px' }"></view>
 
-    <!-- 问候头部 -->
-    <view class="header anim-in">
+    <!-- 问候头部：右侧为胶囊让位（paddingRight = 胶囊宽度 + 边距） -->
+    <view class="header anim-in" :style="{ paddingRight: capsuleGap + 'px' }">
       <view class="user-info" @click="onUserInfoTap">
         <image class="avatar" :src="userStore.userInfo?.avatar_url || '/static/default-avatar.png'" mode="aspectFill" @error="onAvatarError" />
         <view class="user-detail">
@@ -125,10 +125,15 @@ import { ICONS } from '@/utils/svg-icons'
 const userStore = useUserStore()
 
 const statusBar = ref(44)
+// 胶囊避让：首页是自定义导航页，右上角设置图标必须避开微信胶囊（原生层级在页面之上，
+// 不避让会被胶囊盖住点不到）。与 settings/help 等页同一套几何。
+const capsuleGap = ref(96)
 const initStatusBar = () => {
   try {
     const win = typeof uni.getWindowInfo === 'function' ? uni.getWindowInfo() : uni.getSystemInfoSync()
     statusBar.value = win.statusBarHeight || 44
+    const rect = typeof uni.getMenuButtonBoundingClientRect === 'function' ? uni.getMenuButtonBoundingClientRect() : null
+    if (rect && rect.left && win.windowWidth) capsuleGap.value = win.windowWidth - rect.left + 14
   } catch (e) {}
 }
 const recentInterviews = ref([])

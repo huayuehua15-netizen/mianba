@@ -205,9 +205,12 @@ const dimensionScores = computed(() => {
 
 const loadData = async () => {
   // 缺少 interviewId 时不要发起无效请求，否则会命中 /interviews/undefined/report
+  // 关键：必须同时置 pollExhausted，否则 showLoading = loading || (!report && !pollExhausted)
+  // 恒为 true，「生成报告中」遮罩永久盖住错误态，用户无任何出口（外部 deep-link 缺 id 可复现）
   if (!interviewId.value) {
     loading.value = false
     report.value = null
+    pollExhausted.value = true
     uni.showToast({ title: '链接缺少场次信息', icon: 'none' })
     return
   }
