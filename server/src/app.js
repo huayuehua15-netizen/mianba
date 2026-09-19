@@ -78,6 +78,21 @@ app.use('/api/v1', (req, res, next) => {
   next()
 })
 
+// relay 层共享密钥校验：deploy/relay/index.js 会向主服务注入 x-relay-secret 头。
+// 主服务此前不校验该头，relay 的身份凭证形同虚设（任何人可绕过 relay 直连主服务）。
+// 未配置 RELAY_SECRET 时不启用（本地开发 / 无 relay 部署不受影响）。
+const RELAY_SECRET = process.env.RELAY_SECRET
+if (RELAY_SECRET) {
+  const crypto = require('crypto')
+  const relaySecretBuf = Buffer.from(RELAY_SECRET)
+  app.use('/api/v1/ai-skill', (req, res, next) => {
+    const provided = Buffer.from(String(req.headers['x-relay-secret'] || ''))
+    const ok = provided.length === relaySecretBuf.length && crypto.timingSafeEqual(provided, relaySecretBuf)
+    if (!ok) return res.status(403).json({ code: 403, message: 'Forbidden', data: null })
+    next()
+  })
+}
+
 // 路由
 app.use('/api/v1', routes)
 
@@ -99,10 +114,13 @@ const checkConfig = () => {
   if (!process.env.CORS_ORIGINS && config.nodeEnv === 'production') warnings.push('CORS_ORIGINS 未配置，生产环境将拒绝所有跨域（小程序/API 网关同源调用不受影响）')
   warnings.forEach(w => logger.warn(`[配置检查] ${w}`))
 
-  // 生产环境硬护栏：以下两项属于安全事故级别，直接拒绝启动而不是打警告
+  // 生产环境硬护栏：以下三项属于安全事故级别，直接拒绝启动而不是打警告
   if (config.nodeEnv === 'production') {
     if (config.devMockLogin) {
       throw new Error('生产环境禁止 DEV_MOCK_LOGIN=true（会完全绕过微信登录，任意 code 可换取 token），请改为 false 后重启')
+    }
+    if (!config.jwt.secret || config.jwt.secret === 'dev_secret' || config.jwt.secret === 'dev_mianba_secret_change_me') {
+      throw new Error('生产环境 JWT_SECRET 不能为默认/示例值（可被猜测后伪造任意用户 token），请用 openssl rand -hex 32 生成强随机值')
     }
     if (!require('./utils/fieldCrypto').hasEncryptionKey()) {
       throw new Error('DATA_ENCRYPTION_KEY 未配置：对话数据字段加密无法进行，拒绝以明文模式启动生产服务。生成方式：node -e "console.log(require(\'crypto\').randomBytes(32).toString(\'hex\'))"')

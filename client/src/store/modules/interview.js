@@ -153,6 +153,9 @@ export const useInterviewStore = defineStore('interview', {
         this.awaitingFollowUp = false
         this.followUpIndex = -1
         this.interviewEnded = true
+        // 结束语落到当前轮的收尾气泡：此前 content 被直接丢弃，
+        // 用户答完最后一题看不到任何收尾就被「生成报告中」遮罩带走
+        if (content) round.endingRemark = content
       } else {
         // 兜底：未知类型按下一题处理，保证面试流程不中断
         this.applyAIResult({ ...result, feedback_type: 'next_question' })

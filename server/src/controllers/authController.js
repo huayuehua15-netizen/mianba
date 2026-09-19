@@ -95,3 +95,17 @@ exports.login = async (req, res, next) => {
     next(err)
   }
 }
+
+/**
+ * 服务端退出登录：tokenVersion++ 单点作废该用户全部 token（P1-3 语义）。
+ * 客户端「退出登录」目前是纯本地清除（token 到期自然失效）；本接口供需要
+ * 服务端立即吊销的场景调用（注销流程前置、账号安全兜底）。
+ */
+exports.logout = async (req, res, next) => {
+  try {
+    await User.findByIdAndUpdate(req.userId, { $inc: { tokenVersion: 1 } })
+    res.json(success(null, '已退出登录'))
+  } catch (err) {
+    next(err)
+  }
+}

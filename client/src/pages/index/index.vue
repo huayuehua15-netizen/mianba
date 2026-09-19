@@ -107,7 +107,11 @@
       />
     </view>
 
-    <empty-state v-if="recentInterviews.length === 0" text="还没有面试记录，来一场真实的模拟面试吧" />
+    <!-- 加载失败：给可重试的错误态，而不是把网络故障伪装成「还没有面试记录」 -->
+    <view v-if="loadError" class="load-error" hover-class="hover-press" @click="loadData">
+      <text class="load-error-text">数据加载失败，点击重试</text>
+    </view>
+    <empty-state v-else-if="recentInterviews.length === 0" text="还没有面试记录，来一场真实的模拟面试吧" />
   </view>
 </template>
 
@@ -139,6 +143,8 @@ const initStatusBar = () => {
 const recentInterviews = ref([])
 const hotPositions = ref([])
 const resumeInfo = ref(null)
+// 列表加载失败标记：与「暂无记录」空态区分开，给重试入口
+const loadError = ref(false)
 
 const greeting = computed(() => {
   const h = new Date().getHours()
@@ -166,6 +172,7 @@ const loadResume = () => {
 }
 
 const loadData = async () => {
+  loadError.value = false
   try {
     if (!userStore.isLoggedIn) {
       const res = await userStore.wxLogin()
@@ -176,10 +183,13 @@ const loadData = async () => {
       getInterviewList({ page: 1, page_size: 3 }),
       getPositions({})
     ])
+    // 列表失败 ≠ 空列表：标错误态给重试（岗位卡失败可容忍，只隐藏该区块）
+    if (interviewRes.status === 'rejected') loadError.value = true
     recentInterviews.value = interviewRes.value?.list || []
     const list = positionRes.value || []
     hotPositions.value = list.slice(0, 4)
   } catch (e) {
+    loadError.value = true
     console.error('加载首页数据失败', e)
   }
   loadResume()
@@ -199,7 +209,13 @@ const goToQuickPractice = () => uni.navigateTo({ url: '/pages/quick-practice/ind
 const goToHistory = () => uni.switchTab({ url: '/pages/history/index' })
 const goToPositions = () => uni.navigateTo({ url: '/pages/positions/index' })
 const goToDetail = (id) => uni.navigateTo({ url: `/pages/history-detail/index?id=${id}` })
-const goResume = () => uni.navigateTo({ url: '/pages/interview/index' })
+const goResume = () => {
+  // 带 id 进入：面试页会用服务端状态校验这场面试是否仍在进行，
+  // 防止点「继续」掉进已在别端结束的幽灵会话
+  const saved = getInterviewProgress()
+  const id = saved?.interview?.interview_id || saved?.interview?._id
+  uni.navigateTo({ url: id ? `/pages/interview/index?id=${id}` : '/pages/interview/index' })
+}
 const startFromHot = (pos) => {
   uni.setStorageSync('quick_position', JSON.stringify({ name: pos.name, id: pos._id }))
   uni.navigateTo({ url: '/pages/interview-config/index' })
@@ -403,4 +419,13 @@ onPullDownRefresh(async () => {
 }
 .hot-name { font-size: 30rpx; font-weight: 700; color: #1A1A1A; margin-top: 16rpx; line-height: 1.3; }
 .hot-go { font-size: 22rpx; color: #888888; margin-top: 16rpx; }
+
+/* ===== 加载失败重试 ===== */
+.load-error {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 48rpx 0;
+}
+.load-error-text { font-size: 26rpx; color: #888888; }
 </style>

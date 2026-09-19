@@ -119,6 +119,21 @@
             </view>
           </view>
         </template>
+
+        <!-- 面试收尾：AI 的结束语（同款提问气泡样式） -->
+        <view class="q-bubble" v-if="round.endingRemark">
+          <view class="q-avatar">
+            <image class="q-avatar-img" src="/static/ip_mianba_smile.png" mode="aspectFit" />
+          </view>
+          <view class="q-body">
+            <view class="q-meta">
+              <text class="q-name">面霸君</text>
+            </view>
+            <view class="q-content" :class="'fs-' + fontSize">
+              <text>{{ round.endingRemark }}</text>
+            </view>
+          </view>
+        </view>
       </view>
 
       <!-- AI思考中 -->
@@ -428,7 +443,15 @@ const submitAnswer = async (answer) => {
   const duration = timer.value
   resetTimer()
   try {
-    await interviewStore.submitAnswer(answer, duration)
+    const result = await interviewStore.submitAnswer(answer, duration)
+    // SSE 正常关闭但既无 complete 也无 error 帧（流被截断/AI 返回异常）：
+    // 静默无下文会让用户不知所措——把输入还回去、恢复计时并提示重发
+    if (!result && !interviewStore.interviewEnded) {
+      inputText.value = answer
+      uni.showToast({ title: 'AI 未返回内容，请重试', icon: 'none' })
+      if (interviewStore.config?.timer_enabled) startTimer()
+      return
+    }
     inputText.value = ''
     recognizedText.value = ''
     // 成功后清除本地进度：面试已推进到新状态，旧进度再恢复会造成轮次错乱
@@ -439,8 +462,11 @@ const submitAnswer = async (answer) => {
       // 必须先盖遮罩再清状态：resetInterview 会清空对话，
       // 裸露会闪一下「准备开始」空态，且跳转期间整页空白
       isGenerating.value = true
-      interviewStore.resetInterview()
-      uni.redirectTo({ url: `/pages/report/index?id=${id}` })
+      // 结束语气泡停留 1.5s 再跳报告：原实现立即清屏跳转，收尾发言永远看不见
+      setTimeout(() => {
+        interviewStore.resetInterview()
+        uni.redirectTo({ url: `/pages/report/index?id=${id}` })
+      }, 1500)
     }
   } catch (e) {
     // 失败时把输入内容还给用户，并恢复计时，避免「打了一半的字」随失败一起消失
@@ -484,7 +510,10 @@ watch(questionKey, () => {
 const handleBack = () => {
   uni.showModal({
     title: '确认退出',
-    content: '面试进度将自动保存，下次可继续',
+    // 文案随「保留面试进度」开关切换：关着时说"会保存"就是在骗人
+    content: keepProgress.value
+      ? '面试进度将自动保存，下次可继续'
+      : '已关闭「保留面试进度」，退出后当前进度不会保存',
     success: (res) => {
       if (res.confirm) {
         saveProgress()
@@ -561,6 +590,8 @@ const saveProgress = () => {
       rounds: interviewStore.rounds,
       currentRound: interviewStore.currentRound,
       config: interviewStore.config,
+      // 作答模式一并落盘：否则杀进程恢复后回到默认文字模式，语音作答被悄悄切掉
+      answerMode: interviewStore.answerMode,
       // 追问归属状态也一并持久化，否则恢复后回答会挂错位置
       awaitingFollowUp: interviewStore.awaitingFollowUp,
       followUpIndex: interviewStore.followUpIndex,
@@ -630,15 +661,29 @@ onLoad(async (options = {}) => {
     interviewStore.rounds = (saved.rounds || []).map((r) => ({ ...r, followUps: r.followUps || [] }))
     interviewStore.currentRound = saved.currentRound || interviewStore.rounds.length
     interviewStore.config = saved.config
+    interviewStore.answerMode = saved.answerMode || 'text'
     interviewStore.awaitingFollowUp = !!saved.awaitingFollowUp
     interviewStore.followUpIndex = typeof saved.followUpIndex === 'number' ? saved.followUpIndex : -1
     interviewStore.interviewEnded = !!saved.interviewEnded
   }
 
-  // 带 id 进入（AI Skill 入口 / 历史详情）：本地进度不属于该场时，从服务端重建会话
+  // 带 id 进入（AI Skill 入口 / 历史详情 / 首页「继续」）：本地进度不属于该场时，从服务端重建会话
   const routeId = options.id || ''
-  if (routeId && interviewStore.currentInterview?.interview_id !== routeId) {
-    await resumeFromServer(routeId)
+  if (routeId) {
+    if (interviewStore.currentInterview?.interview_id !== routeId) {
+      await resumeFromServer(routeId)
+    } else {
+      // 本地进度与目标场次一致：仍要校验服务端状态——该场可能已在别端结束，
+      // 拿陈旧进度继续作答提交必报错（幽灵会话）。已结束直接带去报告页
+      try {
+        const detail = await getInterviewDetail(routeId)
+        if (detail && detail.status !== 'in_progress') {
+          try { uni.removeStorageSync('interview_progress') } catch (e) { /* 忽略 */ }
+          uni.redirectTo({ url: `/pages/report/index?id=${routeId}` })
+          return
+        }
+      } catch (e) { /* 弱网校验失败：保留本地进度继续，提交失败自有报错兜底 */ }
+    }
   }
 })
 

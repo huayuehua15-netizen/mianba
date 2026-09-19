@@ -25,7 +25,7 @@ router.post('/', authMiddleware, ttsLimiter, async (req, res, next) => {
     // 内容安全：text 由客户端传入，不过检的话该接口会被当成
     // 「任意文本 → 公开可访问语音」的合成通道，绕过全部内容安全链路
     await contentSecurity.checkText(text, { scene: 'tts' })
-    const result = ttsService.startJob(text, voice)
+    const result = ttsService.startJob(text, voice, req.userId)
     res.json(success(result))
   } catch (e) {
     if (e.code === 'TTS_NOT_CONFIGURED' || e.code === 'TTS_EMPTY_TEXT') {
@@ -35,9 +35,9 @@ router.post('/', authMiddleware, ttsLimiter, async (req, res, next) => {
   }
 })
 
-// GET /api/v1/tts/job/:id —— 轮询 job 状态
+// GET /api/v1/tts/job/:id —— 轮询 job 状态（校验归属，防凭 UUID 越权取他人音频）
 router.get('/job/:id', authMiddleware, (req, res) => {
-  const job = ttsService.getJob(req.params.id)
+  const job = ttsService.getJob(req.params.id, req.userId)
   if (!job) return res.status(404).json(error('TTS_JOB_NOT_FOUND', '任务不存在或已过期'))
   res.json(success({
     done: job.done,

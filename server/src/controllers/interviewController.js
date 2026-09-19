@@ -1,4 +1,5 @@
 const interviewService = require('../services/interviewService')
+const contentSecurity = require('../utils/contentSecurity')
 const { success, error } = require('../utils/response')
 const { CODES, AppError } = require('../utils/errors')
 const logger = require('../utils/logger')
@@ -15,6 +16,11 @@ exports.create = async (req, res, next) => {
     if (!position_name) {
       return res.status(400).json(error(CODES.BAD_REQUEST, '请选择目标岗位'))
     }
+    // 岗位名会直接拼入 AI prompt 并入库：限长防 prompt 污染，内容安全检测防违规文案
+    //（此前无长度限制也无检测，是内容安全链路的另一个漏网入口）
+    const safePositionName = String(position_name).trim().slice(0, 50)
+    await contentSecurity.checkText(safePositionName, { scene: 'position_name' })
+
     const rounds = Number(total_rounds) || 8
     if (rounds < 3 || rounds > 15) {
       return res.status(400).json(error(CODES.BAD_REQUEST, '面试轮次需在 3-15 之间'))
@@ -23,7 +29,7 @@ exports.create = async (req, res, next) => {
     const result = await interviewService.createInterview({
       user_id: req.userId,
       position_id,
-      position_name,
+      position_name: safePositionName,
       interview_type,
       difficulty,
       total_rounds: rounds,
@@ -99,12 +105,15 @@ exports.submitAnswer = async (req, res, next) => {
   } catch (err) {
     logger.error(`提交回答失败: ${err.message}`)
     const code = err instanceof AppError ? err.code : CODES.SERVER_ERROR
+    // 非 AppError 且无业务 statusCode 的底层异常（数据库/网络等），message 可能带
+    // 内部细节（连接串、文件路径），不透传给客户端，统一给友好文案
+    const safeMessage = (err instanceof AppError || err.statusCode) ? err.message : '服务繁忙，请稍后重试'
     // SSE 已开启时通过 error 事件下发；否则走普通 JSON 响应
     if (res.headersSent) {
-      res.write(`event: error\ndata: ${JSON.stringify({ code, message: err.message })}\n\n`)
+      res.write(`event: error\ndata: ${JSON.stringify({ code, message: safeMessage })}\n\n`)
       res.end()
     } else {
-      res.status(err.statusCode || 500).json(error(code, err.message))
+      res.status(err.statusCode || 500).json(error(code, safeMessage))
     }
   }
 }

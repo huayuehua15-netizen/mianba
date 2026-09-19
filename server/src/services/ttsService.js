@@ -155,7 +155,7 @@ const synthesizeSegment = async (segText, voice) => {
  * - 全部段已缓存/完成 → done:true + urls（客户端直接播，零等待）
  * - 否则 → job_id，客户端轮询 GET /tts/job/:id
  */
-const startJob = (text, voice) => {
+const startJob = (text, voice, owner = null) => {
   if (!isConfigured()) {
     const err = new Error('TTS 未配置')
     err.code = 'TTS_NOT_CONFIGURED'
@@ -184,7 +184,10 @@ const startJob = (text, voice) => {
   const id = crypto.randomUUID()
   const job = {
     id, hash, segments, urls: segments.map(() => null),
-    done: false, error: null, createdAt: Date.now()
+    done: false, error: null, createdAt: Date.now(),
+    // 归属用户（路由层传入）：预合成的 job（服务端内部调用）无归属，保持可查；
+    // 客户端发起的 job 轮询时校验归属，防止凭 UUID 越权取走他人音频
+    owner
   }
   jobs.set(hash, job)
   const timer = setTimeout(() => jobs.delete(hash), JOB_TTL_MS)
@@ -210,8 +213,13 @@ const startJob = (text, voice) => {
   return { job_id: id, done: false, urls: [], error: null }
 }
 
-const getJob = (id) => {
-  for (const job of jobs.values()) if (job.id === id) return job
+const getJob = (id, userId = null) => {
+  for (const job of jobs.values()) {
+    if (job.id !== id) continue
+    // 客户端发起的 job 校验归属；服务端预合成 job（owner=null）保持可查
+    if (job.owner && userId && job.owner !== userId) return null
+    return job
+  }
   return null
 }
 
