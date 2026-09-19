@@ -11,4 +11,10 @@ const customQuestionSchema = new mongoose.Schema({
 
 customQuestionSchema.index({ user_id: 1, created_at: -1 })
 
+// 用户自定义题目为个人内容，字段级加密（AES-256-GCM，见 utils/fieldCrypto.js）
+require('../utils/fieldCrypto').applyFieldEncryption(customQuestionSchema, [
+  'questions[]',
+  'description'
+])
+
 module.exports = mongoose.model('CustomQuestion', customQuestionSchema)

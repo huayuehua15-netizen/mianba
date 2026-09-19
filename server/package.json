@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "nodemon src/app.js",
     "start": "node src/app.js",
-    "seed": "node src/data/seed/runSeed.js"
+    "seed": "node src/data/seed/runSeed.js",
+    "encrypt-backfill": "node scripts/encryptBackfill.js"
   },
   "dependencies": {
     "express": "^4.19.2",

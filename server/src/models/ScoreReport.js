@@ -27,12 +27,25 @@ const scoreReportSchema = new mongoose.Schema({
   weaknesses: [{ type: String }],
   suggestions: [{ type: String }],
   round_comments: [roundCommentSchema],
-  comparison: {
-    position_average: { type: Number },
-    percentile: { type: Number }
-  },
   next_recommendation: { type: String },
   generated_at: { type: Date, default: Date.now }
 })
+
+// 对话/评语数据字段级加密（AES-256-GCM，见 utils/fieldCrypto.js）。
+// 注：comparison（同岗位对比）字段已整体移除——原数值为模拟数据而非真实统计，
+// 展示「超越 xx% 同岗位候选人」构成虚假宣传（详见 scoreService.js）。
+require('../utils/fieldCrypto').applyFieldEncryption(scoreReportSchema, [
+  'strengths[]',
+  'weaknesses[]',
+  'suggestions[]',
+  'next_recommendation',
+  'round_comments[].question',
+  'round_comments[].comment',
+  'dimension_scores.expression_logic.comment',
+  'dimension_scores.professional_depth.comment',
+  'dimension_scores.adaptability.comment',
+  'dimension_scores.fluency.comment',
+  'dimension_scores.structure_completeness.comment'
+])
 
 module.exports = mongoose.model('ScoreReport', scoreReportSchema)

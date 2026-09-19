@@ -98,6 +98,16 @@ const checkConfig = () => {
   if (!config.wx.aiSigningSecret && config.nodeEnv === 'production') warnings.push('WX_AI_SIGNING_SECRET 未配置，微信 AI Skill 路由在生产环境会被拒')
   if (!process.env.CORS_ORIGINS && config.nodeEnv === 'production') warnings.push('CORS_ORIGINS 未配置，生产环境将拒绝所有跨域（小程序/API 网关同源调用不受影响）')
   warnings.forEach(w => logger.warn(`[配置检查] ${w}`))
+
+  // 生产环境硬护栏：以下两项属于安全事故级别，直接拒绝启动而不是打警告
+  if (config.nodeEnv === 'production') {
+    if (config.devMockLogin) {
+      throw new Error('生产环境禁止 DEV_MOCK_LOGIN=true（会完全绕过微信登录，任意 code 可换取 token），请改为 false 后重启')
+    }
+    if (!require('./utils/fieldCrypto').hasEncryptionKey()) {
+      throw new Error('DATA_ENCRYPTION_KEY 未配置：对话数据字段加密无法进行，拒绝以明文模式启动生产服务。生成方式：node -e "console.log(require(\'crypto\').randomBytes(32).toString(\'hex\'))"')
+    }
+  }
 }
 
 // 启动服务

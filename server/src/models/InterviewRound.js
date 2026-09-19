@@ -39,4 +39,16 @@ const interviewRoundSchema = new mongoose.Schema({
 
 interviewRoundSchema.index({ interview_id: 1, round_number: 1 }, { unique: true })
 
+// 对话数据字段级加密（AES-256-GCM，见 utils/fieldCrypto.js）：
+// 题目、用户回答、AI 反馈、轮次点评、追问的问题与回答均加密落库；
+// 历史明文读取时自动透传兼容，写入时自动转密。
+require('../utils/fieldCrypto').applyFieldEncryption(interviewRoundSchema, [
+  'question',
+  'user_answer',
+  'ai_feedback',
+  'round_comment',
+  'follow_ups[].question',
+  'follow_ups[].user_answer'
+])
+
 module.exports = mongoose.model('InterviewRound', interviewRoundSchema)

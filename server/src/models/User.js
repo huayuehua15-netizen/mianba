@@ -24,4 +24,8 @@ userSchema.pre('save', function(next) {
   next()
 })
 
+// 个人简介为用户自由输入的个人信息，字段级加密（AES-256-GCM，见 utils/fieldCrypto.js）。
+// 昵称/头像为展示字段、openid 为查询键，保持明文。
+require('../utils/fieldCrypto').applyFieldEncryption(userSchema, ['bio'])
+
 module.exports = mongoose.model('User', userSchema)
