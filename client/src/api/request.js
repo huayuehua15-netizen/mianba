@@ -19,10 +19,18 @@ import { useUserStore } from '@/store/modules/user'
 const PROD_BASE_URL = 'http://47.102.152.63:3100/api/v1'
 const DEV_BASE_URL = 'http://47.102.152.63:3100/api/v1'
 
-// 构建期断言：正式包绝不允许打着 HTTP + 裸 IP 出门（request 合法域名只收已备案 HTTPS），
-// 忘记替换 BASE_URL 就打包，正式版所有请求必失败——在构建阶段直接炸出来
+// 上线检查：响亮警告，但【不阻断构建】。
+// 微信「request 合法域名」只收已备案 HTTPS 域名，正式发布/提审前必须把
+// PROD_BASE_URL 换成 https:// 域名并在公众平台配置，否则线上所有请求必失败。
+// 不能在构建期 throw：build:mp-weixin 的产物同时就是日常导进开发者工具调试用的包，
+// 阻断构建等于毁掉备案前的全部本地调试（2026-09-19 实锤）。发布前的硬门槛是
+// 「manifest 上线必读清单 + 本警告 + 提审前人工核对」。
 if (process.env.NODE_ENV === 'production' && !/^https:\/\//.test(PROD_BASE_URL)) {
-  throw new Error('[request] 生产环境 PROD_BASE_URL 必须是 HTTPS 域名（当前: ' + PROD_BASE_URL + '），请完成域名备案配置后再构建')
+  console.error(
+    '\n[面霸AI] ⚠️ 上线阻断项未完成：PROD_BASE_URL 仍是 HTTP + 裸 IP（' + PROD_BASE_URL + '）。\n' +
+    '该包仅可用于开发者工具 / 体验版调试（需开启调试模式），【不可用于提审】。\n' +
+    '域名备案通过后：1) 替换 PROD_BASE_URL 为 https:// 域名；2) 公众平台配置 request 合法域名；3) 重新构建。\n'
+  )
 }
 
 const resolveBaseUrl = () => {
