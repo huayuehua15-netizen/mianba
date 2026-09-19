@@ -27,10 +27,33 @@ const isRecording = ref(false)
 const isRecognizing = ref(false)
 let recorder = null
 let cancelled = false
+// 录音计时：60s 上限的最后 10 秒给出倒计时，50s 时震动提醒一次，
+// 避免用户说到一半被无预警掐断（60s 上限来自 ASR 上传体积约束）
+const recordSeconds = ref(0)
+let recordTicker = null
+const stopRecordTicker = () => {
+  if (recordTicker) { clearInterval(recordTicker); recordTicker = null }
+}
+const startRecordTicker = () => {
+  stopRecordTicker()
+  recordSeconds.value = 0
+  recordTicker = setInterval(() => {
+    recordSeconds.value += 1
+    if (recordSeconds.value === 50) {
+      const hp = uni.getStorageSync('haptic')
+      const hapticOn = (hp === '' || hp === null || hp === undefined) ? true : !!hp
+      if (hapticOn) uni.vibrateShort({ type: 'heavy' })
+    }
+  }, 1000)
+}
 
 const statusText = computed(() => {
   if (isRecognizing.value) return '识别中…'
-  if (isRecording.value) return '松开结束'
+  if (isRecording.value) {
+    const remaining = 60 - recordSeconds.value
+    if (remaining <= 10) return `${remaining} 秒后自动结束`
+    return '松开结束'
+  }
   return '按住说话'
 })
 
@@ -45,6 +68,7 @@ const getRecorder = () => {
   recorder = uni.getRecorderManager()
   recorder.onStop((res) => {
     isRecording.value = false
+    stopRecordTicker()
     emit('end')
     // 手指滑出按钮取消：丢弃录音不发识别
     if (cancelled) { cancelled = false; return }
@@ -54,6 +78,7 @@ const getRecorder = () => {
   })
   recorder.onError(() => {
     isRecording.value = false
+    stopRecordTicker()
     emit('error', { errMsg: '录音失败，请检查麦克风权限' })
   })
   return recorder
@@ -115,7 +140,7 @@ const onTouchStart = async () => {
   if (props.disabled || isRecognizing.value) return
   // #ifdef MP-WEIXIN
   // 隐私合规门禁（隐私协议弹窗）+ 麦克风 scope 授权，两者都过才开始录音
-  const agreed = await ensurePrivacyAuthorize()
+  const agreed = await ensurePrivacyAuthorize('record')
   if (!agreed) return
   const scoped = await ensureRecordScope()
   if (!scoped) {
@@ -130,6 +155,7 @@ const onTouchStart = async () => {
   const hapticOn = (hp === '' || hp === null || hp === undefined) ? true : !!hp
   if (hapticOn) uni.vibrateShort({ type: 'light' })
   getRecorder().start({ duration: 60000, format: 'mp3', sampleRate: 16000, encodeBitRate: 96000 })
+  startRecordTicker()
   // #endif
   // #ifndef MP-WEIXIN
   isRecording.value = false
@@ -148,6 +174,7 @@ const onTouchCancel = () => {
   if (!isRecording.value) return
   cancelled = true
   isRecording.value = false
+  stopRecordTicker()
   emit('end')
   // #ifdef MP-WEIXIN
   if (recorder) recorder.stop()
@@ -157,6 +184,7 @@ const onTouchCancel = () => {
 onUnmounted(() => {
   isRecording.value = false
   isRecognizing.value = false
+  stopRecordTicker()
 })
 
 defineExpose({ isRecording })

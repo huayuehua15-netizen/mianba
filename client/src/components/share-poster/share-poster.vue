@@ -19,6 +19,7 @@
  * v5 设计：黑底头部 + 黑色分数环 + 黑色维度条，零渐变零彩色背景。
  */
 import { ref, onMounted, getCurrentInstance } from 'vue'
+import { ensurePrivacyAuthorize } from '@/utils/privacy'
 
 const props = defineProps({
   score: { type: Number, default: 0 },
@@ -184,11 +185,14 @@ onMounted(() => {
   setTimeout(init, 100)
 })
 
-const saveToAlbum = () => {
+const saveToAlbum = async () => {
   if (!canvasNode) {
     uni.showToast({ title: '海报生成中', icon: 'none' })
     return
   }
+  // 隐私门禁：写相册属隐私接口，走分场景授权说明（首次使用时弹出，用途文案与行为一致）
+  const agreed = await ensurePrivacyAuthorize('poster')
+  if (!agreed) return
   saving.value = true
   // 按 dpr 导出，避免保存到相册后海报发虚
   const dpr = getDpr()

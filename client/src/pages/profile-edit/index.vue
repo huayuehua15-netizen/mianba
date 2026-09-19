@@ -404,7 +404,7 @@ const chooseAvatar = async () => {
   // 注意：此处不能用动态 import —— mp-weixin 编译器会把 import() 编成
   // await "路径字符串"，运行时必抛错（2026-09-16 实锤，第 3 例同款缺陷）。
   // 改为顶部静态导入。
-  const agreed = await ensurePrivacyAuthorize()
+  const agreed = await ensurePrivacyAuthorize('avatar')
   if (!agreed) return
   uni.chooseImage({
     count: 1,

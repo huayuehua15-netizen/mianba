@@ -55,6 +55,11 @@
       </view>
 
       <view v-if="rounds.length === 0" class="empty-tip">这场面试暂无轮次记录</view>
+
+      <!-- 单条删除：数据控制权到「每一条记录」粒度（用户可删除任意自己的数据） -->
+      <view class="delete-row" hover-class="hover-press" @click="onDelete">
+        <text class="delete-text">删除这条记录</text>
+      </view>
     </template>
 
     <view v-else-if="loadError" class="state-block">
@@ -69,7 +74,8 @@
 <script setup>
 import { ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
-import { getInterviewDetail } from '@/api/interview'
+import { getInterviewDetail, deleteInterview } from '@/api/interview'
+import { getInterviewProgress, clearInterviewProgress } from '@/utils/interview'
 import { formatDuration } from '@/utils/format'
 
 const detail = ref(null)
@@ -95,6 +101,31 @@ const statusText = (s) => ({ completed: '已完成', in_progress: '进行中', i
 
 const goResume = () => {
   uni.navigateTo({ url: `/pages/interview/index?id=${interviewId.value}` })
+}
+
+// 删除这条记录：服务端删除（接口自带归属校验）+ 本地进度属于该场时一并清掉，
+// 防止首页残留「继续」幽灵卡
+const onDelete = () => {
+  uni.showModal({
+    title: '删除记录',
+    content: '删除后这场面试的作答与评分将无法找回，确定删除吗？',
+    confirmColor: '#B4453F',
+    success: async (res) => {
+      if (!res.confirm) return
+      try {
+        uni.showLoading({ title: '删除中...', mask: true })
+        await deleteInterview(interviewId.value)
+        const saved = getInterviewProgress()
+        if (saved?.interview?.interview_id === interviewId.value) clearInterviewProgress()
+        uni.hideLoading()
+        uni.showToast({ title: '已删除', icon: 'success' })
+        setTimeout(() => uni.navigateBack(), 500)
+      } catch (e) {
+        uni.hideLoading()
+        uni.showToast({ title: e?.message || '删除失败，请重试', icon: 'none' })
+      }
+    }
+  })
 }
 
 onLoad((options = {}) => {
@@ -271,4 +302,8 @@ onLoad((options = {}) => {
 }
 
 .loading { text-align: center; padding: 160rpx 0; color: #888888; font-size: 26rpx; }
+
+/* 单条删除：低调的红色文字行，不与「继续面试」主操作抢视觉 */
+.delete-row { display: flex; justify-content: center; padding: 40rpx 0 8rpx; }
+.delete-text { font-size: 26rpx; color: #B4453F; }
 </style>

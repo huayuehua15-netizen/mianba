@@ -31,18 +31,32 @@ export const markPrivacyAgreed = () => {
   } catch (e) { /* 存储异常忽略 */ }
 }
 
+// 按场景区分的授权说明：告知的用途必须与实际行为一致（虚假告知是审核红线），
+// 「保存海报」时弹「用于设置头像」这种张冠李戴的说明同样会被看出粗糙。
+// default 用于全局拦截器（wx.onNeedPrivacyAuthorize 触发时无法得知具体接口场景）。
+const PURPOSE_TEXTS = {
+  avatar:
+    '为了设置头像，面霸AI 需要访问你的相册或相机。选取的图片将上传至服务器存储。\n\n' +
+    '完整说明见「我的 → 设置 → 隐私政策」。',
+  record:
+    '语音作答需要使用麦克风。录音将上传至服务端转写为文字，音频文件不长期保存。\n\n' +
+    '完整说明见「我的 → 设置 → 隐私政策」。',
+  poster:
+    '保存成绩海报需要写入你的相册，仅写入海报图片，不会读取相册内容。\n\n' +
+    '完整说明见「我的 → 设置 → 隐私政策」。',
+  default:
+    '为了提供面试服务，面霸AI 需要以下权限：\n\n' +
+    '· 相册/相机：用于设置头像，图片将上传至服务器存储；\n' +
+    '· 麦克风：用于语音作答，录音将上传至服务端转写为文字，音频文件不长期保存。\n\n' +
+    '上传的信息仅用于生成面试评分与报告。完整说明见「我的 → 设置 → 隐私政策」。'
+}
+
 // 自定义隐私授权弹窗（Promise 化）。resolve(true) = 用户同意
-// 文案必须与实际数据处理一致（审核红线：隐私告知与实现不符会被判定虚假告知）：
-// 头像会上传服务器存储、语音会上传服务端转写（见 profile-edit / voice-button 实现），
-// 不能写"仅在本地处理"。完整政策入口：我的 → 设置 → 隐私政策。
-export const showPrivacyModal = () => new Promise((resolve) => {
+// 文案必须与实际数据处理一致（审核红线：隐私告知与实现不符会被判定虚假告知）
+export const showPrivacyModal = (purpose = 'default') => new Promise((resolve) => {
   uni.showModal({
     title: '隐私授权说明',
-    content:
-      '为了提供面试服务，面霸AI 需要以下权限：\n\n' +
-      '· 相册/相机：用于设置头像，图片将上传至服务器存储；\n' +
-      '· 麦克风：用于语音作答，录音将上传至服务端转写为文字，音频文件不长期保存。\n\n' +
-      '上传的信息仅用于生成面试评分与报告。完整说明见「我的 → 设置 → 隐私政策」。',
+    content: PURPOSE_TEXTS[purpose] || PURPOSE_TEXTS.default,
     confirmText: '同意并继续',
     cancelText: '暂不使用',
     success: (res) => {
@@ -59,9 +73,10 @@ export const showPrivacyModal = () => new Promise((resolve) => {
 
 /**
  * 统一入口：调用隐私接口前 await 此方法。
+ * @param {string} purpose 场景标识（avatar / record / poster），用于匹配授权说明文案
  * @returns {Promise<boolean>} true = 已授权可继续
  */
-export const ensurePrivacyAuthorize = async () => {
+export const ensurePrivacyAuthorize = async (purpose = 'default') => {
   if (hasPrivacyAgreed()) return true
 
   // 优先走微信官方隐私接口（需公众平台已配置隐私指引）
@@ -85,7 +100,7 @@ export const ensurePrivacyAuthorize = async () => {
   }
   // #endif
 
-  return await showPrivacyModal()
+  return await showPrivacyModal(purpose)
 }
 
 /**
