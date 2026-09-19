@@ -1,25 +1,40 @@
 <template>
   <view class="poster-wrap">
+    <!-- 绘制画布：固定藏在屏幕外，只负责离屏绘制。
+         ⚠️ 不能把画布直接放进弹层，也不能给它加 background / box-shadow / 圆角等视觉样式——
+         canvas 2d 带这类样式在部分机型/基础库会脱离同层渲染，退化为原生层：
+         内容错位、跟随页面滚动、fixed 弹层（z-index 999）盖不住它（v6 实锤）。
+         弹层里只展示导出后的 <image>，普通组件不存在这些问题 -->
     <canvas
       type="2d"
       id="posterCanvas"
       class="poster-canvas"
       :style="{ width: W + 'px', height: H + 'px' }"
     ></canvas>
+
+    <image
+      v-if="posterImage"
+      class="poster-img"
+      :src="posterImage"
+      mode="widthFix"
+    />
+    <view v-else class="poster-placeholder">
+      <text class="poster-placeholder-text">正在生成海报…</text>
+    </view>
+
     <view class="poster-actions">
       <button class="pa-btn save" @click="saveToAlbum" hover-class="hover-press">保存到相册</button>
     </view>
-    <text v-if="!drawn || saving" class="poster-tip">{{ saving ? '正在保存…' : '正在生成海报…' }}</text>
   </view>
 </template>
 
 <script setup>
 /**
- * 分享海报组件（微信小程序 Canvas 2D 原生绘制）
- * v6 设计：单色高级感——黑头部品牌带 + 大留白 + 圆角分数环 + 发丝线分区，
- * 全图只用 黑/灰阶 三级色，无彩色、无渐变、无假二维码。
- * 布局以 24px 统一页边距 + 固定节拍垂直排布，元素间严禁压线
- * （v5 的「D 级」压在环线上的事故就是没算清楚 ring 底边 + stroke 一半）。
+ * 分享海报组件（Canvas 2D 离屏绘制 → 导出图片 → <image> 展示）
+ * v6.1 架构：画布固定在屏幕外（left:-9999px）只做绘制，draw 完立即 canvasToTempFilePath
+ * 导出临时图片，弹层里只渲染 <image>。这层隔离挡掉了 canvas 原生层的全部怪象
+ * （错位/滚动穿透/透底）。v6 视觉设计不变：黑头部品牌带 + 大留白圆角分数环 +
+ * 描边等级胶囊 + 圆角药丸五维条 + 发丝线分区 + 品牌方块底部带，全图黑白灰三级色。
  */
 import { ref, onMounted, getCurrentInstance } from 'vue'
 import { ensurePrivacyAuthorize } from '@/utils/privacy'
@@ -37,8 +52,8 @@ const H = 560
 const canvasId = 'posterCanvas'
 const instance = getCurrentInstance()
 const saving = ref(false)
-// 首帧绘制完成标记：完成前显示占位文案，避免透明画布露出弹层后方内容的破相瞬间
-const drawn = ref(false)
+// 导出完成的临时图片路径：弹层展示与保存都用它
+const posterImage = ref('')
 
 const getDpr = () => {
   try {
@@ -197,11 +212,27 @@ const draw = (canvas) => {
   ctx.font = '10px sans-serif'
   ctx.fillStyle = MUTED
   ctx.fillText('立即开启模拟面试', 64, 543)
-
-  drawn.value = true
 }
 
 let canvasNode = null
+let exportRetries = 0
+
+// 绘制 → 导出临时图片。导出偶发失败（画布时序冲突）自动重试，最多 3 次
+const exportPoster = () => {
+  uni.canvasToTempFilePath({
+    canvas: canvasNode,
+    destWidth: W * getDpr(),
+    destHeight: H * getDpr(),
+    success: (r) => {
+      posterImage.value = r.tempFilePath
+    },
+    fail: () => {
+      if (exportRetries++ < 3) setTimeout(exportPoster, 300)
+      else uni.showToast({ title: '海报生成失败，请关闭后重试', icon: 'none' })
+    }
+  })
+}
+
 const init = () => {
   const query = uni.createSelectorQuery().in(instance && instance.proxy ? instance.proxy : null)
   query
@@ -214,45 +245,33 @@ const init = () => {
       }
       canvasNode = res[0].node
       draw(canvasNode)
+      exportPoster()
     })
 }
 
 onMounted(init)
 
 const saveToAlbum = async () => {
-  if (!canvasNode) {
-    uni.showToast({ title: '海报生成中', icon: 'none' })
+  if (!posterImage.value) {
+    uni.showToast({ title: '海报生成中，请稍候', icon: 'none' })
     return
   }
   // 隐私门禁：写相册属隐私接口，走分场景授权说明（首次使用时弹出，用途文案与行为一致）
   const agreed = await ensurePrivacyAuthorize('poster')
   if (!agreed) return
   saving.value = true
-  // 按 dpr 导出，避免保存到相册后海报发虚
-  const dpr = getDpr()
-  uni.canvasToTempFilePath({
-    canvas: canvasNode,
-    destWidth: W * dpr,
-    destHeight: H * dpr,
-    success: (r) => {
-      uni.saveImageToPhotosAlbum({
-        filePath: r.tempFilePath,
-        success: () => uni.showToast({ title: '已保存到相册', icon: 'success' }),
-        fail: (e) => {
-          if (String(e.errMsg || '').includes('auth')) {
-            uni.showModal({ title: '需要相册权限', content: '请在设置中允许保存到相册后重试', showCancel: false })
-          } else {
-            uni.showToast({ title: '保存失败', icon: 'none' })
-          }
-        },
-        complete: () => {
-          saving.value = false
-        }
-      })
+  uni.saveImageToPhotosAlbum({
+    filePath: posterImage.value,
+    success: () => uni.showToast({ title: '已保存到相册', icon: 'success' }),
+    fail: (e) => {
+      if (String(e.errMsg || '').includes('auth')) {
+        uni.showModal({ title: '需要相册权限', content: '请在设置中允许保存到相册后重试', showCancel: false })
+      } else {
+        uni.showToast({ title: '保存失败', icon: 'none' })
+      }
     },
-    fail: () => {
+    complete: () => {
       saving.value = false
-      uni.showToast({ title: '生成失败', icon: 'none' })
     }
   })
 }
@@ -263,13 +282,33 @@ const saveToAlbum = async () => {
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: 20rpx;
 }
 .poster-canvas {
+  /* 离屏画布：只在屏幕外存在，不加任何视觉样式（见模板顶部注释） */
+  position: fixed;
+  left: -9999px;
+  top: 0;
+}
+/* 弹层里展示的是导出后的图片：普通组件，圆角/投影随便加，不会再有渲染怪象 */
+.poster-img {
   display: block;
-  background: #FFFFFF;
+  width: 100%;
   border-radius: 16rpx;
   box-shadow: 0 4rpx 24rpx rgba(26, 26, 26, 0.08);
+}
+.poster-placeholder {
+  width: 100%;
+  /* 高度 = 图片等比高度（300×560），生成完成前后布局不跳动 */
+  height: 1120rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #FAFAFA;
+  border-radius: 16rpx;
+}
+.poster-placeholder-text {
+  font-size: 24rpx;
+  color: $text-3;
 }
 .poster-actions {
   margin-top: 24rpx;
@@ -285,10 +324,5 @@ const saveToAlbum = async () => {
 }
 .pa-btn.save::after {
   border: none;
-}
-.poster-tip {
-  margin-top: 12rpx;
-  font-size: 22rpx;
-  color: $text-3;
 }
 </style>
