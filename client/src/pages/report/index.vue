@@ -296,7 +296,9 @@ onUnload(() => {
    不能再叠加 --status-bar-height，否则顶部会出现「导航栏 + 44px」的双重空白。
    只有 navigationStyle: custom 的页面才需要自己补状态栏高度。 */
 .report-page {
-  padding: 24rpx 48rpx calc(180rpx + env(safe-area-inset-bottom));
+  /* 底部留位 = fixed footer 实高（20+88+16+92+24 ≈ 240rpx，双行按钮）+ 60rpx 呼吸，
+     否则免责声明最后一行会被 footer 盖住（真机实锤） */
+  padding: 24rpx 48rpx calc(300rpx + env(safe-area-inset-bottom));
   background: #FFFFFF;
   min-height: 100vh;
   box-sizing: border-box;
@@ -454,10 +456,12 @@ onUnload(() => {
   z-index: 999;
 }
 .poster-panel {
-  width: 640rpx;
+  /* 宽度与海报画布精确对齐：660rpx(330px) - 左右内边距 30rpx(15px)×2 = 300px = 画布 W，
+     画布既不溢出也不留缝 */
+  width: 660rpx;
   background: #FFFFFF;
   border-radius: $radius-lg;
-  padding: 28rpx;
+  padding: 30rpx;
   box-sizing: border-box;
 }
 .poster-head {

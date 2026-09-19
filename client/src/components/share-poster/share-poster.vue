@@ -9,14 +9,17 @@
     <view class="poster-actions">
       <button class="pa-btn save" @click="saveToAlbum" hover-class="hover-press">保存到相册</button>
     </view>
-    <text v-if="saving" class="poster-tip">生成中…</text>
+    <text v-if="!drawn || saving" class="poster-tip">{{ saving ? '正在保存…' : '正在生成海报…' }}</text>
   </view>
 </template>
 
 <script setup>
 /**
- * 分享海报组件（微信小程序 Canvas 2D 原生绘制，黑+红强调）
- * v5 设计：黑底头部 + 黑色分数环 + 黑色维度条，零渐变零彩色背景。
+ * 分享海报组件（微信小程序 Canvas 2D 原生绘制）
+ * v6 设计：单色高级感——黑头部品牌带 + 大留白 + 圆角分数环 + 发丝线分区，
+ * 全图只用 黑/灰阶 三级色，无彩色、无渐变、无假二维码。
+ * 布局以 24px 统一页边距 + 固定节拍垂直排布，元素间严禁压线
+ * （v5 的「D 级」压在环线上的事故就是没算清楚 ring 底边 + stroke 一半）。
  */
 import { ref, onMounted, getCurrentInstance } from 'vue'
 import { ensurePrivacyAuthorize } from '@/utils/privacy'
@@ -28,11 +31,14 @@ const props = defineProps({
   dimensionScores: { type: Array, default: () => [] }
 })
 
-const W = 320
-const H = 500
+// 画布逻辑尺寸（px）。W=300 与报告页弹层 .poster-panel(660rpx - 60rpx 内边距) 精确对齐
+const W = 300
+const H = 560
 const canvasId = 'posterCanvas'
 const instance = getCurrentInstance()
 const saving = ref(false)
+// 首帧绘制完成标记：完成前显示占位文案，避免透明画布露出弹层后方内容的破相瞬间
+const drawn = ref(false)
 
 const getDpr = () => {
   try {
@@ -43,6 +49,17 @@ const getDpr = () => {
   }
 }
 
+/* 圆角矩形路径（低版本基础库无 ctx.roundRect，手动 arcTo） */
+const rr = (ctx, x, y, w, h, r) => {
+  ctx.beginPath()
+  ctx.moveTo(x + r, y)
+  ctx.arcTo(x + w, y, x + w, y + h, r)
+  ctx.arcTo(x + w, y + h, x, y + h, r)
+  ctx.arcTo(x, y + h, x, y, r)
+  ctx.arcTo(x, y, x + w, y, r)
+  ctx.closePath()
+}
+
 const draw = (canvas) => {
   const dpr = getDpr()
   canvas.width = W * dpr
@@ -51,118 +68,137 @@ const draw = (canvas) => {
   ctx.scale(dpr, dpr)
   ctx.clearRect(0, 0, W, H)
 
+  // 色板：单色三级灰阶（与全站 ink 体系一致）
   const INK = '#1A1A1A'
-  const ACCENT = '#6E6E6E'      // 次级信息（等级）：中灰，与主分数拉开层级
-  const MUTED = '#F0F0F0'       // 底环/底带：中性浅灰（原为浅紫 #E8E5F0）
+  const SUB = '#666666'
+  const MUTED = '#9B9B9B'
+  const FAINT = '#BFBFBF'
+  const TRACK = '#F2F2F2'
+  const BAND = '#F7F7F7'
+  const LINE = '#EFEFEF'
+  const M = 24 // 统一左右页边距
 
-  // 白底
-  ctx.fillStyle = '#FFFFFF'
-  ctx.fillRect(0, 0, W, H)
+  ctx.textBaseline = 'middle'
 
-  // 顶部黑色色带
+  // ===== 1. 头部品牌带（黑）：品牌 + 标语 + 日期 =====
   ctx.fillStyle = INK
-  ctx.fillRect(0, 0, W, 116)
-
-  // 品牌标题
+  ctx.fillRect(0, 0, W, 90)
   ctx.fillStyle = '#FFFFFF'
   ctx.textAlign = 'left'
-  ctx.textBaseline = 'middle'
-  ctx.font = 'bold 26px sans-serif'
-  ctx.fillText('面霸AI', 24, 44)
-  ctx.font = '13px sans-serif'
-  ctx.fillStyle = 'rgba(255,255,255,0.85)'
-  ctx.fillText('AI 实时面试模拟 · 与AI共生', 24, 76)
+  ctx.font = 'bold 24px sans-serif'
+  ctx.fillText('面霸AI', M, 38)
+  ctx.font = '11px sans-serif'
+  ctx.fillStyle = 'rgba(255,255,255,0.62)'
+  ctx.fillText('AI 实时面试模拟', M, 66)
+  const now = new Date()
+  const dateStr = `${now.getFullYear()}.${String(now.getMonth() + 1).padStart(2, '0')}.${String(now.getDate()).padStart(2, '0')}`
+  ctx.textAlign = 'right'
+  ctx.fillStyle = 'rgba(255,255,255,0.45)'
+  ctx.fillText(dateStr, W - M, 38)
 
-  // 岗位名
-  ctx.fillStyle = INK
+  // ===== 2. 场次 overline =====
+  ctx.fillStyle = MUTED
+  ctx.font = '11px sans-serif'
   ctx.textAlign = 'center'
-  ctx.font = 'bold 18px sans-serif'
-  ctx.fillText(props.positionName || '综合面试', W / 2, 150)
+  const posName = String(props.positionName || '综合面试').slice(0, 14)
+  ctx.fillText(`模拟面试 · ${posName}`, W / 2, 118)
 
-  // 分数环（黑）
+  // ===== 3. 分数环：细轨道 + 圆帽进度，居中 =====
   const cx = W / 2
-  const cy = 224
-  const r = 46
+  const cy = 218
+  const r = 54
+  ctx.lineWidth = 8
+  ctx.lineCap = 'round'
   ctx.beginPath()
   ctx.arc(cx, cy, r, 0, Math.PI * 2)
-  ctx.strokeStyle = MUTED
-  ctx.lineWidth = 10
+  ctx.strokeStyle = TRACK
   ctx.stroke()
-  const start = -Math.PI / 2
-  const end = start + (Math.PI * 2) * (Math.max(0, Math.min(100, props.score)) / 100)
-  ctx.beginPath()
-  ctx.arc(cx, cy, r, start, end)
-  ctx.strokeStyle = INK
-  ctx.lineWidth = 10
-  ctx.lineCap = 'round'
-  ctx.stroke()
+  const pct = Math.max(0, Math.min(100, Number(props.score) || 0)) / 100
+  if (pct > 0) {
+    const start = -Math.PI / 2
+    ctx.beginPath()
+    ctx.arc(cx, cy, r, start, start + Math.PI * 2 * pct)
+    ctx.strokeStyle = INK
+    ctx.stroke()
+  }
   ctx.fillStyle = INK
-  ctx.textAlign = 'center'
-  ctx.textBaseline = 'middle'
-  ctx.font = 'bold 36px sans-serif'
-  ctx.fillText(String(props.score), cx, cy - 6)
-  ctx.font = '12px sans-serif'
-  ctx.fillStyle = '#999999'
-  ctx.fillText('总分', cx, cy + 22)
+  ctx.font = 'bold 42px sans-serif'
+  ctx.fillText(String(props.score), cx, cy - 4)
+  ctx.font = '10px sans-serif'
+  ctx.fillStyle = FAINT
+  ctx.fillText('综合评分', cx, cy + 22)
+
+  // ===== 4. 等级胶囊：独立于环外下方，绝不压线 =====
   if (props.grade) {
-    ctx.fillStyle = ACCENT
-    ctx.font = 'bold 14px sans-serif'
-    ctx.fillText(props.grade + ' 级', cx, cy + 44)
+    const pw = 60
+    const ph = 24
+    const px = cx - pw / 2
+    const py = 296
+    ctx.lineWidth = 1.5
+    rr(ctx, px, py, pw, ph, ph / 2)
+    ctx.strokeStyle = INK
+    ctx.stroke()
+    ctx.fillStyle = INK
+    ctx.font = 'bold 12px sans-serif'
+    ctx.fillText(`${props.grade} 级`, cx, py + ph / 2 + 0.5)
   }
 
-  // 五维条（黑色填充）
-  let y = 300
+  // ===== 5. 五维条：圆角药丸轨道 + 右对齐数值 =====
+  let y = 348
+  const trackX = 100
+  const trackW = 136
   const labels = props.dimensionScores || []
   labels.forEach((d) => {
-    const score = Number(d.score) || 0
-    ctx.fillStyle = INK
+    const score = Math.max(0, Math.min(10, Number(d.score) || 0))
+    const shown = Math.round(score * 10) / 10
+    ctx.fillStyle = SUB
+    ctx.font = '11px sans-serif'
     ctx.textAlign = 'left'
-    ctx.textBaseline = 'middle'
-    ctx.font = '12px sans-serif'
-    ctx.fillText(d.name, 24, y)
-    const barX = 118
-    const barW = W - 118 - 46
-    ctx.fillStyle = MUTED
-    ctx.fillRect(barX, y - 5, barW, 10)
-    ctx.fillStyle = INK
-    ctx.fillRect(barX, y - 5, barW * (Math.max(0, Math.min(10, score)) / 10), 10)
+    ctx.fillText(d.name, M, y)
+    ctx.fillStyle = TRACK
+    rr(ctx, trackX, y - 4, trackW, 8, 4)
+    ctx.fill()
+    if (score > 0) {
+      ctx.fillStyle = INK
+      rr(ctx, trackX, y - 4, Math.max(8, trackW * score / 10), 8, 4)
+      ctx.fill()
+    }
     ctx.fillStyle = INK
     ctx.textAlign = 'right'
-    ctx.fillText(score + '/10', W - 24, y)
-    y += 28
+    ctx.fillText(`${shown}/10`, W - M, y)
+    y += 25
   })
 
-  // 底部信息带：固定在画布最下方且与五维条保留下方留白的 14px 空隙，杜绝任何重叠
-  const footerTop = H - 56
-  // AI 免责声明：海报会被保存到相册脱离小程序传播，必须自带「AI 生成」标识，
-  // 否则分数会被当作客观成绩二次传播（审核与合规要求）
-  ctx.fillStyle = '#B8B8B8'
-  ctx.font = '10px sans-serif'
+  // ===== 6. 发丝线 + AI 免责声明（海报会脱离小程序传播，必须自带标识） =====
+  ctx.strokeStyle = LINE
+  ctx.lineWidth = 1
+  ctx.beginPath()
+  ctx.moveTo(M, 472)
+  ctx.lineTo(W - M, 472)
+  ctx.stroke()
+  ctx.fillStyle = FAINT
+  ctx.font = '9px sans-serif'
   ctx.textAlign = 'center'
-  ctx.textBaseline = 'middle'
-  ctx.fillText('成绩由 AI 生成，仅供学习参考', W / 2, footerTop - 10)
-  ctx.fillStyle = MUTED
-  ctx.fillRect(0, footerTop, W, H - footerTop)
-  const qx = 24
-  const qy = footerTop + 8
-  const qs = 40
+  ctx.fillText('成绩由 AI 生成，仅供学习参考', W / 2, 490)
+
+  // ===== 7. 底部信息带：品牌方块 + 引导文案 =====
+  ctx.fillStyle = BAND
+  ctx.fillRect(0, 506, W, H - 506)
+  ctx.fillStyle = INK
+  rr(ctx, M, 518, 30, 30, 8)
+  ctx.fill()
   ctx.fillStyle = '#FFFFFF'
-  ctx.fillRect(qx, qy, qs, qs)
-  ctx.strokeStyle = INK
-  ctx.lineWidth = 2
-  ctx.strokeRect(qx, qy, qs, qs)
+  ctx.font = 'bold 15px sans-serif'
+  ctx.fillText('面', M + 15, 533)
   ctx.fillStyle = INK
-  for (let i = 0; i < 3; i++) {
-    for (let j = 0; j < 3; j++) {
-      if ((i + j) % 2 === 0) ctx.fillRect(qx + 7 + i * 9, qy + 7 + j * 9, 6, 6)
-    }
-  }
-  ctx.fillStyle = INK
+  ctx.font = 'bold 12px sans-serif'
   ctx.textAlign = 'left'
-  ctx.textBaseline = 'middle'
-  ctx.font = '13px sans-serif'
-  ctx.fillText('微信搜索「面霸AI」', qx + qs + 16, qy + 12)
-  ctx.fillText('立即开启模拟面试', qx + qs + 16, qy + 32)
+  ctx.fillText('微信搜索「面霸AI」', 64, 525)
+  ctx.font = '10px sans-serif'
+  ctx.fillStyle = MUTED
+  ctx.fillText('立即开启模拟面试', 64, 543)
+
+  drawn.value = true
 }
 
 let canvasNode = null
@@ -181,9 +217,7 @@ const init = () => {
     })
 }
 
-onMounted(() => {
-  setTimeout(init, 100)
-})
+onMounted(init)
 
 const saveToAlbum = async () => {
   if (!canvasNode) {
@@ -233,20 +267,21 @@ const saveToAlbum = async () => {
 }
 .poster-canvas {
   display: block;
+  background: #FFFFFF;
   border-radius: 16rpx;
+  box-shadow: 0 4rpx 24rpx rgba(26, 26, 26, 0.08);
 }
 .poster-actions {
   margin-top: 24rpx;
   width: 100%;
 }
 .pa-btn.save {
-  background: $accent;
+  background: $ink;
   color: #fff;
   border-radius: $radius-pill;
   font-size: 32rpx;
   font-weight: $weight-semibold;
   line-height: 2.6;
-  box-shadow: $shadow-pop;
 }
 .pa-btn.save::after {
   border: none;
