@@ -158,14 +158,6 @@ const _generateReport = async (interview_id, user_id) => {
     }
   })
 
-  // 计算同类岗位对比（初期用模拟基准数据）
-  const positionAverages = {
-    'Java开发': 72, '前端开发': 70, '产品经理': 74, '新媒体运营': 71,
-    '会计学': 73, '计算机科学与技术': 72
-  }
-  const positionAverage = positionAverages[interview.position_name] || 72
-  const percentile = Math.min(95, Math.max(5, Math.round((total_score - 50) * 1.5)))
-
   // 保存报告（并发防重：若唯一索引冲突，说明另一请求已生成，直接返回已有报告）
   // 修复 P1-2：落库前强校验 total_score 为 0-100 的有限数，dimension_scores 各维度也在 0-10 范围内，
   // 否则会被 mongoose CastError/ValidationError 拒掉并抛 400（历史"结束面试 400"事故的真因之一）。
@@ -196,7 +188,6 @@ const _generateReport = async (interview_id, user_id) => {
       weaknesses: aiReport.weaknesses || [],
       suggestions: aiReport.suggestions || [],
       round_comments: aiReport.round_comments || [],
-      comparison: { position_average: positionAverage, percentile },
       next_recommendation: aiReport.next_recommendation
     })
   } catch (err) {

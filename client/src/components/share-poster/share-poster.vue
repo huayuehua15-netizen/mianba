@@ -24,8 +24,7 @@ const props = defineProps({
   score: { type: Number, default: 0 },
   grade: { type: String, default: '' },
   positionName: { type: String, default: '' },
-  dimensionScores: { type: Array, default: () => [] },
-  percentile: { type: Number, default: null }
+  dimensionScores: { type: Array, default: () => [] }
 })
 
 const W = 320

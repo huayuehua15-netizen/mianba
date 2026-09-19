@@ -29,9 +29,6 @@
         </view>
         <view class="score-meta">
           <text class="position-name">{{ interviewInfo?.position_name }}</text>
-          <text class="score-comparison" v-if="report.comparison">
-            超越了 {{ report.comparison.percentile }}% 的同岗位候选人
-          </text>
         </view>
       </view>
 
@@ -144,7 +141,6 @@
             :grade="report.grade"
             :position-name="interviewInfo?.position_name || ''"
             :dimension-scores="dimensionScores"
-            :percentile="report.comparison?.percentile || null"
           />
         </view>
       </view>
@@ -308,7 +304,7 @@ onUnload(() => {
 .score-circle-wrap { width: 180rpx; height: 180rpx; margin-right: 24rpx; }
 .score-meta { flex: 1; display: flex; flex-direction: column; }
 .position-name { font-size: 32rpx; font-weight: $weight-bold; color: $text-1; margin-bottom: 12rpx; }
-.score-comparison { font-size: 24rpx; color: $accent; }
+
 .card { padding: 28rpx; margin-bottom: 20rpx; }
 .card-title { font-family: $font-serif; font-size: 36rpx; font-weight: $weight-black; color: $text-1; display: block; margin-bottom: 24rpx; letter-spacing: -1rpx; line-height: 1.2; }
 .dimension-list { margin-top: 20rpx; }
