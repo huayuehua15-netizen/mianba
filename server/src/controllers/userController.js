@@ -3,7 +3,7 @@ const Interview = require('../models/Interview')
 const InterviewRound = require('../models/InterviewRound')
 const ScoreReport = require('../models/ScoreReport')
 const CustomQuestion = require('../models/CustomQuestion')
-const { success } = require('../utils/response')
+const { success, error } = require('../utils/response')
 const aiService = require('../services/aiService')
 const contentSecurity = require('../utils/contentSecurity')
 const logger = require('../utils/logger')
@@ -243,63 +243,70 @@ exports.updateProfile = async (req, res, next) => {
  *   - 要么全部删干净（正常情况）
  *   - 要么抛错前已经最大化清理 + 让用户重试 + 不会"看似清完但还有残留"
  */
+/**
+ * 内部：清空用户的全部业务数据（面试轮次/评分报告/面试记录/自定义题目 + Redis 会话）。
+ * 顺序删除 + 失败兜底反查（P1-9 语义），返回 { ids, failed }——
+ * failed 非空表示兜底后仍有步骤失败，调用方据此决定是否继续后续动作（如注销账号）。
+ */
+const wipeBusinessData = async (userId) => {
+  const interviews = await Interview.find({ user_id: userId }).select('_id')
+  const ids = interviews.map(i => i._id)
+  const failed = []
+
+  // 顺序清理：每步记录"是否成功"，失败后兜底反查再清
+  try {
+    await InterviewRound.deleteMany({ interview_id: { $in: ids } })
+  } catch (e) {
+    logger.error(`[wipeBusinessData] InterviewRound 删除失败: ${e.message}`)
+    failed.push('InterviewRound')
+  }
+
+  try {
+    await ScoreReport.deleteMany({ user_id: userId })
+  } catch (e) {
+    logger.error(`[wipeBusinessData] ScoreReport 删除失败: ${e.message}`)
+    failed.push('ScoreReport')
+  }
+
+  try {
+    await Interview.deleteMany({ user_id: userId })
+  } catch (e) {
+    logger.error(`[wipeBusinessData] Interview 删除失败: ${e.message}`)
+    failed.push('Interview')
+  }
+
+  try {
+    await CustomQuestion.deleteMany({ user_id: userId })
+  } catch (e) {
+    logger.error(`[wipeBusinessData] CustomQuestion 删除失败: ${e.message}`)
+    failed.push('CustomQuestion')
+  }
+
+  // P1-9 兜底：若有任何步骤失败，最后再做一次反查残留，最大化清理
+  if (failed.length > 0) {
+    logger.warn(`[wipeBusinessData] 上述步骤有失败，做兜底反查: failed=${failed.join(',')}`)
+    try {
+      await Promise.allSettled([
+        InterviewRound.deleteMany({ user_id: { $exists: false }, interview_id: { $in: ids } }),
+        ScoreReport.deleteMany({ user_id: userId }),
+        Interview.deleteMany({ user_id: userId }),
+        CustomQuestion.deleteMany({ user_id: userId })
+      ])
+    } catch (e) {
+      logger.error(`[wipeBusinessData] 兜底清理仍然失败: ${e.message}`)
+    }
+  }
+
+  // 清理 Redis 中残留的进行中会话（Redis 失败不影响数据删除）
+  await Promise.all(ids.map(id => aiService.sessionManager.deleteSession(id).catch(() => {})))
+
+  return { ids, failed }
+}
+
 exports.clearMyData = async (req, res, next) => {
   try {
     const userId = req.userId
-    const interviews = await Interview.find({ user_id: userId }).select('_id')
-    const ids = interviews.map(i => i._id)
-    const errors = []
-
-    // 顺序清理：每步记录"是否成功"，失败后兜底反查再清
-    // 1) 先删 InterviewRound（依赖 interview_id，避免主记录没了再去 join）
-    try {
-      await InterviewRound.deleteMany({ interview_id: { $in: ids } })
-    } catch (e) {
-      logger.error(`[clearMyData] InterviewRound 删除失败: ${e.message}`)
-      errors.push('InterviewRound')
-    }
-
-    // 2) 删 ScoreReport（基于 user_id）
-    try {
-      await ScoreReport.deleteMany({ user_id: userId })
-    } catch (e) {
-      logger.error(`[clearMyData] ScoreReport 删除失败: ${e.message}`)
-      errors.push('ScoreReport')
-    }
-
-    // 3) 删 Interview 主记录
-    try {
-      await Interview.deleteMany({ user_id: userId })
-    } catch (e) {
-      logger.error(`[clearMyData] Interview 删除失败: ${e.message}`)
-      errors.push('Interview')
-    }
-
-    // 4) 删 CustomQuestion
-    try {
-      await CustomQuestion.deleteMany({ user_id: userId })
-    } catch (e) {
-      logger.error(`[clearMyData] CustomQuestion 删除失败: ${e.message}`)
-      errors.push('CustomQuestion')
-    }
-
-    // P1-9 兜底：若有任何步骤失败，最后再做一次反查残留，最大化清理
-    if (errors.length > 0) {
-      logger.warn(`[clearMyData] 上述步骤有失败，做兜底反查: errors=${errors.join(',')}`)
-      try {
-        await Promise.allSettled([
-          InterviewRound.deleteMany({ user_id: { $exists: false }, interview_id: { $in: ids } }),
-          ScoreReport.deleteMany({ user_id: userId }),
-          Interview.deleteMany({ user_id: userId }),
-          CustomQuestion.deleteMany({ user_id: userId })
-        ])
-      } catch (e) {
-        logger.error(`[clearMyData] 兜底清理仍然失败: ${e.message}`)
-      }
-    }
-
-    // 清理 Redis 中残留的进行中会话（Redis 失败不影响数据删除）
-    await Promise.all(ids.map(id => aiService.sessionManager.deleteSession(id).catch(() => {})))
+    const { ids } = await wipeBusinessData(userId)
 
     // 修复 P1-3：清空数据后立即作废该用户所有历史 token。
     // 隐私场景："清空我的数据" 通常意味着用户要彻底切断与账号的关联，
@@ -308,6 +315,31 @@ exports.clearMyData = async (req, res, next) => {
 
     logger.info(`用户清空数据: user=${userId}, interviews=${ids.length}`)
     res.json(success({ deleted_interviews: ids.length }, '数据已清空'))
+  } catch (err) {
+    next(err)
+  }
+}
+
+/**
+ * 注销账号（隐私合规：用户有权删除账号本体，含「账号注销」的合规路径要求）
+ *
+ * 与 clearMyData 的区别：清空数据只删业务数据，账号（openid、昵称、头像等）仍留存。
+ * 本接口先清空全部业务数据，全部成功后删除账号本体（硬删除）：
+ *   - openid 随文档删除而释放，用户再次登录会以全新账号开始（与「注销后重新注册」语义一致，
+ *     也免去登录链路为 is_deleted 增加过滤）；
+ *   - 注销后旧 token 在 auth 中间件命中「账号不存在或已注销」→ 401；
+ *   - 绝不允许半删状态：业务数据清理失败时中止注销（数据与账号都完整保留，用户可重试）。
+ */
+exports.deleteAccount = async (req, res, next) => {
+  try {
+    const userId = req.userId
+    const { ids, failed } = await wipeBusinessData(userId)
+    if (failed.length > 0) {
+      return res.status(500).json(error(500, '数据清理未完成，本次注销已中止，请稍后重试'))
+    }
+    await User.findByIdAndDelete(userId)
+    logger.info(`用户注销账号: user=${userId}, interviews=${ids.length}`)
+    res.json(success({ deleted_interviews: ids.length }, '账号已注销'))
   } catch (err) {
     next(err)
   }

@@ -11,3 +11,6 @@ export const updateProfile = (data) => http.request({ url: '/user/profile', meth
 
 // 清空我的全部面试数据（隐私合规）
 export const clearMyData = () => http.request({ url: '/user/data', method: 'DELETE' })
+
+// 注销账号：清空业务数据后删除账号本体（不可恢复）
+export const deleteAccount = () => http.request({ url: '/user/account', method: 'DELETE' })

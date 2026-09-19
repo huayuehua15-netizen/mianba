@@ -111,11 +111,27 @@
               </view>
               <text class="menu-arrow">›</text>
             </view>
+            <view class="menu-item" @click="goAgreement">
+              <image class="row-icon" :src="ICONS['info-circle']" mode="aspectFit" />
+              <view class="menu-text-wrap">
+                <text class="menu-text">用户协议</text>
+                <text class="menu-desc">服务范围、使用规范与免责说明</text>
+              </view>
+              <text class="menu-arrow">›</text>
+            </view>
             <view class="menu-item danger-item" @click="onClearMyData">
               <image class="row-icon" :src="ICONS.trash" mode="aspectFit" />
               <view class="menu-text-wrap">
                 <text class="menu-text danger">清空我的数据</text>
                 <text class="menu-desc">永久删除全部面试记录与报告</text>
+              </view>
+              <text class="menu-arrow">›</text>
+            </view>
+            <view class="menu-item danger-item" @click="onAccountDelete">
+              <image class="row-icon" :src="ICONS['log-out']" mode="aspectFit" />
+              <view class="menu-text-wrap">
+                <text class="menu-text danger">注销账号</text>
+                <text class="menu-desc">删除账号与全部数据，操作不可恢复</text>
               </view>
               <text class="menu-arrow">›</text>
             </view>
@@ -191,7 +207,7 @@
 <script setup>
 import { ref, computed, onMounted } from 'vue'
 import { useUserStore } from '@/store/modules/user'
-import { clearMyData } from '@/api/user'
+import { clearMyData, deleteAccount } from '@/api/user'
 import { ICONS } from '@/utils/svg-icons'
 
 const userStore = useUserStore()
@@ -325,6 +341,7 @@ const showDataVisibility = () => {
 /* 隐私政策从"弹窗里三行字"改为独立页面 ——
    合规要求完整条款，弹窗塞不下，也不该塞。 */
 const goPrivacy = () => uni.navigateTo({ url: '/pages/privacy/index' })
+const goAgreement = () => uni.navigateTo({ url: '/pages/agreement/index' })
 const goHelp = () => uni.navigateTo({ url: '/pages/help/index' })
 
 const checkUpdate = () => {
@@ -431,6 +448,44 @@ const onClearMyData = () => {
         uni.hideLoading()
         uni.showToast({ title: e.message || '操作失败', icon: 'none' })
       }
+    }
+  })
+}
+
+// 注销账号：最高危操作，双重确认。成功后清本地账号数据并回首页
+//（服务端账号已删除，下次冷启动会以新账号自动登录）
+const deletingAccount = ref(false)
+const onAccountDelete = () => {
+  if (deletingAccount.value) return
+  uni.showModal({
+    title: '注销账号',
+    content: '注销将删除你的账号与全部面试记录、评分报告及个人资料，操作不可恢复。确定继续吗？',
+    confirmColor: '#B4453F',
+    success: (res) => {
+      if (!res.confirm) return
+      uni.showModal({
+        title: '最后确认',
+        content: '再次确认：账号删除后无法找回，历史报告将一并清除。仍要注销吗？',
+        confirmText: '确认注销',
+        confirmColor: '#B4453F',
+        success: async (r2) => {
+          if (!r2.confirm) return
+          deletingAccount.value = true
+          try {
+            uni.showLoading({ title: '正在注销…', mask: true })
+            await deleteAccount()
+            uni.hideLoading()
+            userStore.accountDeleted()
+            uni.showToast({ title: '账号已注销', icon: 'none' })
+            setTimeout(() => uni.reLaunch({ url: '/pages/index/index' }), 600)
+          } catch (e) {
+            uni.hideLoading()
+            uni.showToast({ title: e.message || '注销失败，请稍后重试', icon: 'none' })
+          } finally {
+            deletingAccount.value = false
+          }
+        }
+      })
     }
   })
 }

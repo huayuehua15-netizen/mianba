@@ -9,6 +9,15 @@ let loginPromise = null
 const LOGGED_OUT_KEY = 'mianba_logged_out'
 const isLoggedOutMarked = () => uni.getStorageSync(LOGGED_OUT_KEY) === '1'
 
+// 账号级本地数据：换账号/退出/注销时必须清理，
+// 否则新账号会看到上一账号的面试进度、勋章已读标记与自定义题目
+const ACCOUNT_KEYS = ['interview_progress', 'medalSeen', 'current_custom_questions', 'custom_questions', 'lastTtsVoice', 'quick_position']
+const purgeAccountKeys = () => {
+  ACCOUNT_KEYS.forEach((k) => {
+    try { uni.removeStorageSync(k) } catch (e) { /* 忽略单个 key 清理失败 */ }
+  })
+}
+
 export const useUserStore = defineStore('user', {
   state: () => ({
     userInfo: null,
@@ -141,14 +150,16 @@ export const useUserStore = defineStore('user', {
     //（标记存在期间 wxLogin(false) 拒绝静默重登，直到用户显式点击登录 wxLogin(true)）
     logout() {
       this.clearSession()
-      // 账号级数据必须一并清理：同一设备换账号登录时，
-      // 残留的面试进度/勋章已读标记/自定义题目会让新账号看到上一账号的数据
-      const ACCOUNT_KEYS = ['interview_progress', 'medalSeen', 'current_custom_questions', 'custom_questions', 'lastTtsVoice', 'quick_position']
-      ACCOUNT_KEYS.forEach((k) => {
-        try { uni.removeStorageSync(k) } catch (e) { /* 忽略单个 key 清理失败 */ }
-      })
+      purgeAccountKeys()
       // 标记退出：本次会话内（App 未冷启动）不再无感自动登录，除非用户显式登录
       uni.setStorageSync(LOGGED_OUT_KEY, '1')
+    },
+
+    // 注销账号成功后调用：清登录态与账号级本地数据，但不写「已退出」标记——
+    // 服务端账号已删除，下次冷启动会以新账号自动登录（openid 相同、数据全新）
+    accountDeleted() {
+      this.clearSession()
+      purgeAccountKeys()
     }
   }
 })

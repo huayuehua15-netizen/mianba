@@ -15,6 +15,13 @@
       }
     },
     {
+      "path": "pages/agreement/index",
+      "style": {
+        "navigationBarTitleText": "用户协议",
+        "navigationStyle": "custom"
+      }
+    },
+    {
       "path": "pages/interview-config/index",
       "style": { "navigationBarTitleText": "面试配置" }
     },
