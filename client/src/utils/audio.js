@@ -12,6 +12,12 @@ import { textToSpeechApi, pollTtsJob } from '@/api/tts'
 let currentCtx = null
 let currentKey = null
 let paused = false
+// 播放代际：每次 playTts 自增，stopAudio 时置为 -1。
+// playTts 的异步分段循环在推进每一段前校验本代际仍有效，否则停止创建新实例。
+// 仅有 stopAudio 销毁「当前那一个」ctx 不够：循环醒来还会 new 出下一段的
+// InnerAudioContext 继续播（用户结束面试后语音仍在响，就是这个漏）。代际是
+// 「这次播放整体作废」的开关，比逐个销毁实例可靠。
+let playGeneration = 0
 
 const destroyCurrent = () => {
   if (currentCtx) {
@@ -40,7 +46,11 @@ export const playAudio = (url, opts = {}) => {
   return ctx
 }
 
-export const stopAudio = () => { destroyCurrent() }
+export const stopAudio = () => {
+  // 整次播放作废：销毁当前实例 + 让 playTts 的分段循环不再创建新实例
+  playGeneration = -1
+  destroyCurrent()
+}
 
 /**
  * 顺序播放音频列表（分段合成的多段 mp3 无缝衔接）
@@ -94,6 +104,12 @@ export const currentAudioKey = () => currentKey
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
 export const playTts = async (text, opts = {}) => {
+  // 本次播放的代际：stopAudio 会把全局代际打成 -1，循环里据此判断是否已作废。
+  // 用局部 gen 快照而非每次读全局，是为了「同一次调用内部状态一致」。
+  playGeneration++
+  const gen = playGeneration
+  const cancelled = () => gen !== playGeneration || (opts.isCancelled && opts.isCancelled())
+
   // 创建（或复用）合成 job；后端重启会丢内存 job，轮询 404 时自动重建一次
   const openJob = async () => {
     const post = await textToSpeechApi(text, opts.voice)
@@ -122,7 +138,7 @@ export const playTts = async (text, opts = {}) => {
   // 等首段就绪（首段 ~2s；预合成命中时一次轮询即就绪）
   await fetchState()
   while (!job.urls[0]) {
-    if (opts.isCancelled && opts.isCancelled()) { stopAudio(); return }
+    if (cancelled()) { stopAudio(); return }
     if (job.done) {
       throw new Error(job.error || 'TTS 首段缺失')
     }
@@ -133,27 +149,35 @@ export const playTts = async (text, opts = {}) => {
   // 逐段播放：当前段就绪 → 播 → onEnded → 下一段（未就绪则等）
   let i = 0
   while (true) {
-    if (opts.isCancelled && opts.isCancelled()) { stopAudio(); return }
+    if (cancelled()) { stopAudio(); return }
     while (!job.urls[i]) {
       if (job.done) {
         if (job.error) throw new Error(job.error)
         if (typeof opts.onEnded === 'function') opts.onEnded()
         return
       }
-      if (opts.isCancelled && opts.isCancelled()) { stopAudio(); return }
+      if (cancelled()) { stopAudio(); return }
       await sleep(500)
       await fetchState()
     }
+    // 播放前最后校验一次代际：stopAudio 可能在上一段 onEnded 到此处之间触发
+    if (cancelled()) { stopAudio(); return }
+    let settled = false
     await new Promise((resolve, reject) => {
       const ctx = uni.createInnerAudioContext()
       ctx.src = job.urls[i]
-      ctx.onEnded(() => resolve())
-      ctx.onError((e) => reject(new Error((e && (e.errMsg || e.errCode)) || '音频播放失败')))
+      ctx.onEnded(() => { settled = true; resolve() })
+      ctx.onError((e) => { settled = true; reject(new Error((e && (e.errMsg || e.errCode)) || '音频播放失败')) })
+      // 外部 stopAudio 已销毁前段实例并作废代际时，本段 Promise 必须落地，
+      // 否则外层 await 永久挂起，页面引用泄漏（组件已卸载还在等一个不会来的 resolve）
+      ctx.onStop(() => { if (!settled) { settled = true; resolve() } })
       currentCtx = ctx
       currentKey = job.urls[i]
       paused = false
       ctx.play()
     })
+    // 段播放结束就再校验代际：被 stop 后不再推进下一段
+    if (cancelled()) { stopAudio(); return }
     i++
     await fetchState()
     if (job.done && i >= job.urls.length) {

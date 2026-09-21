@@ -1,15 +1,19 @@
 <template>
   <view class="poster-wrap">
-    <!-- 绘制画布：固定藏在屏幕外，只负责离屏绘制。
-         ⚠️ 不能把画布直接放进弹层，也不能给它加 background / box-shadow / 圆角等视觉样式——
-         canvas 2d 带这类样式在部分机型/基础库会脱离同层渲染，退化为原生层：
-         内容错位、跟随页面滚动、fixed 弹层（z-index 999）盖不住它（v6 实锤）。
-         弹层里只展示导出后的 <image>，普通组件不存在这些问题 -->
+    <!-- 绘制画布：绝对定位压在占位块下方，只负责离屏绘制。
+         ⚠️ 不能用 position: fixed 把画布藏到屏幕外——微信官方对原生组件的限制写明
+         「无法定义原生组件为 position: fixed」，同层渲染一旦退化（iOS 节点树不稳定 /
+         Android 缺同层渲染内核），fixed 立即失效：本该在屏幕外的画布会漂进视野并
+         跟随页面滚动（用户实锤的「滚动漂移」bug，同层渲染正常时它表现为偶发错位）。
+         也不能给 canvas 加 background / box-shadow / 圆角（v6 实锤会触发同层渲染退化）。
+         对策：弹层内绝对定位 + 导出成功立即 v-if 销毁，DOM 里不留常驻原生节点；
+         弹层只展示导出后的 <image>，普通组件不存在这些问题 -->
     <canvas
+      v-if="canvasVisible"
       type="2d"
       id="posterCanvas"
       class="poster-canvas"
-      :style="{ width: W + 'px', height: H + 'px' }"
+      :style="{ width: CANVAS_W + 'rpx', height: CANVAS_H + 'rpx' }"
     ></canvas>
 
     <image
@@ -19,7 +23,7 @@
       mode="widthFix"
     />
     <view v-else class="poster-placeholder">
-      <text class="poster-placeholder-text">正在生成海报…</text>
+      <text class="poster-placeholder-text">{{ exportFailed ? '海报生成失败，请关闭后重试' : '正在生成海报…' }}</text>
     </view>
 
     <view class="poster-actions">
@@ -30,13 +34,21 @@
 
 <script setup>
 /**
- * 分享海报组件（Canvas 2D 离屏绘制 → 导出图片 → <image> 展示）
- * v6.1 架构：画布固定在屏幕外（left:-9999px）只做绘制，draw 完立即 canvasToTempFilePath
- * 导出临时图片，弹层里只渲染 <image>。这层隔离挡掉了 canvas 原生层的全部怪象
- * （错位/滚动穿透/透底）。v6 视觉设计不变：黑头部品牌带 + 大留白圆角分数环 +
- * 描边等级胶囊 + 圆角药丸五维条 + 发丝线分区 + 品牌方块底部带，全图黑白灰三级色。
+ * 分享海报组件（Canvas 2D 绘制 → 导出图片 → <image> 展示）
+ * v6.2 架构：画布在弹层内绝对定位、压在不透明占位块下方只做绘制，draw 完立即
+ * canvasToTempFilePath 导出临时图片；导出成功即刻 v-if 销毁画布，DOM 里不留存
+ * 原生 canvas 节点，弹层只渲染 <image>。
+ *
+ * 为什么不用 position:fixed + left:-9999px 藏画布（v6.1 的做法）：
+ * 微信官方对原生组件的限制写明「无法定义原生组件为 position: fixed」。同层渲染
+ * 正常时 fixed 侥幸能用，但同层渲染会在 iOS 节点树不稳定 / Android 缺内核时退化，
+ * 一退化 fixed 立即失效——藏在 -9999px 的画布漂进视野、跟随页面滚动，正是用户
+ * 实锤的「滚动漂移」。弹层内绝对定位 + 用完即销毁，两种情形都不会再出现。
+ *
+ * v6 视觉设计不变：黑头部品牌带 + 大留白圆角分数环 + 描边等级胶囊 +
+ * 圆角药丸五维条 + 发丝线分区 + 品牌方块底部带，全图黑白灰三级色。
  */
-import { ref, onMounted, getCurrentInstance } from 'vue'
+import { ref, computed, onMounted, onUnmounted, getCurrentInstance } from 'vue'
 import { ensurePrivacyAuthorize } from '@/utils/privacy'
 
 const props = defineProps({
@@ -49,11 +61,20 @@ const props = defineProps({
 // 画布逻辑尺寸（px）。W=300 与报告页弹层 .poster-panel(660rpx - 60rpx 内边距) 精确对齐
 const W = 300
 const H = 560
+// 画布显示尺寸（rpx）：W:H = 300:560 = 600:1120rpx，与占位块等比等宽，
+// 绝对定位压在占位块下方时完全重合，不变形、不露缝
+const CANVAS_W = 600
+const CANVAS_H = 1120
 const canvasId = 'posterCanvas'
 const instance = getCurrentInstance()
 const saving = ref(false)
 // 导出完成的临时图片路径：弹层展示与保存都用它
 const posterImage = ref('')
+// 导出彻底失败（重试耗尽）：占位块改显失败文案，并销毁画布
+const exportFailed = ref(false)
+// 画布只在「还没导出成功且未放弃」时存在于 DOM——导出成功立即 v-if 销毁，
+// DOM 里不留存原生 canvas 节点，从根上杜绝原生层漂移/错位
+const canvasVisible = computed(() => !posterImage.value && !exportFailed.value)
 
 const getDpr = () => {
   try {
@@ -101,7 +122,7 @@ const draw = (canvas) => {
   ctx.fillStyle = '#FFFFFF'
   ctx.textAlign = 'left'
   ctx.font = 'bold 24px sans-serif'
-  ctx.fillText('面霸AI', M, 38)
+  ctx.fillText('我的面试小屋', M, 38)
   ctx.font = '11px sans-serif'
   ctx.fillStyle = 'rgba(255,255,255,0.62)'
   ctx.fillText('AI 实时面试模拟', M, 66)
@@ -204,18 +225,21 @@ const draw = (canvas) => {
   ctx.fill()
   ctx.fillStyle = '#FFFFFF'
   ctx.font = 'bold 15px sans-serif'
-  ctx.fillText('面', M + 15, 533)
+  ctx.fillText('我', M + 15, 533)
   ctx.fillStyle = INK
   ctx.font = 'bold 12px sans-serif'
   ctx.textAlign = 'left'
-  ctx.fillText('微信搜索「面霸AI」', 64, 525)
+  ctx.fillText('微信搜索「我的面试小屋」', 64, 525)
   ctx.font = '10px sans-serif'
   ctx.fillStyle = MUTED
   ctx.fillText('立即开启模拟面试', 64, 543)
 }
 
 let canvasNode = null
+// 重试计数器：每次重新挂载（弹层再开）时归零，否则第二次打开直接放弃导出
 let exportRetries = 0
+// 重试定时器：组件卸载时必须清理，否则在弹层已销毁后还在操作已失效的画布节点
+let retryTimer = null
 
 // 绘制 → 导出临时图片。导出偶发失败（画布时序冲突）自动重试，最多 3 次
 const exportPoster = () => {
@@ -227,13 +251,21 @@ const exportPoster = () => {
       posterImage.value = r.tempFilePath
     },
     fail: () => {
-      if (exportRetries++ < 3) setTimeout(exportPoster, 300)
-      else uni.showToast({ title: '海报生成失败，请关闭后重试', icon: 'none' })
+      if (exportRetries++ < 3) {
+        retryTimer = setTimeout(exportPoster, 300)
+      } else {
+        // 彻底失败：销毁画布节点，占位块改显失败文案（toast 仍提示一次操作出口）
+        exportFailed.value = true
+        uni.showToast({ title: '海报生成失败，请关闭后重试', icon: 'none' })
+      }
     }
   })
 }
 
 const init = () => {
+  // 每次挂载重置状态：再次打开弹层时重新走「绘制 → 导出」全流程
+  exportRetries = 0
+  exportFailed.value = false
   const query = uni.createSelectorQuery().in(instance && instance.proxy ? instance.proxy : null)
   query
     .select('#' + canvasId)
@@ -250,6 +282,15 @@ const init = () => {
 }
 
 onMounted(init)
+
+onUnmounted(() => {
+  // 清理重试定时器：弹层关闭时导出可能还在重试中，不清理会在组件销毁后
+  // 继续回调已失效的 canvas 节点
+  if (retryTimer) {
+    clearTimeout(retryTimer)
+    retryTimer = null
+  }
+})
 
 const saveToAlbum = async () => {
   if (!posterImage.value) {
@@ -279,15 +320,20 @@ const saveToAlbum = async () => {
 
 <style lang="scss" scoped>
 .poster-wrap {
+  /* 画布绝对定位的锚点 */
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
 }
 .poster-canvas {
-  /* 离屏画布：只在屏幕外存在，不加任何视觉样式（见模板顶部注释） */
-  position: fixed;
-  left: -9999px;
+  /* 绝对定位压在占位块区域（不能用 fixed，见模板顶部注释）。
+     不设任何 background / box-shadow / 圆角——带视觉样式的 canvas 2d
+     会触发同层渲染退化（v6 实锤）。层级在占位块之下，由不透明的占位块盖住 */
+  position: absolute;
+  left: 0;
   top: 0;
+  z-index: 0;
 }
 /* 弹层里展示的是导出后的图片：普通组件，圆角/投影随便加，不会再有渲染怪象 */
 .poster-img {
@@ -297,8 +343,11 @@ const saveToAlbum = async () => {
   box-shadow: 0 4rpx 24rpx rgba(26, 26, 26, 0.08);
 }
 .poster-placeholder {
+  /* 高度 = 图片等比高度（300×560 = 600×1120rpx），生成完成前后布局不跳动；
+     不透明灰底盖住下层的绘制画布，生成期间用户只看到占位文案 */
+  position: relative;
+  z-index: 1;
   width: 100%;
-  /* 高度 = 图片等比高度（300×560），生成完成前后布局不跳动 */
   height: 1120rpx;
   display: flex;
   align-items: center;

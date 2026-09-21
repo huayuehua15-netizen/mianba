@@ -1,5 +1,8 @@
 <template>
-  <view class="report-page">
+  <!-- page-style 动态锁定页面滚动：海报弹层打开时 page 禁止滚动，
+       关闭后恢复。不加这层，弹层背后的报告页会跟随鼠标滚轮/触摸滚动穿透（用户实锤） -->
+  <page-meta :page-style="showPoster ? 'overflow: hidden;' : ''" />
+  <view class="report-page" :class="{ 'poster-open': showPoster }">
     <!-- 加载态：与面试页「生成报告」遮罩同款，跳转过来视觉无断裂；
          轮询期间一直盖住页面，直到报告就绪或轮询耗尽才露出错误态 -->
     <loading-overlay
@@ -35,7 +38,11 @@
       <!-- 五维雷达图 -->
       <view class="card glass-panel">
         <text class="card-title">能力分析</text>
-        <score-radar :scores="dimensionScores" />
+        <!-- 海报弹层打开时卸载雷达图：echart 是 canvas 2d 原生组件，同层渲染一旦退化
+             层级最高，不透明遮罩也盖不住——会穿透叠在海报纸面上（用户截图实锤：
+             海报上凭空多出一个雷达五边形 + 五个维度标签，与海报自己的五维条错位重叠）。
+             卸载后关闭海报重新挂载，echart onMounted 会自动重绘 -->
+        <score-radar v-if="!showPoster" :scores="dimensionScores" />
         <view class="dimension-list">
           <view v-for="(dim, key) in report.dimension_scores" :key="key" class="dimension-item">
             <text class="dim-name">{{ dimensionLabels[key] }}</text>
@@ -130,7 +137,12 @@
 
       <!-- 分享海报弹出层（仅微信小程序端可用，Canvas 2D 绘制） -->
       <!-- #ifdef MP-WEIXIN -->
-      <view class="poster-mask" v-if="showPoster" @click.self="showPoster = false">
+      <view
+        class="poster-mask"
+        v-if="showPoster"
+        @click.self="showPoster = false"
+        catchtouchmove="noop"
+      >
         <view class="poster-panel">
           <view class="poster-head">
             <text class="poster-head-title">面试成绩海报</text>
@@ -177,6 +189,9 @@ const interviewInfo = ref(null)
 const activeTab = ref('comments')
 const interviewId = ref('')
 const showPoster = ref(false)
+// 空函数：catchtouchmove 需要一个事件处理函数，阻止真机上弹层背后的页面跟随手指滚动
+// （page-style 的 overflow:hidden 管鼠标滚轮/页面级滚动，触摸滚动穿透由它兜底）
+const noop = () => {}
 
 // 修复 P1-4：报告生成异步，进入页面时常未就绪。自动轮询兜底：
 //   - 起始间隔 2s（AI 调用刚发出，1-2s 内不会好）
@@ -275,7 +290,7 @@ const goToHistory = () => {
 }
 
 onShareAppMessage(() => ({
-  title: `我在面霸AI的模拟面试拿了 ${report.value?.total_score ?? '--'} 分`,
+  title: `我在我的面试小屋的模拟面试拿了 ${report.value?.total_score ?? '--'} 分`,
   path: '/pages/index/index'
 }))
 
@@ -304,6 +319,12 @@ onUnload(() => {
   box-sizing: border-box;
 }
 .report-page::before { display: none; }
+/* 海报弹层打开时锁死本页滚动：与 <page-meta> 的 overflow:hidden 双保险——
+   page 级管页面整体滚动，这里兜底内容容器。不设 position:fixed，避免关闭后丢失滚动位置 */
+.report-page.poster-open {
+  height: 100vh;
+  overflow: hidden;
+}
 .loading { text-align: center; padding: 100rpx 0; color: $text-3; }
 .score-header { display: flex; align-items: center; padding: 32rpx; margin-bottom: 20rpx; }
 .score-circle-wrap { width: 180rpx; height: 180rpx; margin-right: 24rpx; }
@@ -449,7 +470,10 @@ onUnload(() => {
   left: 0;
   right: 0;
   bottom: 0;
-  background: rgba(26, 26, 26, 0.5);
+  /* 不透明：半透明遮罩会透出背景报告页的雷达图与五维条，与海报自己的五维条
+     叠在一起，视觉上像「条目重复 / 标签错位」（用户实锤）。遮罩的职责就是
+     隔离背景，不透明才干净 */
+  background: #1A1A1A;
   display: flex;
   align-items: center;
   justify-content: center;

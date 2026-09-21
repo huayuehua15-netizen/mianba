@@ -141,14 +141,16 @@ const _generateReport = async (interview_id, user_id) => {
   // ===== 五维分数：以本地加权算法为准（文档 §7.5.2），AI 仅提供点评文案 =====
   const dimensionAverages = calcDimensionAverages(scoredRounds)
 
-  // 总分 = Σ(维度均分 × 权重) × 10，四舍五入取整，限定 0-100
+  // 总分 = Σ(维度均分 × 权重)，四舍五入取整，限定 0-100。
+  // ⚠️ 总分与五维必须同源：都由 calcDimensionAverages 推导。
+  // 曾经这里有「无评分轮次时回退 AI 给的 total_score」的分支——它会让页面出现
+  // 「五维全 0、总分却有分」（用户秒结束面试时实锤）的自相矛盾报告：总分和五维
+  // 走了两套数据源。AI 只提供点评文案，分数一律由本地加权算法得出。
+  // 没有任何已评分轮次时，五维全 0、总分自然也是 0（D 级），这才是诚实的报告。
   let total_score = 0
   if (scoredRounds.length > 0) {
     const weightedSum = DIMENSIONS.reduce((sum, dim) => sum + dimensionAverages[dim] * WEIGHTS[dim], 0)
     total_score = Math.min(100, Math.max(0, Math.round(weightedSum)))
-  } else if (Number.isFinite(Number(aiReport.total_score))) {
-    // 无有效轮次评分时回退到 AI 给出的总分
-    total_score = Math.min(100, Math.max(0, Math.round(Number(aiReport.total_score))))
   }
 
   const grade = resolveGrade(total_score)
