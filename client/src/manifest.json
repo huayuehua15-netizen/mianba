@@ -1,5 +1,5 @@
 {
-  "name": "面霸AI",
+  "name": "我的面试小屋",
   "appid": "__UNI__MIANBAI",
   "description": "AI驱动的实时面试模拟小程序",
   "versionName": "1.0.0",
@@ -60,7 +60,7 @@
      */
   },
   "h5": {
-    "title": "面霸AI",
+    "title": "我的面试小屋",
     "router": { "mode": "hash" }
   },
   "vueVersion": "3"

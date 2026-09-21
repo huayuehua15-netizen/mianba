@@ -136,7 +136,7 @@
         <text class="list-arrow">›</text>
       </view>
       <view class="list-row" @click="goAbout">
-        <text class="list-text">关于面霸AI</text>
+        <text class="list-text">关于我的面试小屋</text>
         <text class="list-arrow">›</text>
       </view>
     </view>

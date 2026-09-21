@@ -185,7 +185,7 @@
               <image class="row-icon" :src="ICONS['info-circle']" mode="aspectFit" />
               <view class="menu-text-wrap">
                 <text class="menu-text">检查更新</text>
-                <text class="menu-desc">面霸AI {{ version }}</text>
+                <text class="menu-desc">我的面试小屋 {{version}}</text>
               </view>
               <text v-if="checkingUpdate" class="menu-extra-text">检查中…</text>
               <text v-else class="menu-arrow">›</text>
@@ -434,7 +434,7 @@ const onResetSettings = () => {
 const onClearMyData = () => {
   uni.showModal({
     title: '清空我的数据',
-    content: '将永久删除你在面霸AI的全部面试记录与评分报告，且不可恢复。确定继续吗？',
+    content: '将永久删除你在我的面试小屋的全部面试记录与评分报告，且不可恢复。确定继续吗？',
     confirmColor: '#1A1A1A',
     success: async (res) => {
       if (!res.confirm) return

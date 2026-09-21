@@ -146,7 +146,7 @@ const start = async () => {
     logger.info('Redis 连接成功（或降级为内存会话）')
 
     server = app.listen(config.port, () => {
-      logger.info(`面霸AI服务启动成功，端口: ${config.port}`)
+      logger.info(`我的面试小屋服务启动成功，端口: ${config.port}`)
       logger.info(`环境: ${config.nodeEnv}`)
     })
   } catch (err) {

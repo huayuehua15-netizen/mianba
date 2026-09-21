@@ -127,7 +127,7 @@ const goDetail = (id) => uni.navigateTo({ url: `/pages/history-detail/index?id=$
 const formatDate = (d) => d ? new Date(d).toLocaleDateString() : ''
 const statusText = (s) => ({ completed: '已完成', in_progress: '进行中', interrupted: '已中断' }[s] || s)
 
-onShareAppMessage(() => ({ title: '面霸AI · AI 模拟面试，随时开练', path: '/pages/index/index' }))
+onShareAppMessage(() => ({ title: '我的面试小屋 · AI 模拟面试，随时开练', path: '/pages/index/index' }))
 onShow(loadData)
 onReachBottom(loadMore)
 onPullDownRefresh(async () => { await loadData(); uni.stopPullDownRefresh() })

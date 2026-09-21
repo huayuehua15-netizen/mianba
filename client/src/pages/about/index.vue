@@ -6,7 +6,7 @@
         <image class="nav-back-icon" :src="ICONS['arrow-left']" mode="aspectFit" />
       </view>
       <view class="nav-center">
-        <text class="nav-title">关于面霸AI</text>
+        <text class="nav-title">关于小程序</text>
       </view>
       <view class="nav-side nav-right"></view>
     </view>
@@ -15,7 +15,7 @@
       <!-- 品牌区 -->
       <view class="brand">
         <image class="brand-logo" src="/static/ip_mianba_smile.png" mode="aspectFit" />
-        <text class="brand-name">面霸AI</text>
+        <text class="brand-name">我的面试小屋</text>
         <text class="brand-slogan">AI 驱动的实时面试模拟</text>
         <view class="brand-version">
           <text class="version-text">v1.0.0</text>
@@ -27,7 +27,7 @@
       <view class="about-card">
         <text class="about-title">我们是谁</text>
         <text class="about-text">
-          面霸AI 是一款基于大语言模型的实时对话式 AI 面试模拟小程序。从岗位选取、模拟作答到五维评分报告，全流程由 AI 驱动，帮你随时随地进行面试练习，找到表达短板。
+          「我的面试小屋」是一款基于大语言模型的实时对话式 AI 面试模拟小程序。从岗位选取、模拟作答到五维评分报告，全流程由 AI 驱动，帮你随时随地进行面试练习，找到表达短板。
         </text>
       </view>
 
@@ -45,7 +45,7 @@
 
       <!-- 版权 -->
       <view class="footer-info">
-        <text class="footer-text">@2026 面霸AI · 微信小程序开发大赛作品</text>
+        <text class="footer-text">@2026 我的面试小屋 · 微信小程序开发大赛作品</text>
         <text class="footer-text">本应用为 AI 学习辅助工具</text>
       </view>
     </view>

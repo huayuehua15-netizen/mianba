@@ -223,7 +223,7 @@ const startFromHot = (pos) => {
 const goSettings = () => uni.navigateTo({ url: '/pages/settings/index' })
 
 onMounted(() => { initStatusBar() })
-onShareAppMessage(() => ({ title: '面霸AI · AI 模拟面试，随时开练', path: '/pages/index/index' }))
+onShareAppMessage(() => ({ title: '我的面试小屋 · AI 模拟面试，随时开练', path: '/pages/index/index' }))
 onShow(loadData)
 onPullDownRefresh(async () => {
   await loadData()
