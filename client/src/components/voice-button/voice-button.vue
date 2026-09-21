@@ -1,14 +1,24 @@
 <template>
   <view
     class="voice-btn"
-    :class="{ recording: isRecording, disabled }"
+    :class="{ recording: isRecording, recognizing: isRecognizing, disabled }"
     hover-class="hover-press"
     @touchstart="onTouchStart"
     @touchend="onTouchEnd"
     @touchcancel="onTouchCancel"
   >
-    <image class="icon" :src="isRecording ? ICONS['mic-white'] : ICONS.mic" mode="aspectFit" />
-    <text class="text" :class="{ 'text-recording': isRecording }">{{ statusText }}</text>
+    <!-- 声波柱：语音输入的专属视觉符号（比通用麦克风图标更有辨识度，
+         且在单色体系里同样成立）。录音/识别中逐柱跳动，走 transform 合成层动画 -->
+    <view class="wave-bars">
+      <view class="wave-bar"></view>
+      <view class="wave-bar"></view>
+      <view class="wave-bar"></view>
+      <view class="wave-bar"></view>
+      <view class="wave-bar"></view>
+      <view class="wave-bar"></view>
+      <view class="wave-bar"></view>
+    </view>
+    <text class="text">{{ statusText }}</text>
   </view>
 </template>
 
@@ -16,7 +26,6 @@
 import { ref, computed, onUnmounted } from 'vue'
 import { ensurePrivacyAuthorize } from '@/utils/privacy'
 import { requestAsr } from '@/api/asr'
-import { ICONS } from '@/utils/svg-icons'
 
 const props = defineProps({
   disabled: { type: Boolean, default: false }
@@ -191,46 +200,113 @@ defineExpose({ isRecording })
 </script>
 
 <style lang="scss" scoped>
-/* 语音按钮：单色体系。默认浅填充无描边（与输入栏圆角语言统一），录音中转为纯黑实底 → 状态一眼可辨。 */
+/* 语音按钮：浅键 + 墨黑声波柱（空闲）→ 黑键 + 白柱（录音）。
+ * 设计取舍（多轮返工后定稿）：
+ *  - 纯黑满宽 = "黑洞"，60% 是空黑，砸在白色输入栏里又重又闷（用户实锤丑）
+ *  - 浅底 + 灰柱 = 对比不足，柱子像死的
+ *  - 正解：空闲用浅键（$bg-fill）配**墨黑**声波柱——单色体系里墨对浅对比最足、
+ *    又保持轻盈；录音/识别才反转黑键白柱，状态切换一眼可辨。
+ * 黑键材质（渐变 + 内亮边 + 落影）与发送键激活态、首页主按钮同语言。 */
 .voice-btn {
-  flex: 1;
+  width: 100%;
   height: 80rpx;
   background: $bg-fill;
   color: $ink;
+  border: 1rpx solid rgba(26, 26, 26, 0.08);
   border-radius: $radius-md;
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 14rpx;
+  gap: 20rpx;
+  box-shadow:
+    inset 0 1rpx 0 rgba(255, 255, 255, 0.6),
+    0 2rpx 6rpx rgba(26, 26, 26, 0.05);
   transition: background-color $motion-fast $ease-out,
               color $motion-fast $ease-out,
-              transform $motion-fast $ease-out;
+              transform $motion-fast $ease-out,
+              border-color $motion-fast $ease-out,
+              box-shadow $motion-fast $ease-out;
   box-sizing: border-box;
 }
 .voice-btn:active {
-  background: $bg-fill-strong;
   transform: scale(0.985);
 }
-.voice-btn.recording {
-  background: $ink;
-  transform: scale(1.015);
+/* 录音/识别中：反转黑键 + 白柱白字 */
+.voice-btn.recording,
+.voice-btn.recognizing {
+  background: linear-gradient(180deg, #333333 0%, #161616 100%);
+  color: #FFFFFF;
+  border-color: transparent;
+  transform: scale(1.02);
+  box-shadow:
+    inset 0 0 0 1rpx rgba(255, 255, 255, 0.13),
+    inset 0 2rpx 0 rgba(255, 255, 255, 0.30),
+    0 8rpx 20rpx rgba(26, 26, 26, 0.28);
 }
 .voice-btn.disabled {
   opacity: 0.4;
 }
-.voice-btn .icon {
-  width: 32rpx;
-  height: 32rpx;
+
+/* 声波柱：7 根竖条，宽度/间隔按按钮实际宽度配比；颜色跟随 currentColor
+   （空闲墨黑、录音白），对称透明度模拟声波从中心扩散 */
+.wave-bars {
+  display: flex;
+  align-items: center;
+  gap: 8rpx;
+  height: 52rpx;
   flex-shrink: 0;
-  display: block;
 }
+.wave-bar {
+  width: 14rpx;
+  border-radius: $radius-pill;
+  background: currentColor;
+  transform-origin: center;
+  animation: waveBreath 2.4s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+.wave-bar:nth-child(1) { height: 16rpx; opacity: 0.45; animation-delay: 0s; }
+.wave-bar:nth-child(2) { height: 28rpx; opacity: 0.60; animation-delay: 0.18s; }
+.wave-bar:nth-child(3) { height: 40rpx; opacity: 0.80; animation-delay: 0.36s; }
+.wave-bar:nth-child(4) { height: 52rpx; opacity: 1;    animation-delay: 0.54s; }
+.wave-bar:nth-child(5) { height: 40rpx; opacity: 0.80; animation-delay: 0.36s; }
+.wave-bar:nth-child(6) { height: 28rpx; opacity: 0.60; animation-delay: 0.18s; }
+.wave-bar:nth-child(7) { height: 16rpx; opacity: 0.45; animation-delay: 0s; }
+
+/* 录音/识别中：柱子提速、幅度拉满、透明度统一 */
+.voice-btn.recording .wave-bar,
+.voice-btn.recognizing .wave-bar {
+  opacity: 1;
+  animation: waveJump 0.9s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+.voice-btn.recording .wave-bar:nth-child(1),
+.voice-btn.recognizing .wave-bar:nth-child(1) { animation-delay: 0s; }
+.voice-btn.recording .wave-bar:nth-child(2),
+.voice-btn.recognizing .wave-bar:nth-child(2) { animation-delay: 0.10s; }
+.voice-btn.recording .wave-bar:nth-child(3),
+.voice-btn.recognizing .wave-bar:nth-child(3) { animation-delay: 0.20s; }
+.voice-btn.recording .wave-bar:nth-child(4),
+.voice-btn.recognizing .wave-bar:nth-child(4) { animation-delay: 0.30s; }
+.voice-btn.recording .wave-bar:nth-child(5),
+.voice-btn.recognizing .wave-bar:nth-child(5) { animation-delay: 0.20s; }
+.voice-btn.recording .wave-bar:nth-child(6),
+.voice-btn.recognizing .wave-bar:nth-child(6) { animation-delay: 0.10s; }
+.voice-btn.recording .wave-bar:nth-child(7),
+.voice-btn.recognizing .wave-bar:nth-child(7) { animation-delay: 0s; }
+
 .voice-btn .text {
   font-size: 28rpx;
-  color: $ink;
+  color: currentColor;
   font-weight: $weight-semibold;
-  letter-spacing: 0;
-  transition: color $motion-fast $ease-out;
+  letter-spacing: 1rpx;
 }
-.voice-btn .text.text-recording { color: #FFFFFF; }
-.voice-btn.recording .icon { filter: none; }
+
+/* 空闲呼吸：慢节奏起伏，让按钮"活着" */
+@keyframes waveBreath {
+  0%, 100% { transform: scaleY(0.72); }
+  50%      { transform: scaleY(1); }
+}
+/* 录音跳动：幅度大、节奏快 */
+@keyframes waveJump {
+  0%, 100% { transform: scaleY(0.3); }
+  50%      { transform: scaleY(1); }
+}
 </style>

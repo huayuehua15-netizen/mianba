@@ -14,14 +14,14 @@
           <view class="nav-sub">第 {{ interviewStore.currentRound }} / {{ interviewStore.config?.total_rounds || 8 }} 轮</view>
         </view>
         <view class="nav-side nav-right">
-          <text
-            class="nav-end-text"
+          <view
+            class="nav-end-btn"
             hover-class="nav-end-press"
             hover-stay-time="120"
             @click="handleEndInterview"
           >
-            结束
-          </text>
+            <text class="nav-end-label">结束</text>
+          </view>
         </view>
       </view>
       <view class="progress-row">
@@ -70,7 +70,7 @@
               <text class="q-follow-up" v-if="round.isFollowUp">追问 {{ round.followUpIndex }}/2</text>
             </view>
             <view class="q-content" :class="'fs-' + fontSize">
-              <text>{{ round.question }}</text>
+              <text>{{ typedText('r' + (idx + 1), round.question) }}</text>
             </view>
             <view class="q-actions" v-if="showAudio">
               <view class="tts-pill" :class="{ playing: playingTag === 'q' + idx, paused: audioPaused }" hover-class="hover-press" @click="playQuestion(round.question, 'q' + idx)">
@@ -103,7 +103,7 @@
                 <text class="q-follow-up">追问 {{ fIdx + 1 }}/2</text>
               </view>
               <view class="q-content" :class="'fs-' + fontSize">
-                <text>{{ fu.question }}</text>
+                <text>{{ typedText(`r${idx + 1}-fu${fIdx + 1}`, fu.question) }}</text>
               </view>
               <view class="q-actions" v-if="showAudio">
                 <view class="tts-pill" :class="{ playing: playingTag === 'q' + idx + '-fu' + fIdx, paused: audioPaused }" hover-class="hover-press" @click="playQuestion(fu.question, 'q' + idx + '-fu' + fIdx)">
@@ -130,7 +130,7 @@
               <text class="q-name">面霸君</text>
             </view>
             <view class="q-content" :class="'fs-' + fontSize">
-              <text>{{ round.endingRemark }}</text>
+              <text>{{ typedText(`r${idx + 1}-end`, round.endingRemark) }}</text>
             </view>
           </view>
         </view>
@@ -229,7 +229,7 @@
 </template>
 
 <script setup>
-import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
+import { ref, reactive, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
 import { onShow, onHide, onLoad } from '@dcloudio/uni-app'
 import { useInterviewStore } from '@/store/modules/interview'
 import { getInterviewDetail } from '@/api/interview'
@@ -307,6 +307,88 @@ watch(() => {
   return last ? last.followUps.length : 0
 }, scrollToBottom)
 watch(() => interviewStore.isLoading, (v) => { if (v) scrollToBottom() })
+
+/* ===== 打字机：AI 回复逐字揭示 =====
+ * 服务端 AI 返回的是 JSON 信封（content 只是其中一个字段，还要等 feedback_type
+ * 路由 + 内容安全检测），无法把生成过程直接流式推给前端（详见 aiService.processAnswer
+ * 的非流式调用与 interviewService 的 checkAIOutput）。改在展示层做"假流式"：
+ * 拿到完整文本后按节拍逐字渲染，观感与真流式一致，且不触碰后端与合规链路。
+ *
+ * 关键设计：
+ * - 只对「刚生成」的文本打字（store 的 lastTyped 标记），从本地进度/服务端恢复的
+ *   历史文本直接完整展示——重进页面不会把旧问题再逐字演一遍
+ * - 打字进行中用户发送新回答或结束面试 → 立即 flush 全文，绝不卡着等演完
+ * - 同一时刻最多一个气泡在打字：新内容进来时旧的直接跳到全文 */
+const typedMap = reactive({})
+let typingTimer = null
+let typingKey = null
+let typingScrollAcc = 0
+const TYPE_INTERVAL = 32       // 每 32ms 推进一次：≈31 字/秒，接近真人语速
+const TYPE_CHARS_PER_TICK = 1  // 每拍 1 字（中文）；长文本由下面提速因子加速
+
+const clearTypingTimer = () => {
+  if (typingTimer) { clearInterval(typingTimer); typingTimer = null }
+  typingKey = null
+}
+
+// 立即展示全部未完成的打字内容（发回答/结束面试/页面销毁时调用）
+const flushTyping = () => {
+  if (!typingTimer) return
+  clearTypingTimer()
+  Object.keys(typedMap).forEach((k) => { delete typedMap[k] })
+}
+
+// typedText(key, full)：打字进行中返回已揭示的前缀，否则返回全文
+const typedText = (key, full) => {
+  if (!full) return full
+  return Object.prototype.hasOwnProperty.call(typedMap, key) ? typedMap[key] : full
+}
+
+// 预估一段文本的打字总时长（ms）：用于结束语场景，让遮罩等打字演完再盖上
+const typingDurationOf = (text) => {
+  if (!text) return 0
+  const step = Math.max(TYPE_CHARS_PER_TICK, text.length > 60 ? Math.ceil(text.length / 60) : 1)
+  return Math.ceil(text.length / step) * TYPE_INTERVAL
+}
+
+const startTyping = (key, text) => {
+  if (!text) return
+  // 上一条没演完又来新的：旧的直接跳到全文，避免两条同时逐字、画面混乱
+  flushTyping()
+  typingKey = key
+  typedMap[key] = ''
+  // 长文本提速：超过 60 字按比例加快，否则结束语/长题目要演十几秒
+  const speedup = text.length > 60 ? Math.ceil(text.length / 60) : 1
+  const step = Math.max(TYPE_CHARS_PER_TICK, speedup)
+  let pos = 0
+  typingTimer = setInterval(() => {
+    pos = Math.min(text.length, pos + step)
+    typedMap[key] = text.slice(0, pos)
+    // 打字时气泡不断变高，每 4 拍补一次滚动，让新露出的字始终在视口内
+    typingScrollAcc++
+    if (typingScrollAcc % 4 === 0) scrollToBottom()
+    if (pos >= text.length) {
+      // 演完：从 map 移除，typedText 回落为全文（数据源单一，不维护两份文本）
+      delete typedMap[key]
+      clearTypingTimer()
+    }
+  }, TYPE_INTERVAL)
+}
+
+// store 每次新生成 AI 文本（追问/下一题/结束语）就启动一次打字。
+// ⚠️ 首题不靠这里：它在配置页 startInterview 时就已入列，本页挂载时 seq 不再
+// 变化，watcher 永远赶不上——首题由 onLoad 显式触发（见 onLoad 末尾）。
+// 消费后立即清标记：下次重进页面不会把旧消息再演一遍
+watch(() => interviewStore.lastTyped?.seq, (seq) => {
+  if (!seq) return
+  const t = interviewStore.lastTyped
+  if (t && t.key && t.text) startTyping(t.key, t.text)
+  interviewStore.lastTyped = null
+})
+
+/* 思考气泡与打字机的衔接：isLoading=true 时显示「思考中」，
+ * AI 返回后 isLoading 变 false、新气泡入列并开始打字。
+ * 思考动画与逐字效果此刻无缝交接，用户不会看到「先空一下再出字」。 */
 
 /* 语音播报。
    历史教训：这里曾用动态 import('@/utils/audio')，uni-app mp-weixin 编译器
@@ -440,6 +522,8 @@ const submitAnswer = async (answer) => {
     uni.showToast({ title: '面试官正在思考，请稍候', icon: 'none' })
     return
   }
+  // 用户已开始作答：上一条若还在逐字，立即展示全文——不能让打字机卡着新对话
+  flushTyping()
   const duration = timer.value
   resetTimer()
   try {
@@ -459,14 +543,18 @@ const submitAnswer = async (answer) => {
     // 流程结束（AI 给出了结束语）→ 进入报告页
     if (interviewStore.interviewEnded) {
       const id = interviewStore.currentInterview?.interview_id
-      // 必须先盖遮罩再清状态：resetInterview 会清空对话，
-      // 裸露会闪一下「准备开始」空态，且跳转期间整页空白
-      isGenerating.value = true
-      // 结束语气泡停留 1.5s 再跳报告：原实现立即清屏跳转，收尾发言永远看不见
+      // 结束语正在逐字：遮罩必须等演完再盖，否则收尾发言被遮罩挡住、
+      // 且跳转前 resetInterview 会清空对话——用户只能看到半截结束语
+      const last = interviewStore.lastTyped
+      const typingMs = last?.text ? typingDurationOf(last.text) : 0
+      // 打字时长 + 至少 1.2s 停留：原实现立即清屏跳转，收尾发言永远看不见
       setTimeout(() => {
-        interviewStore.resetInterview()
-        uni.redirectTo({ url: `/pages/report/index?id=${id}` })
-      }, 1500)
+        isGenerating.value = true
+        setTimeout(() => {
+          interviewStore.resetInterview()
+          uni.redirectTo({ url: `/pages/report/index?id=${id}` })
+        }, 1200)
+      }, typingMs)
     }
   } catch (e) {
     // 失败时把输入内容还给用户，并恢复计时，避免「打了一半的字」随失败一起消失
@@ -549,6 +637,15 @@ const handleEndInterview = () => {
       if (res.confirm) {
         isEnding.value = true
         isGenerating.value = true
+        // 结束面试：结束语可能还在逐字，立即展示全文再走收尾流程
+        flushTyping()
+        // 立即停止语音播报：用户确认结束时，开场白/题目的 TTS 还在响，
+        // 页面跳转后声音仍在继续（onUnmounted 的 stopAudio 来不及——
+        // playTts 的分段循环会在页面销毁后继续创建新实例播下一段）。
+        // 在这里停掉，音频与「生成报告」遮罩同步消失
+        stopAudio()
+        playingTag.value = ''
+        audioPaused.value = false
         try {
           const result = await interviewStore.finishInterview()
           // 后端异常时 result 可能为空，直接读 .interview_id 会抛错，
@@ -685,6 +782,16 @@ onLoad(async (options = {}) => {
       } catch (e) { /* 弱网校验失败：保留本地进度继续，提交失败自有报错兜底 */ }
     }
   }
+
+  // 首题打字机：startInterview 在配置页就已把首题写入 store 并打好 lastTyped 标记，
+  // 但本页 watcher 挂载时 seq 已不再变化、接不到。这里显式消费一次。
+  // 只认「新建面试」来源：上面两条恢复路径（本地进度/服务端重建）覆盖的是历史文本，
+  // 必须完整展示，不能逐字重演——它们不写 lastTyped，天然被这里跳过
+  if (interviewStore.lastTyped?.seq) {
+    const t = interviewStore.lastTyped
+    if (t.key && t.text) startTyping(t.key, t.text)
+    interviewStore.lastTyped = null
+  }
 })
 
 onMounted(() => {
@@ -719,6 +826,8 @@ onUnmounted(() => {
   saveProgress()
   stopTimer()
   stopAudio()
+  // 页面销毁清掉打字定时器：跳报告页后 setInterval 不能留在内存里继续跑
+  clearTypingTimer()
   clearTimeout(scrollTimer)
   uni.setKeepScreenOn({ keepScreenOn: false })
 })
@@ -728,7 +837,7 @@ onUnmounted(() => {
 /* ============================================================
    v11「面试页玻璃 2.0」视觉重做（保留 v10 全部交互逻辑）
    设计原则：
-   - 顶栏：透出 page 马卡龙色块，无胶囊无按钮，仅文字"结束"
+   - 顶栏：透出 page 马卡龙色块，"结束"为白键胶囊副按钮（不与微信胶囊争主视觉）
    - 状态指示：扁平小色块 + 文字（不再是硬编码胶囊）
    - 进度条：加粗 10rpx，更醒目
    - 头像：去底色，IP 直接出
@@ -778,17 +887,39 @@ onUnmounted(() => {
 .nav-left { justify-content: flex-start; }
 .nav-right { justify-content: flex-end; padding-right: 16rpx; }
 
-/* "结束"：纯文字，去胶囊，hover 才出现按压反馈 */
-.nav-end-text {
+/* "结束"：白键胶囊。
+ * v11 重做时走过了头——把按钮退化成纯文字，在顶栏里毫无"可按"的暗示，
+ * 用户反馈"太普通"。这里用首页副按钮（sub-btn）同一语言还原质感：
+ * 白底 + hairline 围边 + 贴地/悬浮双层投影 + 方圆角，按压时缩放并压暗。
+ * ⚠️ 顶栏底色是纯白 $bg-card，白底按钮叠上去天然"隐形"，必须把描边加深到
+ * $border-strong 并加重投影才有分离感，否则用户找不到结束入口。
+ * 刻意不做成黑键主操作：答题才是本页主行动，结束是副操作且带轻度破坏性，
+ * 抢了主视觉反而误导用户去结束面试。 */
+.nav-end-btn {
+  height: 60rpx;
+  padding: 0 34rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: $bg-card;
+  border: 1rpx solid $border-strong;
+  border-radius: $radius-btn;
+  box-shadow:
+    0 2rpx 8rpx rgba(26, 26, 26, 0.10),
+    0 6rpx 18rpx rgba(26, 26, 26, 0.07);
+  box-sizing: border-box;
+  transition: opacity $motion-fast $ease-out, transform $motion-fast $ease-out;
+}
+.nav-end-label {
   font-size: 28rpx;
-  color: $accent-deep;
+  color: $ink;
   font-weight: $weight-semibold;
-  letter-spacing: 0.5rpx;
-  padding: 8rpx 4rpx;
+  letter-spacing: 1rpx;
   line-height: 1.2;
 }
 .nav-end-press {
-  opacity: 0.5;
+  opacity: 0.55;
+  transform: scale(0.96);
 }
 .nav-back-icon {
   width: 44rpx;
@@ -902,7 +1033,10 @@ onUnmounted(() => {
 /* ===== 对话区 ===== */
 /* ===== 对话区：灰画布（渲染对比选定 B 方案）=====
    白底白泡天然糊成一片（影再大也看不清），聊天场景用灰画布让白色容器
-   靠"明度差"自然浮起——微信聊天的同款层次；顶栏/输入区保持白色成夹心 */
+   靠"明度差"自然浮起——微信聊天的同款层次；顶栏/输入区保持白色成夹心。
+   ⚠️ 画布必须够暗才有效：曾用 $bg-fill(#F5F5F5)，与白泡只差约 10 明度点，
+   明度差几乎不存在，气泡浮不起来、投影也显不出——用户反馈"质感一般"。
+   压暗到 #EDEDED 后白泡明度差约 18 点，投影第一次真正可见。 */
 .chat-area {
   position: relative;
   z-index: 1;
@@ -910,11 +1044,11 @@ onUnmounted(() => {
   min-height: 0;
   height: 0;
   box-sizing: border-box;
-  padding: 28rpx 24rpx 24rpx;
+  padding: 18rpx 24rpx 18rpx;
   overflow: hidden;
-  background: $bg-fill;
+  background: #EDEDED;
 }
-.round-block { margin-bottom: 40rpx; }
+.round-block { margin-bottom: 28rpx; }
 
 .empty-state {
   display: flex;
@@ -930,7 +1064,7 @@ onUnmounted(() => {
 .q-bubble {
   display: flex;
   align-items: flex-start;
-  margin-bottom: 28rpx;
+  margin-bottom: 18rpx;
   animation: slideUpFade 0.4s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 /* 头像：去底色块，IP 直接出 */
@@ -984,28 +1118,30 @@ onUnmounted(() => {
   position: relative;
   font-size: 30rpx;
   color: $text-1;
-  line-height: 1.85;
+  line-height: 1.7;
   font-weight: $weight-medium;
   background: $bg-card;
-  border: 1rpx solid rgba(26, 26, 26, 0.05);
+  border: 1rpx solid rgba(26, 26, 26, 0.06);
   border-radius: $radius-md $radius-md $radius-md 6rpx;
-  padding: 28rpx 32rpx;
+  padding: 22rpx 28rpx;
   word-break: break-word;
   white-space: pre-wrap;
   display: block;
   overflow: visible;
-  letter-spacing: 0.2rpx;
+  /* 投影提到与系统"白键"按钮同档：贴地接触影 + 悬浮环境影。
+     画布压暗后（#EDEDED）这两层才第一次真正可见——之前的 0.04/0.07
+     在近白画布上等于没有，是"质感一般"的直接原因。 */
   box-shadow:
-    0 1rpx 3rpx rgba(26, 26, 26, 0.04),
-    0 8rpx 20rpx rgba(26, 26, 26, 0.07);
+    0 2rpx 8rpx rgba(26, 26, 26, 0.08),
+    0 14rpx 32rpx rgba(26, 26, 26, 0.10);
 }
 
-.q-content.fs-small { font-size: 27rpx; line-height: 1.75; }
-.q-content.fs-medium { font-size: 30rpx; line-height: 1.85; }
-.q-content.fs-large { font-size: 35rpx; line-height: 1.9; }
-.a-content.fs-small { font-size: 27rpx; line-height: 1.75; }
-.a-content.fs-medium { font-size: 30rpx; line-height: 1.85; }
-.a-content.fs-large { font-size: 35rpx; line-height: 1.9; }
+.q-content.fs-small { font-size: 27rpx; line-height: 1.62; }
+.q-content.fs-medium { font-size: 30rpx; line-height: 1.7; }
+.q-content.fs-large { font-size: 35rpx; line-height: 1.78; }
+.a-content.fs-small { font-size: 27rpx; line-height: 1.62; }
+.a-content.fs-medium { font-size: 30rpx; line-height: 1.7; }
+.a-content.fs-large { font-size: 35rpx; line-height: 1.78; }
 
 /* "播报"动作：白键胶囊（灰画布上浮起），三态切换带材质过渡
    空闲=白底灰喇叭；播放中=黑材质白喇叭（主行动语言）；暂停=白底描边加深 */
@@ -1019,8 +1155,8 @@ onUnmounted(() => {
   border: 1rpx solid rgba(26, 26, 26, 0.05);
   border-radius: $radius-pill;
   box-shadow:
-    0 1rpx 3rpx rgba(26, 26, 26, 0.04),
-    0 6rpx 16rpx rgba(26, 26, 26, 0.06);
+    0 2rpx 8rpx rgba(26, 26, 26, 0.08),
+    0 10rpx 22rpx rgba(26, 26, 26, 0.09);
   transition:
     background 0.28s cubic-bezier(0.4, 0, 0.2, 1),
     border-color 0.28s cubic-bezier(0.4, 0, 0.2, 1),
@@ -1053,7 +1189,7 @@ onUnmounted(() => {
   display: flex;
   flex-direction: column;
   align-items: flex-end;
-  margin-bottom: 28rpx;
+  margin-bottom: 18rpx;
   animation: slideUpFade 0.4s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 .a-content {
@@ -1061,19 +1197,18 @@ onUnmounted(() => {
   background: linear-gradient(180deg, #333333 0%, #161616 100%);
   color: #FFFFFF;
   border-radius: $radius-md $radius-md 6rpx $radius-md;
-  padding: 26rpx 32rpx;
+  padding: 22rpx 28rpx;
   max-width: 82%;
   font-size: 30rpx;
-  line-height: 1.85;
+  line-height: 1.7;
   font-weight: $weight-medium;
   box-sizing: border-box;
   word-break: break-word;
   white-space: pre-wrap;
-  letter-spacing: 0.2rpx;
   box-shadow:
     inset 0 0 0 1rpx rgba(255, 255, 255, 0.13),
     inset 0 2rpx 0 rgba(255, 255, 255, 0.30),
-    0 10rpx 24rpx rgba(26, 26, 26, 0.25);
+    0 14rpx 32rpx rgba(26, 26, 26, 0.30);
 }
 .a-meta { margin-top: 10rpx; font-size: 20rpx; color: $text-3; margin-right: 8rpx; }
 
@@ -1094,7 +1229,7 @@ onUnmounted(() => {
   width: fit-content;
   max-width: calc(100% - 92rpx);
   box-sizing: border-box;
-  box-shadow: 0 1rpx 3rpx rgba(26, 26, 26, 0.04), 0 8rpx 20rpx rgba(26, 26, 26, 0.07);
+  box-shadow: 0 2rpx 8rpx rgba(26, 26, 26, 0.08), 0 14rpx 32rpx rgba(26, 26, 26, 0.10);
   animation: slideUpFade 0.4s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 .thinking-dots { display: flex; gap: 8rpx; margin-right: 16rpx; }
@@ -1122,7 +1257,9 @@ onUnmounted(() => {
 }
 .ai-disclaimer text {
   font-size: 20rpx;
-  color: $text-4;
+  /* 对话区画布压暗到 #EDEDED 后，$text-4(#C8C8C8) 在上面对比度不足，
+     提一档到 $text-3 保持"存在但不抢戏"的免责声明观感 */
+  color: $text-3;
   line-height: 1.5;
   letter-spacing: 0.5rpx;
 }
@@ -1178,42 +1315,46 @@ onUnmounted(() => {
   gap: 8rpx;
   min-height: 96rpx;
   padding: 10rpx 10rpx 10rpx 12rpx;
-  /* 白底浮条：灰画布上自然浮起，影做轻托底 */
+  /* 白底浮条：输入区底色也是白，白叠白几乎浮不起来（与顶栏「结束」按钮同源问题），
+     描边加深到 $border-strong + 投影加重，边缘才清晰可辨 */
   background: $bg-card;
-  border: 1rpx solid rgba(26, 26, 26, 0.05);
+  border: 1rpx solid $border-strong;
   box-shadow:
-    0 1rpx 3rpx rgba(26, 26, 26, 0.04),
-    0 10rpx 24rpx rgba(26, 26, 26, 0.08);
+    0 2rpx 8rpx rgba(26, 26, 26, 0.08),
+    0 12rpx 28rpx rgba(26, 26, 26, 0.08);
   /* 48rpx = 单行(96rpx)的一半高 → 单行仍是胶囊观感；多行时退化为圆角矩形 */
   border-radius: $radius-xl;
   box-sizing: border-box;
-  transition: border-color 0.2s ease, background 0.2s ease;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease, background 0.2s ease;
 }
 .composer.focused {
-  border-color: rgba(26, 26, 26, 0.10);
-  background: $bg-card;
+  border-color: $ink;
   box-shadow:
-    0 1rpx 3rpx rgba(26, 26, 26, 0.04),
-    0 10rpx 24rpx rgba(26, 26, 26, 0.08);
+    0 2rpx 8rpx rgba(26, 26, 26, 0.10),
+    0 14rpx 32rpx rgba(26, 26, 26, 0.11);
 }
 
-/* 模式切换 */
+/* 模式切换：白键小圆钮（描边 + 轻投影，与语音钮同语言），
+   原浅灰实底在白输入栏上没有层次 */
 .mode-btn {
   width: 64rpx;
   height: 64rpx;
   /* 底对齐下补偿：64+6=70，中心距底 38rpx，与文本块(76rpx)中心齐平 */
   margin-bottom: 6rpx;
-  background: $bg-fill-strong;
+  background: $bg-card;
+  border: 1rpx solid rgba(26, 26, 26, 0.08);
   border-radius: 50%;
+  box-shadow: 0 2rpx 6rpx rgba(26, 26, 26, 0.06);
   display: flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
   box-sizing: border-box;
-  transition: background 0.2s ease, transform 0.15s ease;
+  transition: background 0.2s ease, transform 0.15s ease, border-color 0.2s ease;
 }
 .mode-btn:active {
-  background: $border-strong;
+  background: $bg-muted;
+  border-color: $border-strong;
   transform: scale(0.96);
 }
 .mode-btn.disabled {
@@ -1256,6 +1397,13 @@ onUnmounted(() => {
   justify-content: center;
   box-sizing: border-box;
 }
+/* 自定义组件宿主节点（<voice-button>）才是 .voice-area 的真正 flex 子项，
+   组件内部 .voice-btn 的 flex:1 作用不到宿主上（宿主默认 block、不伸展），
+   导致黑键缩成内容宽的"孤岛"漂在白胶囊中间。让宿主撑满，.voice-btn 再填满宿主。 */
+.voice-area voice-button {
+  display: block;
+  width: 100%;
+}
 
 /* 发送键：圆钮，未激活浅灰底 + 灰箭头；激活浅紫实底 + 白箭头 */
 .send-btn {
@@ -1292,13 +1440,16 @@ onUnmounted(() => {
   opacity: 0.55;
 }
 
-/* ===== 识别预览：玻璃面板（去胶囊） ===== */
+/* ===== 识别预览：白键面板（描边 + 投影，与新输入栏同语言） ===== */
 .recognized-preview {
   background: $bg-card;
-  border: 1rpx solid $border-glass;
+  border: 1rpx solid $border-strong;
   border-radius: $radius-md;
   padding: 22rpx 26rpx;
   margin-top: 16rpx;
+  box-shadow:
+    0 2rpx 8rpx rgba(26, 26, 26, 0.07),
+    0 12rpx 28rpx rgba(26, 26, 26, 0.07);
 }
 .recognized-text {
   font-size: 28rpx;

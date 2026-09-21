@@ -1,6 +1,12 @@
 import { defineStore } from 'pinia'
 import { createInterview, submitAnswer, completeInterview } from '@/api/interview'
 
+/* 打字机效果的「新内容」标记。
+ * 页面靠它区分「AI 刚生成的文本」与「从本地进度/服务端恢复的历史文本」：
+ * 只有前者需要逐字揭示，恢复的历史进度应直接完整展示。
+ * 字段：key 定位到具体气泡（页面里的 reactive map 键），text 为完整文本。 */
+let typedSeq = 0
+
 export const useInterviewStore = defineStore('interview', {
   state: () => ({
     currentInterview: null,    // 当前面试会话
@@ -12,7 +18,8 @@ export const useInterviewStore = defineStore('interview', {
     config: null,              // 面试配置
     awaitingFollowUp: false,   // 当前问题是否为追问（决定用户回答归属）
     followUpIndex: -1,         // 当前追问在 followUps 中的下标
-    interviewEnded: false      // AI 已给出结束语，面试结束
+    interviewEnded: false,     // AI 已给出结束语，面试结束
+    lastTyped: null            // 刚生成的 AI 文本（{ key, text, seq }），页面据此启动打字机
   }),
 
   actions: {
@@ -33,6 +40,7 @@ export const useInterviewStore = defineStore('interview', {
         answerDuration: 0,
         followUps: []
       }]
+      this.lastTyped = { key: 'r1', text: res.first_question, seq: ++typedSeq }
       return res
     },
 
@@ -134,6 +142,7 @@ export const useInterviewStore = defineStore('interview', {
         round.followUps.push({ question: content, userAnswer: '', answerDuration: 0 })
         this.followUpIndex = round.followUps.length - 1
         this.awaitingFollowUp = true
+        this.lastTyped = { key: `r${this.currentRound}-fu${this.followUpIndex + 1}`, text: content, seq: ++typedSeq }
       } else if (type === 'next_question') {
         // 下一题：开启新一轮
         this.awaitingFollowUp = false
@@ -148,6 +157,7 @@ export const useInterviewStore = defineStore('interview', {
           followUps: []
         })
         this.currentRound = next
+        this.lastTyped = { key: `r${next}`, text: content, seq: ++typedSeq }
       } else if (type === 'ending') {
         // 结束：AI 给出结束语，后端异步生成报告
         this.awaitingFollowUp = false
@@ -156,6 +166,7 @@ export const useInterviewStore = defineStore('interview', {
         // 结束语落到当前轮的收尾气泡：此前 content 被直接丢弃，
         // 用户答完最后一题看不到任何收尾就被「生成报告中」遮罩带走
         if (content) round.endingRemark = content
+        this.lastTyped = { key: `r${this.currentRound}-end`, text: content, seq: ++typedSeq }
       } else {
         // 兜底：未知类型按下一题处理，保证面试流程不中断
         this.applyAIResult({ ...result, feedback_type: 'next_question' })
@@ -178,8 +189,9 @@ export const useInterviewStore = defineStore('interview', {
       this.answerMode = 'text'
       this.config = null
       this.awaitingFollowUp = false
-      this.followUpIndex = -1
-      this.interviewEnded = false
-    }
+        this.followUpIndex = -1
+        this.interviewEnded = false
+        this.lastTyped = null
+      }
   }
 })
