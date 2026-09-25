@@ -3,13 +3,10 @@
     <!-- 状态栏占位 -->
     <view class="status-bar" :style="{ height: statusBar + 'px' }"></view>
 
-    <!-- 自定义导航栏 -->
+    <!-- 自定义导航栏：编辑式左对齐大标题 + 场次概览 -->
     <view class="nav">
-      <view class="nav-side nav-left"></view>
-      <view class="nav-center">
-        <text class="nav-title">面试记录</text>
-      </view>
-      <view class="nav-side nav-right"></view>
+      <text class="nav-title">面试记录</text>
+      <text class="nav-sub" v-if="listTotal > 0">共 {{ listTotal }} 场</text>
     </view>
 
     <!-- 未登录（主动退出过）：给登录入口，而不是「加载失败」死循环 -->
@@ -29,12 +26,19 @@
         <view class="record" v-for="item in list" :key="item._id" @click="goDetail(item._id)">
           <view class="record-left">
             <text class="record-pos">{{ item.position_name }}</text>
-            <text class="record-meta">{{ item.completed_rounds }}/{{ item.total_rounds }}轮 · {{ formatDate(item.started_at) }}</text>
-            <text class="record-status" :class="item.status">{{ statusText(item.status) }}</text>
+            <text class="record-meta">{{ item.interview_type }} · {{ item.completed_rounds }}/{{ item.total_rounds }} 轮 · {{ formatDate(item.started_at) }}</text>
           </view>
-          <view class="record-right" v-if="item.total_score != null">
-            <text class="record-score">{{ item.total_score }}</text>
-            <text class="record-grade" :class="'g-' + item.grade">{{ item.grade }}</text>
+          <!-- 有分数：巨数字 + 段位方块徽章（与首页最近面试卡同款） -->
+          <view class="record-result" v-if="item.total_score != null">
+            <text class="result-num">{{ item.total_score }}</text>
+            <view class="grade-badge" :class="'g-' + (item.grade || 'D')">
+              <text class="grade-badge-text">{{ item.grade || 'D' }}</text>
+            </view>
+          </view>
+          <!-- 无分数：状态点（进行中脉冲，与首页同语言） -->
+          <view class="record-state" v-else>
+            <view class="state-dot" :class="item.status"></view>
+            <text class="state-text">{{ statusText(item.status) }}</text>
           </view>
         </view>
       </view>
@@ -56,6 +60,8 @@ import { useUserStore } from '@/store/modules/user'
 
 const userStore = useUserStore()
 const list = ref([])
+// 列表总数（接口返回的 total，用于标题概览「共 N 场」）
+const listTotal = ref(0)
 const loading = ref(true)
 const loadingMore = ref(false)
 const hasMore = ref(true)
@@ -73,7 +79,16 @@ const initStatusBar = () => {
 }
 initStatusBar()
 
-const loadData = async () => {
+// onShow 节流：tab 页常驻，切来切去反复触发 onShow。1.5 秒内不重发，
+// 避免与首页/统计页的请求一起把微信的 10 并发上限挤满、拖慢切页。
+// 仅在已拿到列表后节流；失败态允许重试。
+let lastLoadAt = 0
+let hasLoaded = false
+const loadData = async (force = false) => {
+  const now = Date.now()
+  if (!force && hasLoaded && now - lastLoadAt < 1500) return
+  lastLoadAt = now
+  hasLoaded = true
   loadError.value = false
   // 未登录（主动退出过）：不发注定 401 的请求，直接展示登录引导
   if (!userStore.isLoggedIn) {
@@ -86,6 +101,7 @@ const loadData = async () => {
   try {
     const res = await getInterviewList({ page: 1, page_size: PAGE_SIZE })
     list.value = res?.list || []
+    listTotal.value = res?.total || 0
     hasMore.value = (res?.total || 0) > list.value.length
   } catch (e) {
     // 401 且无法自愈（主动退出过）：转登录引导；其余才按网络失败处理
@@ -117,6 +133,7 @@ const loadMore = async () => {
       hasMore.value = false
     } else {
       list.value = list.value.concat(more)
+      listTotal.value = res?.total || list.value.length
       hasMore.value = (res?.total || 0) > list.value.length
     }
   } catch (e) {} finally { loadingMore.value = false }
@@ -128,9 +145,9 @@ const formatDate = (d) => d ? new Date(d).toLocaleDateString() : ''
 const statusText = (s) => ({ completed: '已完成', in_progress: '进行中', interrupted: '已中断' }[s] || s)
 
 onShareAppMessage(() => ({ title: '我的面试小屋 · AI 模拟面试，随时开练', path: '/pages/index/index' }))
-onShow(loadData)
+onShow(() => loadData())
 onReachBottom(loadMore)
-onPullDownRefresh(async () => { await loadData(); uni.stopPullDownRefresh() })
+onPullDownRefresh(async () => { await loadData(true); uni.stopPullDownRefresh() })
 </script>
 
 <style lang="scss" scoped>
@@ -143,101 +160,151 @@ onPullDownRefresh(async () => { await loadData(); uni.stopPullDownRefresh() })
 .page::before { display: none; }
 .status-bar { width: 100%; }
 
+/* 编辑式左对齐大标题 + 场次概览 */
 .nav {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  height: 88rpx;
-  position: relative;
-}
-.nav-side { flex-shrink: 0; width: 80rpx; height: 64rpx; }
-.nav-center {
-  position: absolute;
-  left: 0; right: 0; top: 0; bottom: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  pointer-events: none;
+  flex-direction: column;
+  justify-content: flex-end;
+  height: 96rpx;
+  padding: 0 4rpx;
 }
 .nav-title {
-  font-size: 34rpx;
+  font-family: $font-display;
+  font-size: 44rpx;
   font-weight: 800;
   color: #1A1A1A;
-  letter-spacing: -0.5rpx;
+  letter-spacing: -1rpx;
+  line-height: 1.15;
+}
+.nav-sub {
+  font-size: 22rpx;
+  color: #888888;
+  font-weight: 500;
+  margin-top: 6rpx;
 }
 
-/* 列表容器 */
+/* 列表：去掉白盒，通栏细线分隔的编辑式列表 */
 .list {
-  background: $bg-card;
-  border: 1rpx solid $border-glass;
-  border-radius: $radius-xl;
-  padding: 0 28rpx;
+  border-top: 1rpx solid #EBEBEB;
 }
 .record {
-  transition: opacity $motion-fast $ease-out, transform $motion-fast $ease-out, background-color $motion-fast $ease-out;
   display: flex;
   align-items: center;
-  gap: 24rpx;
-  padding: 32rpx 0;
+  gap: 20rpx;
+  padding: 34rpx 4rpx;
   border-bottom: 1rpx solid #EBEBEB;
+  transition: opacity $motion-fast $ease-out, transform $motion-fast $ease-out;
 }
-.record:last-child { border-bottom: none; }
-.record:active { opacity: 0.6; }
+.record:active { opacity: 0.6; transform: scale(0.99); }
 
 .record-left {
   flex: 1;
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 8rpx;
+  gap: 10rpx;
 }
 .record-pos {
-  font-size: 30rpx;
+  font-family: $font-display;
+  font-size: 32rpx;
   font-weight: 700;
   color: #1A1A1A;
+  line-height: 1.3;
+  letter-spacing: -0.5rpx;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .record-meta {
   font-size: 22rpx;
   color: #888888;
-}
-.record-status {
-  font-size: 22rpx;
   font-weight: 500;
-  margin-top: 4rpx;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.record-status.completed { color: #1A1A1A; }
-.record-status.in_progress { color: #888888; }
-.record-status.interrupted { color: #888888; }
 
-.record-right {
+/* 有分数：巨数字 + 段位方块徽章（与首页最近面试卡同款，整站统一） */
+.record-result {
   display: flex;
-  align-items: baseline;
-  gap: 12rpx;
+  align-items: center;
+  gap: 14rpx;
   flex-shrink: 0;
 }
-.record-score {
-  font-size: 48rpx;
+.result-num {
+  font-family: $font-display;
+  font-size: 46rpx;
   font-weight: 900;
   color: #1A1A1A;
   line-height: 1;
+  letter-spacing: -1.5rpx;
   font-variant-numeric: tabular-nums;
 }
-.record-grade {
-  font-size: 22rpx;
-  font-weight: 700;
-  color: #FFFFFF;
+.grade-badge {
+  width: 38rpx;
+  height: 38rpx;
+  border-radius: 11rpx;
   background: #1A1A1A;
-  padding: 4rpx 12rpx;
-  border-radius: $radius-xs;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
-.record-grade.g-S { background: #1A1A1A; }
-.record-grade.g-A { background: #3D3D3D; }
-.record-grade.g-B { background: #888888; }
-.record-grade.g-C { background: #C8C8C8; }
-.record-grade.g-D { background: #EBEBEB; color: #1A1A1A; }
+.grade-badge-text {
+  font-family: $font-display;
+  font-size: 22rpx;
+  font-weight: 900;
+  color: #FFFFFF;
+  line-height: 1;
+}
+/* 段位灰阶：S 纯黑最重，依次变淡 */
+.grade-badge.g-S { background: #1A1A1A; }
+.grade-badge.g-A { background: #3D3D3D; }
+.grade-badge.g-B { background: #888888; }
+.grade-badge.g-C { background: #C8C8C8; }
+.grade-badge.g-D { background: #EBEBEB; }
+.grade-badge.g-D .grade-badge-text { color: #1A1A1A; }
+
+/* 无分数：状态点（进行中脉冲，与首页 resume/最近面试卡同语言） */
+.record-state {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+  flex-shrink: 0;
+}
+.state-dot {
+  width: 12rpx;
+  height: 12rpx;
+  border-radius: 50%;
+  background: #C8C8C8;
+}
+.state-dot.completed { background: #1A1A1A; }
+.state-dot.in_progress { background: #1A1A1A; animation: pulseDot 1.8s $ease-out infinite; }
+.state-dot.interrupted { background: #C8C8C8; }
+.state-text { font-size: 22rpx; font-weight: 500; color: #888888; }
+
+@keyframes pulseDot {
+  0% { box-shadow: 0 0 0 0 rgba(26, 26, 26, 0.30); }
+  70% { box-shadow: 0 0 0 12rpx rgba(26, 26, 26, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(26, 26, 26, 0); }
+}
 
 .loading { text-align: center; padding: 60rpx; color: #888888; font-size: 24rpx; }
-.end-tip { text-align: center; padding: 30rpx; color: #888888; font-size: 22rpx; }
+/* 到底提示：细线夹文字，编辑式收尾 */
+.end-tip {
+  display: flex;
+  align-items: center;
+  gap: 20rpx;
+  padding: 44rpx 40rpx;
+  color: #C8C8C8;
+  font-size: 20rpx;
+  letter-spacing: 2rpx;
+}
+.end-tip::before, .end-tip::after {
+  content: '';
+  flex: 1;
+  height: 1rpx;
+  background: #EBEBEB;
+}
 
 .error-block {
   display: flex;

@@ -18,20 +18,22 @@
         </view>
       </view>
 
-      <!-- 进行中的面试 -->
+      <!-- 进行中的面试：黑材质卡 + 脉冲点，与首页同源语言 -->
       <view v-if="detail.status === 'in_progress'" class="resume-card" hover-class="hover-press" @click="goResume">
-        <text class="resume-text">继续这场面试</text>
+        <view class="resume-left">
+          <view class="resume-dot"></view>
+          <text class="resume-text">继续这场面试</text>
+        </view>
         <text class="resume-arrow">→</text>
       </view>
 
-      <!-- 轮次列表 -->
+      <!-- 轮次列表：编辑式对话流，去盒子、细线分隔。
+           层级：问题（主角）> AI 点评（黑材质反色块，故事重点）> 我的回答（引述式弱化）> 追问 -->
       <view class="rounds">
-        <view class="round-card" v-for="(round, idx) in rounds" :key="round.round_number">
+        <view class="round" v-for="round in rounds" :key="round.round_number">
           <view class="round-head">
-            <view class="round-left">
-              <text class="round-num">第{{ round.round_number }}轮</text>
-              <text class="round-type">{{ round.question_type }}</text>
-            </view>
+            <text class="round-no">{{ round.no }}</text>
+            <text class="round-type">{{ round.question_type }}</text>
           </view>
           <text class="question">{{ round.question }}</text>
 
@@ -41,7 +43,7 @@
           </view>
 
           <view v-if="round.ai_feedback" class="feedback-block">
-            <text class="block-label">AI 点评</text>
+            <text class="feedback-label">AI 点评</text>
             <text class="feedback">{{ round.ai_feedback }}</text>
           </view>
 
@@ -56,8 +58,12 @@
 
       <view v-if="rounds.length === 0" class="empty-tip">这场面试暂无轮次记录</view>
 
-      <!-- 单条删除：数据控制权到「每一条记录」粒度（用户可删除任意自己的数据） -->
+      <!-- 单条删除：数据控制权到「每一条记录」粒度（用户可删除任意自己的数据）。
+           破坏性次级操作：hairline 框架给出可点击的「形」，危险语义只交给图标与文字的红色——
+           不用淡红填充/淡红描边（低透明度红在白底发粉发脏），也不与「继续这场面试」
+           的黑材质主操作争抢视觉权重。 -->
       <view class="delete-row" hover-class="hover-press" @click="onDelete">
+        <image class="del-icon" :src="trashIcon" mode="aspectFit" />
         <text class="delete-text">删除这条记录</text>
       </view>
     </template>
@@ -89,7 +95,8 @@ const loadData = async () => {
   try {
     const res = await getInterviewDetail(interviewId.value)
     detail.value = res || null
-    rounds.value = res?.rounds || []
+    // 序号在 JS 里格式化好（WXML 不支持 String().padStart()），用编辑式 01/02 呈现
+    rounds.value = (res?.rounds || []).map((r, i) => ({ ...r, no: String(i + 1).padStart(2, '0') }))
     if (!res) loadError.value = true
   } catch (e) {
     detail.value = null
@@ -98,6 +105,13 @@ const loadData = async () => {
 }
 
 const statusText = (s) => ({ completed: '已完成', in_progress: '进行中', interrupted: '已中断' }[s] || s)
+
+// 垃圾桶图标：SVG data-URI。不用文字字符 ×（那是「关闭」语义且字体里偏心），
+// 也不用淡红填充（白底发粉）。线性描边图标 + 红色文字，危险语义干净利落。
+const trashIcon = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#B4453F" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">` +
+  `<path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M6 6l1 14h10l1-14"/></svg>`
+)
 
 const goResume = () => {
   uni.navigateTo({ url: `/pages/interview/index?id=${interviewId.value}` })
@@ -179,95 +193,124 @@ onLoad((options = {}) => {
 }
 .status-text { font-size: 22rpx; color: #FFFFFF; font-weight: 600; }
 
-/* 进行中 */
+/* 进行中：黑材质卡 + 脉冲点，与首页 Hero / resume 同源语言 */
 .resume-card {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 32rpx;
-  margin-bottom: 32rpx;
-  background: #1A1A1A;
+  padding: 30rpx 32rpx;
+  margin-bottom: 36rpx;
   border-radius: $radius-xl;
+  background: linear-gradient(180deg, #333333 0%, #161616 100%);
+  box-shadow:
+    inset 0 0 0 1rpx rgba(255, 255, 255, 0.13),
+    inset 0 2rpx 0 rgba(255, 255, 255, 0.30),
+    0 16rpx 40rpx rgba(26, 26, 26, 0.28);
+}
+.resume-left { display: flex; align-items: center; gap: 18rpx; }
+.resume-dot {
+  width: 14rpx;
+  height: 14rpx;
+  border-radius: 50%;
+  background: #FFFFFF;
+  flex-shrink: 0;
+  animation: pulseDotLight 1.8s $ease-out infinite;
+}
+@keyframes pulseDotLight {
+  0% { box-shadow: 0 0 0 0 rgba(255, 255, 255, 0.40); }
+  70% { box-shadow: 0 0 0 14rpx rgba(255, 255, 255, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(255, 255, 255, 0); }
 }
 .resume-text { font-size: 30rpx; font-weight: 700; color: #FFFFFF; }
-.resume-arrow { font-size: 36rpx; color: #FFFFFF; line-height: 1; }
+.resume-arrow { font-size: 34rpx; color: rgba(255, 255, 255, 0.7); line-height: 1; }
 
-/* 轮次卡 */
-.rounds { display: flex; flex-direction: column; gap: 24rpx; }
-.round-card {
-  padding: 32rpx;
-  background: $bg-card;
-  border: 1rpx solid $border-glass;
-  border-radius: $radius-xl;
+/* 轮次：编辑式对话流，去盒子、细线分隔 */
+.rounds { display: flex; flex-direction: column; }
+.round {
+  padding: 36rpx 0 34rpx;
+  border-bottom: 1rpx solid #EBEBEB;
 }
-.round-head { margin-bottom: 20rpx; }
-.round-left { display: flex; align-items: baseline; gap: 16rpx; flex-wrap: wrap; }
-.round-num {
-  font-size: 36rpx;
+.round:last-child { border-bottom: none; }
+.round-head { display: flex; align-items: center; gap: 16rpx; margin-bottom: 20rpx; }
+.round-no {
+  font-family: $font-mono;
+  font-size: 34rpx;
   font-weight: 900;
   color: #1A1A1A;
   line-height: 1;
   letter-spacing: -1rpx;
 }
 .round-type {
-  font-size: 22rpx;
+  font-size: 20rpx;
   color: #888888;
   background: $bg-fill;
-  padding: 6rpx 16rpx;
+  padding: 5rpx 16rpx;
   border-radius: $radius-pill;
+  font-weight: 500;
+  letter-spacing: 1rpx;
 }
 .question {
-  font-size: 30rpx;
+  font-size: 31rpx;
+  font-weight: 700;
   color: #1A1A1A;
-  line-height: 1.7;
+  line-height: 1.6;
   display: block;
   margin-bottom: 24rpx;
   word-break: break-word;
 }
 
-.answer-block { margin-top: 16rpx; }
+/* 我的回答：引述式弱化（左侧细线，不抢戏） */
+.answer-block { margin-bottom: 20rpx; }
 .block-label {
-  font-size: 22rpx;
+  font-size: 20rpx;
   color: #888888;
   font-weight: 600;
-  letter-spacing: 0.5rpx;
+  letter-spacing: 2rpx;
   display: block;
   margin-bottom: 10rpx;
 }
-/* display:block 不能少。
- * <text> 在小程序里默认 display:inline，而 inline 元素的**垂直 padding 不参与
- * 行盒高度计算** —— 背景会画出去、父容器不撑高，答案文字上下紧贴块边缘（上下各
- * 少 24rpx 留白）。同一份代码里的 .feedback 早就带了 display:block（说明这个坑
- * 曾经被发现并修过），只有 .answer 漏了。 */
 .answer {
   display: block;
-  font-size: 28rpx;
-  color: #1A1A1A;
-  background: $bg-fill;
-  padding: 24rpx;
-  border-radius: $radius-xl;
-  line-height: 1.7;
+  font-size: 27rpx;
+  color: #3D3D3D;
+  line-height: 1.75;
   word-break: break-word;
+  border-left: 2rpx solid #DCDCDC;
+  padding-left: 20rpx;
 }
 
-.feedback-block { margin-top: 20rpx; }
-.feedback {
-  font-size: 26rpx;
-  color: #1A1A1A;
-  background: $bg-fill;
-  padding: 24rpx;
-  border-radius: $radius-xl;
-  line-height: 1.7;
-  word-break: break-word;
+/* AI 点评：整页的故事重点 → 黑材质反色块。
+ * data-ink 原则：重要的内容用最强的对比，让反馈「无法被忽略」。 */
+.feedback-block {
+  margin-bottom: 20rpx;
+  padding: 26rpx 28rpx;
+  border-radius: $radius-lg;
+  background: linear-gradient(180deg, #333333 0%, #161616 100%);
+  box-shadow:
+    inset 0 0 0 1rpx rgba(255, 255, 255, 0.13),
+    inset 0 2rpx 0 rgba(255, 255, 255, 0.30);
+}
+.feedback-label {
+  font-size: 20rpx;
+  color: rgba(255, 255, 255, 0.50);
+  font-weight: 600;
+  letter-spacing: 2rpx;
   display: block;
-  border-left: 4rpx solid #1A1A1A;
+  margin-bottom: 12rpx;
+}
+.feedback {
+  display: block;
+  font-size: 27rpx;
+  color: #FFFFFF;
+  line-height: 1.75;
+  word-break: break-word;
 }
 
-/* 追问 */
-.follow-ups { display: flex; flex-direction: column; gap: 16rpx; margin-top: 20rpx; }
+/* 追问：浅填充小卡，次要存在 */
+.follow-ups { display: flex; flex-direction: column; gap: 12rpx; }
 .follow-up {
-  padding: 24rpx;
-  background: $bg-fill;
+  padding: 20rpx 24rpx;
+  background: #FAFAFA;
   border-radius: $radius-md;
 }
 .fu-q {
@@ -276,13 +319,13 @@ onLoad((options = {}) => {
   font-weight: 700;
   display: block;
   line-height: 1.6;
-  margin-bottom: 8rpx;
+  margin-bottom: 6rpx;
 }
 .fu-a {
-  font-size: 25rpx;
+  font-size: 24rpx;
   color: #888888;
   display: block;
-  line-height: 1.6;
+  line-height: 1.65;
   word-break: break-word;
 }
 
@@ -303,7 +346,24 @@ onLoad((options = {}) => {
 
 .loading { text-align: center; padding: 160rpx 0; color: #888888; font-size: 26rpx; }
 
-/* 单条删除：低调的红色文字行，不与「继续面试」主操作抢视觉 */
-.delete-row { display: flex; justify-content: center; padding: 40rpx 0 8rpx; }
-.delete-text { font-size: 26rpx; color: #B4453F; }
+/* 单条删除：hairline 框架 + 红色图标文字。危险色 #B4453F 是设计系统里唯一允许的
+ * 语义红（仅状态/警示用，不作装饰）；框架保持中性，红色只在图标和文字上做点睛。 */
+.delete-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14rpx;
+  height: 88rpx;
+  margin-top: 28rpx;
+  border: 1rpx solid $border-strong;
+  border-radius: $radius-btn;
+  background: #FFFFFF;
+}
+.del-icon { width: 30rpx; height: 30rpx; flex-shrink: 0; }
+.delete-text {
+  font-size: 27rpx;
+  color: #B4453F;
+  font-weight: 600;
+  letter-spacing: 0.5rpx;
+}
 </style>

@@ -8,8 +8,12 @@
       <view class="user-info" @click="onUserInfoTap">
         <image class="avatar" :src="userStore.userInfo?.avatar_url || '/static/default-avatar.png'" mode="aspectFill" @error="onAvatarError" />
         <view class="user-detail">
-          <text class="greeting">{{ greeting }}，{{ userStore.userInfo?.nickname || '同学' }}</text>
+          <view class="greeting-row">
+            <text class="greeting">{{ greeting }}，</text>
+            <text class="username">{{ userStore.userInfo?.nickname || '同学' }}</text>
+          </view>
           <view class="streak-row" v-if="userStore.isLoggedIn">
+            <image class="streak-icon" :src="ICONS.flame" mode="aspectFit" v-if="userStore.stats?.streak_days" />
             <text class="streak" v-if="userStore.stats?.streak_days">已连续练习 {{ userStore.stats.streak_days }} 天</text>
             <text class="streak muted" v-else>今天也来练习一题吧</text>
           </view>
@@ -21,61 +25,101 @@
       </view>
     </view>
 
-    <!-- 继续上次面试 -->
-    <view class="resume-card anim-in d1" v-if="resumeInfo" @click="goResume">
-      <view class="resume-icon">
-        <image class="resume-icon-img" :src="ICONS.mic" mode="aspectFit" />
+    <!-- HERO：全页视觉锚点。
+         黑材质大卡（与统计页/我的页同源的语言）+ 右上声波呼吸 + 右下溢出的同心圆，
+         让「开始面试」成为整页唯一的主角，而不是又一个扁平按钮。 -->
+    <view class="hero anim-in d1" hover-class="hero-press" @click="goToConfig">
+      <!-- 溢出卡片的同心圆：被 overflow 裁掉一半，是"溢出几何"式的装饰 -->
+      <view class="hero-ring r1"></view>
+      <view class="hero-ring r2"></view>
+
+      <view class="hero-top">
+        <text class="hero-eyebrow">AI 模拟面试</text>
+        <!-- 声波：7 根竖条错峰呼吸，是语音面试产品最贴切的视觉隐喻。
+             delay 在 script 里预算好，不写在模板里（WXML 表达式能力有限） -->
+        <view class="hero-wave">
+          <view
+            v-for="bar in waveBars"
+            :key="bar.i"
+            class="wave-bar"
+            :style="{ animationDelay: bar.delay }"
+          ></view>
+        </view>
       </view>
+
+      <view class="hero-title">
+        <text class="hero-title-line">开始一场</text>
+        <text class="hero-title-line">模拟面试</text>
+      </view>
+      <text class="hero-sub">AI 面试官实时追问 · 语音/文字作答 · 五维评分报告</text>
+
+      <view class="hero-cta">
+        <image class="hero-cta-icon" :src="ICONS.mic" mode="aspectFit" />
+        <text class="hero-cta-text">立即开始</text>
+      </view>
+    </view>
+
+    <!-- 数据区：左右分栏，拒绝四格横排的平庸。
+         左侧平均分做绝对主角（巨数字 + 段位徽章 + 目标文案，把死数字变成方向感），
+         右侧三个配角指标竖排，靠一条竖细线与主角分区。段位口径与统计页一致。 -->
+    <view class="metrics anim-in d2">
+      <view class="metrics-main">
+        <view class="metrics-main-head">
+          <text class="metric-label">平均分</text>
+          <view class="grade-badge" v-if="gradeText">
+            <text class="grade-badge-text">{{ gradeText }}</text>
+          </view>
+        </view>
+        <text class="metric-hero-num">{{ avgDisplay }}</text>
+        <text class="metric-tip">{{ gradeTip }}</text>
+      </view>
+      <view class="metrics-side">
+        <view class="metric-item">
+          <text class="metric-side-num">{{ userStore.stats?.total_interviews || 0 }}</text>
+          <text class="metric-side-label">场次</text>
+        </view>
+        <view class="metric-item">
+          <text class="metric-side-num">{{ userStore.stats?.total_questions_answered || 0 }}</text>
+          <text class="metric-side-label">答题</text>
+        </view>
+        <view class="metric-item">
+          <text class="metric-side-num">{{ practiceHours }}<text class="metric-side-unit">h</text></text>
+          <text class="metric-side-label">时长</text>
+        </view>
+      </view>
+    </view>
+
+    <!-- 有进行中的面试：脉冲点条目（弱化的存在感，但"进行中"是活的） -->
+    <view class="resume anim-in d3" v-if="resumeInfo" @click="goResume">
+      <view class="resume-dot"></view>
       <view class="resume-main">
         <text class="resume-title">有进行中的面试</text>
         <text class="resume-sub">{{ resumeInfo.positionName || '模拟面试' }} · 已进行 {{ resumeInfo.roundCount || 1 }} 轮</text>
       </view>
-      <view class="resume-btn">继续</view>
+      <view class="resume-go">继续</view>
     </view>
 
-    <!-- 核心数据四格 -->
-    <view class="stats-card anim-in d2">
-      <view class="stat-item">
-        <text class="stat-num">{{ userStore.stats?.total_interviews || 0 }}</text>
-        <text class="stat-label">面试次数</text>
+        <!-- 快速练习：入口条而非按钮。左侧黑材质图标块与 Hero 呼应（大黑-小黑），
+         闪电图标语义贴切"快速"，副文案说明玩法，箭头与区块标题同语言。 -->
+    <view class="sub-action anim-in d3" @click="goToQuickPractice">
+      <view class="sub-icon">
+        <image class="sub-icon-img" :src="ICONS['zap-white']" mode="aspectFit" />
       </view>
-      <view class="stat-divider"></view>
-      <view class="stat-item">
-        <text class="stat-num">{{ userStore.stats?.average_score || '--' }}</text>
-        <text class="stat-label">平均分</text>
+      <view class="sub-text">
+        <text class="sub-title">快速练习</text>
+        <text class="sub-desc">随机一道题 · AI 即时点评</text>
       </view>
-      <view class="stat-divider"></view>
-      <view class="stat-item">
-        <text class="stat-num">{{ practiceHours }}<text class="stat-unit">h</text></text>
-        <text class="stat-label">练习时长</text>
-      </view>
-      <view class="stat-divider"></view>
-      <view class="stat-item">
-        <text class="stat-num">{{ userStore.stats?.total_questions_answered || 0 }}</text>
-        <text class="stat-label">答题总数</text>
-      </view>
-    </view>
-
-    <!-- 主操作区：两个按钮都挂全局 .btn 拿几何（104rpx 高 / $radius-btn 方圆），
-         只靠「实底 / 描边」区分主次。 -->
-    <view class="action-area anim-in d3">
-      <view class="btn main-btn" @click="goToConfig">
-        <view class="main-btn-chip">
-          <image class="main-btn-chip-icon" :src="ICONS['mic-white']" mode="aspectFit" />
-        </view>
-        <text class="main-btn-text">开始面试</text>
-      </view>
-      <view class="btn sub-btn" @click="goToQuickPractice">
-        <text class="sub-btn-text">快速练习</text>
-        <text class="sub-btn-tag">单题</text>
-      </view>
+      <text class="sub-arrow">›</text>
     </view>
 
     <!-- 热门岗位 -->
     <view class="section anim-in d4" v-if="hotPositions.length > 0">
       <view class="section-header">
-        <text class="section-title">热门岗位</text>
-        <text class="section-more" @click="goToPositions">岗位库</text>
+        <view class="section-title-wrap">
+          <view class="section-title-mark"></view>
+          <text class="section-title">热门岗位</text>
+        </view>
+        <text class="section-more" @click="goToPositions">岗位库 ›</text>
       </view>
       <scroll-view scroll-x class="hot-scroll" :show-scrollbar="false">
         <view class="hot-inner">
@@ -85,6 +129,8 @@
             class="hot-card"
             @click="startFromHot(pos)"
           >
+            <!-- 编辑式序号：mono 大数字淡淡压在卡角（no 在 script 里预算） -->
+            <text class="hot-index">{{ pos.no }}</text>
             <text class="hot-cat">{{ pos.category || '岗位' }}</text>
             <text class="hot-name">{{ pos.name }}</text>
             <text class="hot-go">去练习 ›</text>
@@ -96,8 +142,11 @@
     <!-- 最近面试记录 -->
     <view class="section anim-in d5" v-if="recentInterviews.length > 0">
       <view class="section-header">
-        <text class="section-title">最近面试</text>
-        <text class="section-more" @click="goToHistory">查看全部</text>
+        <view class="section-title-wrap">
+          <view class="section-title-mark"></view>
+          <text class="section-title">最近面试</text>
+        </view>
+        <text class="section-more" @click="goToHistory">查看全部 ›</text>
       </view>
       <interview-card
         v-for="item in recentInterviews"
@@ -160,6 +209,38 @@ const practiceHours = computed(() => {
   return Math.round(minutes / 60) || 0
 })
 
+/* 平均分主角：段位与目标文案与统计页同源（S90/A80/B70/C60），保持产品口径统一；
+ * 无数据时给"完成一场后显示"的引导而不是显示 0 分。 */
+const avgScore = computed(() => {
+  const s = userStore.stats?.average_score
+  return typeof s === 'number' && s > 0 ? Math.round(s * 10) / 10 : null
+})
+const avgDisplay = computed(() => (avgScore.value === null ? '—' : avgScore.value))
+const gradeText = computed(() => {
+  if (avgScore.value === null) return ''
+  if (avgScore.value >= 90) return 'S'
+  if (avgScore.value >= 80) return 'A'
+  if (avgScore.value >= 70) return 'B'
+  if (avgScore.value >= 60) return 'C'
+  return 'D'
+})
+const gradeTip = computed(() => {
+  if (avgScore.value === null) return '完成一场面试后显示平均分'
+  if (avgScore.value >= 90) return 'S 级 · 面霸水准，保持住'
+  const lines = [
+    { min: 80, next: 'S', at: 90 },
+    { min: 70, next: 'A', at: 80 },
+    { min: 60, next: 'B', at: 70 },
+    { min: 0, next: 'C', at: 60 }
+  ]
+  const line = lines.find(l => avgScore.value >= l.min)
+  const need = Math.round((line.at - avgScore.value) * 10) / 10
+  return `距 ${line.next} 级还差 ${need} 分`
+})
+
+// 声波柱的错峰延迟：在 JS 里算成字符串，模板只做绑定（WXML 表达式能力有限）
+const waveBars = [0, 1, 2, 3, 4, 5, 6].map((i) => ({ i, delay: (i * 0.12).toFixed(2) + 's' }))
+
 const onAvatarError = () => {}
 
 const loadResume = () => {
@@ -171,14 +252,24 @@ const loadResume = () => {
   }
 }
 
-const loadData = async () => {
+// onShow 节流：tab 页常驻，切来切去会反复触发 onShow。1.5 秒内不重发——
+// 数据不会在这 1.5 秒里变旧，但 4 个 tab 各发一串请求会把微信的 10 并发上限
+// 挤满，导致切页时所有请求排队、界面卡住。下拉刷新强制刷新不受此限。
+// 注意：仅在「已拿到过数据」时节流，首次加载失败后必须允许重试。
+let lastLoadAt = 0
+let hasLoaded = false
+const loadData = async (force = false) => {
+  const now = Date.now()
+  if (!force && hasLoaded && now - lastLoadAt < 1500) return
+  lastLoadAt = now
+  hasLoaded = true
   loadError.value = false
   try {
     if (!userStore.isLoggedIn) {
       const res = await userStore.wxLogin()
       if (!res && !userStore.isLoggedIn) return
     }
-    await userStore.fetchStats()
+    await userStore.fetchStats(force)
     const [interviewRes, positionRes] = await Promise.allSettled([
       getInterviewList({ page: 1, page_size: 3 }),
       getPositions({})
@@ -187,7 +278,8 @@ const loadData = async () => {
     if (interviewRes.status === 'rejected') loadError.value = true
     recentInterviews.value = interviewRes.value?.list || []
     const list = positionRes.value || []
-    hotPositions.value = list.slice(0, 4)
+    // 序号在 JS 里格式化好（WXML 不支持 String().padStart() 这类方法调用）
+    hotPositions.value = list.slice(0, 4).map((p, i) => ({ ...p, no: String(i + 1).padStart(2, '0') }))
   } catch (e) {
     loadError.value = true
     console.error('加载首页数据失败', e)
@@ -224,9 +316,9 @@ const goSettings = () => uni.navigateTo({ url: '/pages/settings/index' })
 
 onMounted(() => { initStatusBar() })
 onShareAppMessage(() => ({ title: '我的面试小屋 · AI 模拟面试，随时开练', path: '/pages/index/index' }))
-onShow(loadData)
+onShow(() => loadData())
 onPullDownRefresh(async () => {
-  await loadData()
+  await loadData(true)
   uni.stopPullDownRefresh()
 })
 </script>
@@ -240,27 +332,37 @@ onPullDownRefresh(async () => {
 .page::before { display: none; }
 .status-bar { width: 100%; flex-shrink: 0; }
 
-/* ===== 顶部问候 ===== */
+/* ===== 顶部问候（编辑式：问候放大做主角，名字退成次级） ===== */
 .header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 16rpx 4rpx 28rpx;
+  padding: 16rpx 4rpx 32rpx;
 }
 .user-info { display: flex; align-items: center; flex: 1; min-width: 0; }
 .avatar {
-  width: 96rpx;
-  height: 96rpx;
+  width: 88rpx;
+  height: 88rpx;
   border-radius: 50%;
-  margin-right: 20rpx;
+  margin-right: 22rpx;
   background: #F5F5F5;
   flex-shrink: 0;
   border: 3rpx solid #1A1A1A;
 }
-.user-detail { display: flex; flex-direction: column; min-width: 0; }
-.greeting { font-size: 36rpx; font-weight: 800; color: #1A1A1A; letter-spacing: -0.5rpx; }
-.streak-row { display: flex; align-items: center; margin-top: 8rpx; gap: 8rpx; }
-.streak { font-size: 23rpx; color: #1A1A1A; }
+.user-detail { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.greeting-row { display: flex; align-items: baseline; gap: 10rpx; max-width: 100%; }
+.greeting { font-size: 42rpx; font-weight: 800; color: #1A1A1A; letter-spacing: -1rpx; line-height: 1.15; flex-shrink: 0; }
+.username {
+  font-size: 30rpx;
+  font-weight: 600;
+  color: #3D3D3D;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.streak-row { display: flex; align-items: center; margin-top: 10rpx; gap: 8rpx; }
+.streak-icon { width: 22rpx; height: 22rpx; flex-shrink: 0; }
+.streak { font-size: 23rpx; color: #3D3D3D; font-weight: 500; }
 .streak.muted { color: #888888; }
 .header-settings {
   transition: opacity $motion-fast $ease-out, transform $motion-fast $ease-out, background-color $motion-fast $ease-out;
@@ -276,34 +378,212 @@ onPullDownRefresh(async () => {
 .header-settings:active { background: $bg-fill-strong; }
 .settings-icon { width: 36rpx; height: 36rpx; }
 
-/* ===== 继续上次面试 ===== */
-.resume-card {
-  transition: opacity $motion-fast $ease-out, transform $motion-fast $ease-out, background-color $motion-fast $ease-out;
+/* ===== HERO 黑材质大卡 =====
+ * 与统计页 hero / 我的页段位卡同源的材质语言：
+ * 纵向明度渐变 + 内亮边（受光面）+ 大落影（浮起来）。
+ * 溢出的同心圆与声波让它"活着"，而不是一张死板的黑块。 */
+.hero {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  overflow: hidden;
+  padding: 36rpx 40rpx 34rpx;
+  margin-bottom: 40rpx;
+  border-radius: $radius-xl;
+  background: linear-gradient(180deg, #333333 0%, #161616 100%);
+  box-shadow:
+    inset 0 0 0 1rpx rgba(255, 255, 255, 0.13),
+    inset 0 2rpx 0 rgba(255, 255, 255, 0.30),
+    0 24rpx 56rpx rgba(26, 26, 26, 0.32);
+  transition: transform $motion-fast $ease-out, box-shadow $motion-fast $ease-out;
+}
+.hero-press {
+  transform: scale(0.985);
+  box-shadow:
+    inset 0 0 0 1rpx rgba(255, 255, 255, 0.13),
+    inset 0 2rpx 0 rgba(255, 255, 255, 0.30),
+    0 10rpx 28rpx rgba(26, 26, 26, 0.32);
+}
+
+/* 溢出卡片边缘的同心圆，被 overflow 裁切，是"溢出几何"装饰 */
+.hero-ring {
+  position: absolute;
+  border-radius: 50%;
+  border: 1rpx solid rgba(255, 255, 255, 0.10);
+  pointer-events: none;
+}
+.hero-ring.r1 { width: 440rpx; height: 440rpx; right: -150rpx; bottom: -210rpx; }
+.hero-ring.r2 { width: 680rpx; height: 680rpx; right: -280rpx; bottom: -340rpx; border-color: rgba(255, 255, 255, 0.05); }
+
+.hero-top {
+  position: relative;
+  width: 100%;
   display: flex;
   align-items: center;
-  padding: 24rpx 28rpx;
-  margin-bottom: 20rpx;
-  border-radius: $radius-xl;
-  background: #1A1A1A;
+  justify-content: space-between;
 }
-.resume-card:active { opacity: 0.6; }
-.resume-icon {
-  width: 72rpx;
-  height: 72rpx;
-  border-radius: $radius-md;
+.hero-eyebrow {
+  font-size: 22rpx;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.55);
+  letter-spacing: 3rpx;
+}
+/* 声波：7 根竖条从底部错峰呼吸，GPU 友好的 transform 缩放 */
+.hero-wave { display: flex; align-items: flex-end; gap: 6rpx; height: 40rpx; }
+.wave-bar {
+  width: 4rpx;
+  height: 40rpx;
+  border-radius: 4rpx;
+  background: rgba(255, 255, 255, 0.85);
+  transform-origin: center bottom;
+  animation: waveBar 1.1s $ease-smooth infinite;
+}
+@keyframes waveBar {
+  0%, 100% { transform: scaleY(0.3); opacity: 0.45; }
+  50% { transform: scaleY(1); opacity: 1; }
+}
+
+.hero-title { margin-top: 28rpx; display: flex; flex-direction: column; position: relative; }
+.hero-title-line {
+  font-family: $font-display;
+  font-size: 56rpx;
+  font-weight: 800;
+  color: #FFFFFF;
+  line-height: 1.1;
+  letter-spacing: -1.5rpx;
+}
+.hero-sub {
+  display: block;
+  margin-top: 20rpx;
+  font-size: 24rpx;
+  color: rgba(255, 255, 255, 0.55);
+  font-weight: 500;
+  line-height: 1.5;
+  position: relative;
+}
+/* 白色胶囊 CTA：黑卡上唯一的高对比实体，"可以按"的暗示明确 */
+.hero-cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 14rpx;
+  margin-top: 38rpx;
+  padding: 19rpx 38rpx;
+  border-radius: $radius-pill;
   background: #FFFFFF;
+  position: relative;
+}
+.hero-cta-icon { width: 30rpx; height: 30rpx; }
+.hero-cta-text { font-size: 30rpx; font-weight: 700; color: #1A1A1A; }
+
+/* ===== 数据区：左右分栏，主次分明 =====
+ * 左侧平均分是主角：64rpx 巨数字 + 黑底段位徽章 + 目标文案。
+ * 右侧三个配角竖排，一条竖细线分区。打破了"四格横排"的报表感。 */
+.metrics {
+  display: flex;
+  align-items: stretch;
+  gap: 36rpx;
+  padding-top: 30rpx;
+  margin-bottom: 32rpx;
+  border-top: 1rpx solid #EBEBEB;
+}
+.metrics-main { display: flex; flex-direction: column; flex-shrink: 0; }
+.metrics-main-head { display: flex; align-items: center; gap: 14rpx; }
+.grade-badge {
+  width: 44rpx;
+  height: 44rpx;
+  border-radius: 13rpx;
+  background: #1A1A1A;
   display: flex;
   align-items: center;
   justify-content: center;
-  margin-right: 20rpx;
   flex-shrink: 0;
 }
-.resume-icon-img { width: 38rpx; height: 38rpx; }
+.grade-badge-text {
+  font-family: $font-display;
+  font-size: 26rpx;
+  font-weight: 900;
+  color: #FFFFFF;
+  line-height: 1;
+}
+.metric-hero-num {
+  font-family: $font-display;
+  font-size: 64rpx;
+  font-weight: 900;
+  color: #1A1A1A;
+  line-height: 1;
+  letter-spacing: -2rpx;
+  font-variant-numeric: tabular-nums;
+  margin-top: 16rpx;
+}
+.metric-tip {
+  display: block;
+  margin-top: 14rpx;
+  font-size: 22rpx;
+  color: #888888;
+  font-weight: 500;
+}
+/* 配角竖排：竖细线分区，数字与标签同行 baseline 对齐 */
+.metrics-side {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 20rpx;
+  padding-left: 36rpx;
+  border-left: 1rpx solid #EBEBEB;
+  min-width: 0;
+}
+.metric-item { display: flex; align-items: baseline; gap: 12rpx; }
+.metric-side-num {
+  font-family: $font-display;
+  font-size: 36rpx;
+  font-weight: 800;
+  color: #1A1A1A;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -1rpx;
+}
+.metric-side-unit { font-size: 18rpx; font-weight: 500; color: #888888; }
+.metric-side-label {
+  font-size: 20rpx;
+  color: #888888;
+  font-weight: 500;
+  letter-spacing: 1rpx;
+}
+
+/* ===== 进行中的面试（脉冲点条目） ===== */
+.resume {
+  display: flex;
+  align-items: center;
+  padding: 26rpx 32rpx;
+  margin-bottom: 24rpx;
+  border-radius: $radius-lg;
+  background: #FAFAFA;
+  transition: opacity $motion-fast $ease-out, transform $motion-fast $ease-out;
+}
+.resume:active { opacity: 0.6; transform: scale(0.985); }
+/* 脉冲点：黑点 + 向外扩散的波纹，是"进行中"最直观的状态语言 */
+.resume-dot {
+  width: 16rpx;
+  height: 16rpx;
+  border-radius: 50%;
+  background: #1A1A1A;
+  flex-shrink: 0;
+  margin-right: 24rpx;
+  animation: pulseDot 1.8s $ease-out infinite;
+}
+@keyframes pulseDot {
+  0% { box-shadow: 0 0 0 0 rgba(26, 26, 26, 0.30); }
+  70% { box-shadow: 0 0 0 14rpx rgba(26, 26, 26, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(26, 26, 26, 0); }
+}
 .resume-main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
-.resume-title { font-size: 30rpx; font-weight: 700; color: #FFFFFF; }
-.resume-sub { font-size: 23rpx; color: #888888; margin-top: 6rpx; }
-.resume-btn {
-  padding: 12rpx 32rpx;
+.resume-title { font-size: 28rpx; font-weight: 700; color: #1A1A1A; }
+.resume-sub { font-size: 22rpx; color: #888888; margin-top: 6rpx; }
+.resume-go {
+  flex-shrink: 0;
+  padding: 11rpx 30rpx;
   border-radius: $radius-pill;
   background: #FFFFFF;
   color: #1A1A1A;
@@ -311,92 +591,54 @@ onPullDownRefresh(async () => {
   font-weight: 700;
 }
 
-/* ===== 数据四格 ===== */
-.stats-card {
+/* ===== 快速练习入口条 ===== */
+.sub-action {
   display: flex;
   align-items: center;
-  padding: 30rpx 20rpx;
-  margin-bottom: 24rpx;
+  gap: 20rpx;
+  padding: 20rpx 28rpx;
+  margin-bottom: 40rpx;
+  border-radius: $radius-lg;
   background: $bg-card;
   border: 1rpx solid $border-glass;
-  border-radius: $radius-xl;
+  transition: opacity $motion-fast $ease-out, transform $motion-fast $ease-out;
 }
-.stat-item { flex: 1; display: flex; flex-direction: column; align-items: center; }
-.stat-num { font-size: 40rpx; font-weight: 900; color: #1A1A1A; line-height: 1.1; font-variant-numeric: tabular-nums; }
-.stat-unit { font-size: 20rpx; color: #888888; font-weight: 400; }
-.stat-label { font-size: 21rpx; color: #888888; margin-top: 8rpx; }
-.stat-divider { width: 1rpx; height: 56rpx; background: #EBEBEB; }
-
-/* ===== 主操作区 ===== */
-.action-area { margin-bottom: $sp-4; }
-
-/* 主按钮：黑键的立体感来自三样东西（均不引入彩色）——
- *   ① 纵向明度渐变 #333→#161616：黑键自己的受光面（顶部微亮、底部沉下去）
- *   ② 内亮边：全周 1rpx rgba(255,255,255,.13) + 顶部 2rpx rgba(255,255,255,.30)，
- *      相当于给键加一圈"倒角高光"
- *   ③ 落影 0 20rpx 48rpx rgba(26,26,26,.30)：让它明确浮在页面之上
- * 图标装进 56rpx 半透明白圆（mic 在 44rpx 框里只是几根细线，撑不起 104rpx 高的键）。 */
-.main-btn {
-  position: relative;
-  overflow: hidden;
+.sub-action:active { opacity: 0.6; transform: scale(0.985); }
+/* 黑材质图标块：与 Hero 大黑卡同源语言（渐变 + 受光面内亮边 + 小落影），尺度缩小不抢戏 */
+.sub-icon {
+  width: 64rpx;
+  height: 64rpx;
+  border-radius: $radius-md;
   background: linear-gradient(180deg, #333333 0%, #161616 100%);
-  color: #FFFFFF;
-  gap: 14rpx;
-  margin-bottom: $sp-3;
   box-shadow:
     inset 0 0 0 1rpx rgba(255, 255, 255, 0.13),
     inset 0 2rpx 0 rgba(255, 255, 255, 0.30),
-    0 20rpx 48rpx rgba(26, 26, 26, 0.30);
-}
-.main-btn-chip {
-  width: 56rpx;
-  height: 56rpx;
-  border-radius: 50%;
-  background: rgba(255, 255, 255, 0.14);
-  box-shadow: inset 0 2rpx 0 rgba(255, 255, 255, 0.22);
+    0 6rpx 16rpx rgba(26, 26, 26, 0.18);
   display: flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
 }
-.main-btn-chip-icon { width: 30rpx; height: 30rpx; }
-.main-btn:active {
-  opacity: 0.88;
-  transform: scale(0.98);
-  box-shadow:
-    inset 0 0 0 1rpx rgba(255, 255, 255, 0.13),
-    inset 0 2rpx 0 rgba(255, 255, 255, 0.30),
-    0 8rpx 20rpx rgba(26, 26, 26, 0.30);
-}
-.main-btn-text { color: #FFFFFF; font-size: 32rpx; font-weight: $weight-bold; }
-
-/* 副按钮：白键的体积感靠双层投影（贴地的一层 + 悬浮的一层），
- * 只用一根细线围白块（改前）在白页上没有"可以按"的暗示。 */
-.sub-btn {
-  background: $bg-card;
-  border: 1rpx solid #E3E3E3;
-  color: $ink;
-  box-shadow:
-    0 2rpx 6rpx rgba(26, 26, 26, 0.08),
-    0 16rpx 44rpx rgba(26, 26, 26, 0.13);
-}
-.sub-btn:active {
-  background: $bg-fill;
-  box-shadow: 0 2rpx 6rpx rgba(26, 26, 26, 0.08);
-}
-.sub-btn-text { font-size: 32rpx; font-weight: $weight-semibold; color: $ink; }
-.sub-btn-tag { font-size: 24rpx; font-weight: $weight-medium; color: $text-3; margin-left: 8rpx; }
-
+.sub-icon-img { width: 32rpx; height: 32rpx; }
+.sub-text { flex: 1; display: flex; flex-direction: column; gap: 4rpx; min-width: 0; }
+.sub-title { font-size: 30rpx; font-weight: 700; color: #1A1A1A; line-height: 1.2; }
+.sub-desc { font-size: 22rpx; color: #888888; font-weight: 500; }
+.sub-arrow { font-size: 36rpx; color: #C8C8C8; flex-shrink: 0; line-height: 1; }
 /* ===== 区块通用 ===== */
 .section { margin-bottom: 28rpx; }
-.section-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16rpx; padding: 0 4rpx; }
-.section-title { font-size: 30rpx; font-weight: 700; color: #1A1A1A; }
+.section-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 18rpx; padding: 0 4rpx; }
+.section-title-wrap { display: flex; align-items: center; gap: 14rpx; }
+/* 标题左侧小竖条：编辑式眉标，是"刊物栏目"的质感来源 */
+.section-title-mark { width: 8rpx; height: 28rpx; border-radius: 4rpx; background: #1A1A1A; flex-shrink: 0; }
+.section-title { font-size: 32rpx; font-weight: 800; color: #1A1A1A; letter-spacing: -0.5rpx; }
 .section-more { font-size: 24rpx; color: #888888; }
 
 /* ===== 热门岗位横滑 ===== */
 .hot-scroll { width: 100%; }
 .hot-inner { display: flex; gap: 16rpx; padding: 4rpx 4rpx 8rpx; }
 .hot-card {
+  position: relative;
+  overflow: hidden;
   transition: opacity $motion-fast $ease-out, transform $motion-fast $ease-out, background-color $motion-fast $ease-out;
   flex-shrink: 0;
   width: 220rpx;
@@ -408,6 +650,18 @@ onPullDownRefresh(async () => {
   flex-direction: column;
 }
 .hot-card:active { opacity: 0.6; }
+/* 编辑式序号：mono 大数字淡淡压在右上角，是"期刊感"的来源 */
+.hot-index {
+  position: absolute;
+  top: 18rpx;
+  right: 20rpx;
+  font-family: $font-mono;
+  font-size: 56rpx;
+  font-weight: 900;
+  color: #1A1A1A;
+  opacity: 0.08;
+  line-height: 1;
+}
 .hot-cat {
   align-self: flex-start;
   font-size: 20rpx;

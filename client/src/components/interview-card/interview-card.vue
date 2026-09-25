@@ -1,15 +1,27 @@
 <template>
   <view class="interview-card" hover-class="hover-press" @click="$emit('click')">
-    <view class="card-top">
-      <view class="position-wrap">
-        <text class="position">{{ data.position_name }}</text>
-        <text class="type-tag">{{ data.interview_type }}</text>
+    <!-- 左侧主信息：职位名 + 单行副信息（类型 · 轮次 · 日期） -->
+    <view class="card-main">
+      <text class="position">{{ data.position_name }}</text>
+      <view class="card-meta">
+        <text class="meta-item">{{ data.interview_type }}</text>
+        <text class="meta-sep">·</text>
+        <text class="meta-item">{{ data.completed_rounds }}/{{ data.total_rounds }} 轮</text>
+        <text class="meta-sep">·</text>
+        <text class="meta-item">{{ formatTime(data.started_at) }}</text>
       </view>
-      <text class="status-dot" :class="data.status">{{ statusText }}</text>
     </view>
-    <view class="card-meta">
-      <text class="meta-item">已完成 {{ data.completed_rounds }}/{{ data.total_rounds }} 轮</text>
-      <text class="meta-item">{{ formatTime(data.started_at) }}</text>
+    <!-- 右侧结果：有分数显示「分数 + 段位徽章」，段位灰阶与历史页一致 -->
+    <view class="card-result" v-if="data.total_score != null">
+      <text class="result-num">{{ data.total_score }}</text>
+      <view class="grade-badge" :class="'g-' + (data.grade || 'D')">
+        <text class="grade-badge-text">{{ data.grade || 'D' }}</text>
+      </view>
+    </view>
+    <!-- 无分数：退回状态点（进行中给脉冲，与首页 resume 条目同语言） -->
+    <view class="card-state" v-else>
+      <view class="state-dot" :class="data.status"></view>
+      <text class="state-text">{{ statusText }}</text>
     </view>
   </view>
 </template>
@@ -23,82 +35,96 @@ const formatTime = (d) => d ? new Date(d).toLocaleDateString('zh-CN') : ''
 </script>
 
 <style lang="scss" scoped>
+/* 首页最近面试卡：浅填充无描边（card-flat 语言），与热门岗位的白底描边卡形成层次。
+ * 只有首页使用此组件，样式调整不影响其他页面。 */
 .interview-card {
   position: relative;
-  // 白底 + hairline：单色体系的"容器"层次，不再用紫调叠色
-  background: $bg-card;
-  padding: $sp-4 $sp-3;
-  margin-bottom: $sp-3;
+  display: flex;
+  align-items: center;
+  gap: 20rpx;
+  padding: 28rpx 32rpx;
+  margin-bottom: 16rpx;
   border-radius: $radius-lg;
-  border: 1rpx solid $border-glass;
-  transition: all $motion-fast $ease-smooth;
+  background: $bg-muted;
+  transition: opacity $motion-fast $ease-smooth, transform $motion-fast $ease-smooth;
 }
 
-.card-top {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 12rpx;
-  gap: 12rpx;
-}
+.interview-card:active { opacity: 0.6; transform: scale(0.985); }
 
-.position-wrap {
-  display: flex;
-  align-items: center;
-  gap: 12rpx;
-  flex: 1;
-  min-width: 0;
-}
+.card-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 10rpx; }
 
 .position {
-  font-family: $font-serif;
-  font-size: 32rpx;
-  font-weight: $weight-bold;
+  font-family: $font-display;
+  font-size: 30rpx;
+  font-weight: 700;
   color: $text-1;
+  line-height: 1.3;
+  letter-spacing: -0.5rpx;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  letter-spacing: -0.5rpx;
 }
 
-.type-tag {
-  flex-shrink: 0;
-  font-size: 20rpx;
-  font-weight: $weight-medium;
-  color: $text-3;
-  background: transparent;
-  padding: 4rpx 0;
-}
-
-.status-dot {
+.card-meta { display: flex; align-items: center; gap: 10rpx; }
+.meta-item {
   font-size: 22rpx;
-  font-weight: $weight-medium;
-  flex-shrink: 0;
-  margin-left: 12rpx;
-  display: inline-flex;
-  align-items: center;
-  gap: 8rpx;
-}
-
-.status-dot::before {
-  content: '';
-  width: 10rpx;
-  height: 10rpx;
-  border-radius: 50%;
-}
-
-.status-dot.completed { color: $text-2; }
-.status-dot.completed::before { background: #1A1A1A; }
-.status-dot.in_progress { color: #1A1A1A; }
-.status-dot.in_progress::before { background: #1A1A1A; }
-.status-dot.interrupted { color: #888888; }
-.status-dot.interrupted::before { background: #C8C8C8; }
-
-.card-meta {
-  display: flex;
-  justify-content: space-between;
-  font-size: 24rpx;
   color: $text-3;
+  font-weight: 500;
   font-variant-numeric: tabular-nums;
+}
+.meta-sep { font-size: 20rpx; color: $text-4; flex-shrink: 0; }
+
+/* 右侧分数：巨数字 + 段位方块徽章 */
+.card-result { display: flex; align-items: center; gap: 14rpx; flex-shrink: 0; }
+.result-num {
+  font-family: $font-display;
+  font-size: 46rpx;
+  font-weight: 900;
+  color: $text-1;
+  line-height: 1;
+  letter-spacing: -1.5rpx;
+  font-variant-numeric: tabular-nums;
+}
+.grade-badge {
+  width: 38rpx;
+  height: 38rpx;
+  border-radius: 11rpx;
+  background: $ink;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.grade-badge-text {
+  font-family: $font-display;
+  font-size: 22rpx;
+  font-weight: 900;
+  color: #FFFFFF;
+  line-height: 1;
+}
+/* 段位灰阶：S 纯黑最重，依次变淡，与历史页 record-grade 同源 */
+.grade-badge.g-S { background: #1A1A1A; }
+.grade-badge.g-A { background: #3D3D3D; }
+.grade-badge.g-B { background: #888888; }
+.grade-badge.g-C { background: #C8C8C8; }
+.grade-badge.g-D { background: #EBEBEB; }
+.grade-badge.g-D .grade-badge-text { color: #1A1A1A; }
+
+/* 无分数时的状态点：进行中脉冲，与首页 resume 条目同源 */
+.card-state { display: flex; align-items: center; gap: 12rpx; flex-shrink: 0; }
+.state-dot {
+  width: 12rpx;
+  height: 12rpx;
+  border-radius: 50%;
+  background: $text-4;
+}
+.state-dot.completed { background: $ink; }
+.state-dot.in_progress { background: $ink; animation: pulseDot 1.8s $ease-out infinite; }
+.state-dot.interrupted { background: $ash; }
+.state-text { font-size: 22rpx; font-weight: 500; color: $text-3; }
+
+@keyframes pulseDot {
+  0% { box-shadow: 0 0 0 0 rgba(26, 26, 26, 0.30); }
+  70% { box-shadow: 0 0 0 12rpx rgba(26, 26, 26, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(26, 26, 26, 0); }
 }
 </style>

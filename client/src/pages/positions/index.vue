@@ -49,11 +49,15 @@
         hover-class="hover-press"
         @click="selectPosition(pos)"
       >
-        <text class="pos-name">{{ pos.name }}</text>
-        <text class="pos-desc" v-if="pos.description">{{ pos.description }}</text>
-        <view class="pos-foot">
-          <text v-if="pos.category" class="pos-cat">{{ pos.category }}</text>
-          <text class="pos-arrow">›</text>
+        <!-- 序号：mono 编辑式编号，列表排成「岗位目录」 -->
+        <text class="pos-index">{{ String(idx + 1).padStart(2, '0') }}</text>
+        <view class="pos-main">
+          <text class="pos-name">{{ pos.name }}</text>
+          <text class="pos-desc" v-if="pos.description">{{ pos.description }}</text>
+          <view class="pos-foot">
+            <text v-if="pos.category" class="pos-cat">{{ pos.category }}</text>
+            <text class="pos-arrow">›</text>
+          </view>
         </view>
       </view>
     </view>
@@ -143,15 +147,16 @@ onUnmounted(() => { if (inputTimer) clearTimeout(inputTimer) })
   color: #888888;
 }
 
-/* 搜索框 */
+/* 搜索框：受光内亮边 + 浅填充，比纯灰底多一层「被嵌入」的精致 */
 .search-bar {
   display: flex;
   align-items: center;
-  height: 88rpx;
+  height: 92rpx;
   padding: 0 28rpx;
   margin-bottom: 24rpx;
   border-radius: $radius-pill;
   background: #F5F5F5;
+  box-shadow: inset 0 1rpx 0 rgba(255, 255, 255, 0.9), inset 0 -1rpx 2rpx rgba(26, 26, 26, 0.03);
 }
 .search-icon {
   width: 36rpx;
@@ -186,7 +191,7 @@ onUnmounted(() => { if (inputTimer) clearTimeout(inputTimer) })
 /* 分类 chip */
 .category-tabs {
   white-space: nowrap;
-  margin-bottom: 24rpx;
+  margin-bottom: 28rpx;
 }
 .category-inner {
   display: inline-flex;
@@ -207,12 +212,30 @@ onUnmounted(() => { if (inputTimer) clearTimeout(inputTimer) })
   gap: 16rpx;
 }
 .position-item {
-  padding: 28rpx;
+  padding: 28rpx 28rpx 28rpx 24rpx;
   display: flex;
-  flex-direction: column;
+  align-items: flex-start;
   background: $bg-card;
   border: 1rpx solid $border-glass;
   border-radius: $radius-xl;
+}
+/* mono 序号：压在卡片左侧，极浅黑几乎只是肌理 */
+.pos-index {
+  font-family: $font-mono;
+  font-size: 24rpx;
+  font-weight: $weight-bold;
+  color: #C8C8C8;
+  line-height: 1.2;
+  width: 44rpx;
+  flex-shrink: 0;
+  padding-top: 4rpx;
+  font-variant-numeric: tabular-nums;
+}
+.pos-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
 }
 .pos-name {
   font-size: 32rpx;

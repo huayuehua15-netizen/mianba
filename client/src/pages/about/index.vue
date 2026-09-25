@@ -12,8 +12,11 @@
     </view>
 
     <view class="content">
-      <!-- 品牌区 -->
+      <!-- 品牌区：出版物封面式 —— 深色卡 + 居中徽标 + 大字号 + 溢出同心圆，
+           与「我的」页的深色锚点呼应，让关于页有自己的视觉记忆点 -->
       <view class="brand">
+        <view class="brand-ring r1"></view>
+        <view class="brand-ring r2"></view>
         <image class="brand-logo" src="/static/ip_mianba_smile.png" mode="aspectFit" />
         <text class="brand-name">我的面试小屋</text>
         <text class="brand-slogan">AI 驱动的实时面试模拟</text>
@@ -25,7 +28,10 @@
 
       <!-- 介绍卡 -->
       <view class="about-card">
-        <text class="about-title">我们是谁</text>
+        <view class="about-head">
+          <text class="about-index">01</text>
+          <text class="about-title">我们是谁</text>
+        </view>
         <text class="about-text">
           「我的面试小屋」是一款基于大语言模型的实时对话式 AI 面试模拟小程序。从岗位选取、模拟作答到五维评分报告，全流程由 AI 驱动，帮你随时随地进行面试练习，找到表达短板。
         </text>
@@ -33,11 +39,17 @@
 
       <!-- 评分维度 -->
       <view class="about-card">
-        <text class="about-title">评分维度</text>
+        <view class="about-head">
+          <text class="about-index">02</text>
+          <text class="about-title">评分维度</text>
+        </view>
         <view class="dim-list">
           <view v-for="(d, idx) in dimensions" :key="idx" class="dim-row">
             <text class="dim-dot" :style="{ background: d.color }"></text>
             <text class="dim-name">{{ d.name }}</text>
+            <view class="dim-bar">
+              <view class="dim-bar-fill" :style="{ width: d.weight + '%' }"></view>
+            </view>
             <text class="dim-weight">{{ d.weight }}%</text>
           </view>
         </view>
@@ -143,33 +155,55 @@ const navBarStyle = computed(() => ({
 
 .content { padding: 8rpx 0 48rpx; }
 
-/* 品牌区 */
+/* 品牌区：深色封面卡。满底圆角 + 受光内亮边 + 落影，与「我的」页 Hero 同材质。
+   这里是关于页唯一的深色块，徽标与名字落在其上，第一眼就是品牌。 */
 .brand {
+  position: relative;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: 48rpx 32rpx 40rpx;
-  margin-bottom: 24rpx;
+  padding: 56rpx 32rpx 48rpx;
+  margin-bottom: 32rpx;
+  border-radius: $radius-xl;
+  background: linear-gradient(180deg, #333333 0%, #161616 100%);
+  box-shadow:
+    inset 0 0 0 1rpx rgba(255, 255, 255, 0.13),
+    inset 0 2rpx 0 rgba(255, 255, 255, 0.30),
+    0 16rpx 40rpx rgba(26, 26, 26, 0.26);
 }
+/* 溢出的同心圆：被 overflow 裁切，给纯色底加空间纵深 */
+.brand-ring {
+  position: absolute;
+  border-radius: 50%;
+  border: 1rpx solid rgba(255, 255, 255, 0.10);
+  pointer-events: none;
+}
+.brand-ring.r1 { width: 480rpx; height: 480rpx; left: -180rpx; top: -220rpx; }
+.brand-ring.r2 { width: 680rpx; height: 680rpx; right: -280rpx; bottom: -380rpx; border-color: rgba(255, 255, 255, 0.05); }
 .brand-logo {
   width: 180rpx;
   height: 180rpx;
-  margin-bottom: 24rpx;
+  margin-bottom: 28rpx;
+  position: relative;
+  z-index: 1;
 }
 .brand-name {
   font-size: 56rpx;
   font-weight: 900;
-  color: #1A1A1A;
+  color: #FFFFFF;
   letter-spacing: -2rpx;
   line-height: 1.1;
+  position: relative;
+  z-index: 1;
 }
-.brand-slogan { font-size: 24rpx; color: #888888; margin-top: 12rpx; }
-.brand-version { display: flex; align-items: center; gap: 12rpx; margin-top: 20rpx; }
-.version-text { font-size: 22rpx; color: #888888; }
+.brand-slogan { font-size: 24rpx; color: rgba(255, 255, 255, 0.55); margin-top: 14rpx; position: relative; z-index: 1; }
+.brand-version { display: flex; align-items: center; gap: 12rpx; margin-top: 26rpx; position: relative; z-index: 1; }
+.version-text { font-size: 22rpx; color: rgba(255, 255, 255, 0.5); }
 .version-tag {
   font-size: 22rpx;
   color: #1A1A1A;
-  background: #F5F5F5;
+  background: #FFFFFF;
   padding: 4rpx 14rpx;
   border-radius: $radius-pill;
   font-weight: 600;
@@ -183,22 +217,49 @@ const navBarStyle = computed(() => ({
   padding: 32rpx;
   margin-bottom: 20rpx;
 }
+/* 卡片标题：mono 编号 + 标题，与设置页/帮助页的眉标同语言 */
+.about-head {
+  display: flex;
+  align-items: baseline;
+  gap: 14rpx;
+  margin-bottom: 18rpx;
+}
+.about-index {
+  font-family: $font-mono;
+  font-size: 20rpx;
+  font-weight: $weight-bold;
+  color: #C8C8C8;
+  letter-spacing: 1rpx;
+}
 .about-title {
   font-size: 32rpx;
   font-weight: 800;
   color: #1A1A1A;
-  display: block;
-  margin-bottom: 16rpx;
   letter-spacing: -1rpx;
   line-height: 1.2;
 }
 .about-text { font-size: 28rpx; color: #1A1A1A; line-height: 1.75; }
 
-.dim-list { margin-top: 8rpx; }
-.dim-row { display: flex; align-items: center; padding: 14rpx 0; }
+/* 评分维度：圆点 + 条形 + 数字，把权重从「干列表」变成「数据图」 */
+.dim-list { margin-top: 4rpx; }
+.dim-row { display: flex; align-items: center; padding: 16rpx 0; }
 .dim-dot { width: 16rpx; height: 16rpx; border-radius: 50%; margin-right: 16rpx; flex-shrink: 0; }
-.dim-name { flex: 1; font-size: 28rpx; color: #1A1A1A; }
-.dim-weight { font-size: 26rpx; color: #888888; font-variant-numeric: tabular-nums; font-weight: 600; }
+.dim-name { font-size: 28rpx; color: #1A1A1A; width: 144rpx; flex-shrink: 0; }
+.dim-bar {
+  flex: 1;
+  height: 8rpx;
+  border-radius: $radius-pill;
+  background: #EBEBEB;
+  overflow: hidden;
+  margin: 0 20rpx;
+}
+.dim-bar-fill {
+  height: 100%;
+  border-radius: $radius-pill;
+  background: #1A1A1A;
+  transition: width 0.8s $ease-smooth;
+}
+.dim-weight { font-size: 26rpx; color: #888888; font-variant-numeric: tabular-nums; font-weight: 600; width: 64rpx; text-align: right; }
 
 /* 页脚 */
 .footer-info { display: flex; flex-direction: column; align-items: center; padding: 40rpx 0 16rpx; }

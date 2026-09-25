@@ -43,6 +43,160 @@ const calcStreak = (dateSet) => {
   return streak
 }
 
+/**
+ * 计算各勋章的【达成日期】与【当前进度】。
+ *
+ * 设计原则：达成日期必须是「条件真正被满足的那一天」，而不是「用户第一次
+ * 打开「我的」页看到它的那天」——否则用户 3 月达成的勋章会显示 5 月，是假的。
+ * 所有数据都能从 interviews / reports 的历史时间戳推出来，不需要额外存表。
+ *
+ * 阈值与前端 allMedals 一一对应（改勋章时这两处必须同步）。
+ */
+const MEDAL_DEFS = [
+  { id: 1, kind: 'interviews', target: 1 },
+  { id: 2, kind: 'interviews', target: 3 },
+  { id: 3, kind: 'interviews', target: 10 },
+  { id: 4, kind: 'streak', target: 3 },
+  { id: 5, kind: 'streak', target: 7 },
+  { id: 6, kind: 'streak', target: 21 },
+  { id: 7, kind: 'interviews', target: 50 },
+  { id: 8, kind: 'questions', target: 100 },
+  { id: 9, kind: 'avg', target: 85 },
+  { id: 10, kind: 'balanced', target: 70 },
+  { id: 11, kind: 'minutes', target: 60 }
+]
+
+const calcMedalMeta = (interviews, reports) => {
+  // 面试按时间升序排，早数据可能缺 started_at，用 ObjectId 内置时间戳兜底
+  const interviewTime = (i) => i.started_at || (i._id && typeof i._id.getTimestamp === 'function' ? i._id.getTimestamp() : null)
+  const sortedInterviews = interviews
+    .map(i => ({ t: interviewTime(i), rounds: i.completed_rounds || 0, seconds: i.duration_seconds || 0 }))
+    .filter(x => x.t)
+    .sort((a, b) => a.t - b.b)
+
+  const reportTime = (r) => r.generated_at || (r._id && typeof r._id.getTimestamp === 'function' ? r._id.getTimestamp() : null)
+  const sortedReports = reports
+    .map(r => ({ t: reportTime(r), score: r.total_score || 0, dims: r.dimension_scores || {} }))
+    .filter(x => x.t)
+    .sort((a, b) => a.t - b.t)
+
+  // 场次类：第 N 场完成的那天。作答量同理，用 completed_rounds 前缀和。
+  // 时长类同理，用 duration_seconds 前缀和（target 是分钟）。
+  let accQuestions = 0
+  let accSeconds = 0
+  const interviewHits = {} // target -> 达成日期
+  sortedInterviews.forEach((it, i) => {
+    const n = i + 1
+    MEDAL_DEFS.filter(m => m.kind === 'interviews').forEach(m => {
+      if (n >= m.target && !(m.target in interviewHits)) interviewHits[m.target] = toDateKey(it.t)
+    })
+    accQuestions += it.rounds
+    accSeconds += it.seconds
+    const q = MEDAL_DEFS.find(m => m.kind === 'questions')
+    if (q && accQuestions >= q.target && !('questions' in interviewHits)) interviewHits.questions = toDateKey(it.t)
+    const mi = MEDAL_DEFS.find(m => m.kind === 'minutes')
+    if (mi && accSeconds >= mi.target * 60 && !('minutes' in interviewHits)) interviewHits.minutes = toDateKey(it.t)
+  })
+
+  // 连续天数类：在练习日集合上做一次线性扫描，记录每个连续段的长度起点，
+  // 找出「存在一段长度 >= target 的连续练习」且该段第 target 天的日期。
+  const dayKeys = Array.from(new Set(sortedInterviews.map(it => toDateKey(it.t)))).sort()
+  const streakHits = {} // target -> 达成日期
+  if (dayKeys.length > 0) {
+    // runStart：当前连续段的起始日期（连续：相邻日期差 1 天）
+    let runStart = dayKeys[0]
+    let runLen = 1
+    const tryCommit = (start, len) => {
+      MEDAL_DEFS.filter(m => m.kind === 'streak').forEach(m => {
+        if (len >= m.target && !(m.target in streakHits)) {
+          // 段内第 target 天的日期 = 起点 + (target-1) 天
+          const d = new Date(start + 'T00:00:00Z')
+          d.setUTCDate(d.getUTCDate() + (m.target - 1))
+          streakHits[m.target] = toDateKey(d)
+        }
+      })
+    }
+    tryCommit(runStart, runLen)
+    for (let i = 1; i < dayKeys.length; i++) {
+      const prev = new Date(dayKeys[i - 1] + 'T00:00:00Z')
+      const cur = new Date(dayKeys[i] + 'T00:00:00Z')
+      const gapDays = Math.round((cur - prev) / 86400000)
+      if (gapDays === 1) {
+        runLen += 1
+      } else {
+        runStart = dayKeys[i]
+        runLen = 1
+      }
+      tryCommit(runStart, runLen)
+    }
+  }
+
+  // 均分类：报告按时间升序，前缀平均第一次 >= target 的那天。
+  // 五维均衡：五个维度的前缀平均同时 >= target 的那天。
+  const scoreHits = {}
+  let accScore = 0
+  const accDims = { expression_logic: 0, professional_depth: 0, adaptability: 0, fluency: 0, structure_completeness: 0 }
+  const DIM_KEYS = Object.keys(accDims)
+  sortedReports.forEach((r, i) => {
+    accScore += r.score
+    DIM_KEYS.forEach(k => { accDims[k] += (r.dims[k]?.score || 0) })
+    const avgNow = accScore / (i + 1)
+    const avgMedal = MEDAL_DEFS.find(m => m.kind === 'avg')
+    if (avgMedal && avgNow >= avgMedal.target && !('avg' in scoreHits)) scoreHits.avg = toDateKey(r.t)
+    const balMedal = MEDAL_DEFS.find(m => m.kind === 'balanced')
+    if (balMedal && DIM_KEYS.every(k => (accDims[k] / (i + 1)) >= balMedal.target) && !('balanced' in scoreHits)) {
+      scoreHits.balanced = toDateKey(r.t)
+    }
+  })
+
+  // 组装：每枚勋章给 { unlocked, date, progress }
+  const totalInterviews = interviews.length
+  const streakNow = calcStreak(new Set(dayKeys))
+  const totalQuestions = interviews.reduce((s, i) => s + (i.completed_rounds || 0), 0)
+  const totalMinutes = interviews.reduce((s, i) => s + (i.duration_seconds || 0), 0) / 60
+  const avgNow = reports.length > 0 ? reports.reduce((s, r) => s + r.total_score, 0) / reports.length : 0
+  const dimsNow = {}
+  DIM_KEYS.forEach(k => {
+    const scores = reports.map(r => r.dimension_scores?.[k]?.score).filter(s => s != null)
+    dimsNow[k] = scores.length > 0 ? scores.reduce((a, b) => a + b, 0) / scores.length : 0
+  })
+
+  const meta = {}
+  MEDAL_DEFS.forEach(m => {
+    let current = 0
+    let unlocked = false
+    let date = null
+    switch (m.kind) {
+      case 'interviews':
+        current = totalInterviews; unlocked = totalInterviews >= m.target; date = interviewHits[m.target] || null; break
+      case 'streak': {
+        // 永久解锁：连续天数类勋章一旦达成永远属于用户。
+        // 不能用「当前 streak >= 目标」判断——用户曾经连击 7 天、后来断了，
+        // 勋章不该被收回（那是惩罚坚持过的人）。达成日期存在即解锁。
+        // progress 仍展示当前连击进度，让用户知道离再度达成还有多远。
+        current = streakNow
+        date = streakHits[m.target] || null
+        unlocked = date !== null
+        break
+      }
+      case 'questions':
+        current = totalQuestions; unlocked = totalQuestions >= m.target; date = interviewHits.questions || null; break
+      case 'minutes':
+        current = Math.round(totalMinutes); unlocked = totalMinutes >= m.target; date = interviewHits.minutes || null; break
+      case 'avg':
+        current = Math.round(avgNow * 10) / 10; unlocked = avgNow >= m.target; date = scoreHits.avg || null; break
+      case 'balanced': {
+        const minDim = DIM_KEYS.reduce((min, k) => Math.min(min, dimsNow[k]), Infinity)
+        current = reports.length > 0 ? Math.round(minDim * 10) / 10 : 0
+        unlocked = reports.length > 0 && DIM_KEYS.every(k => dimsNow[k] >= m.target)
+        date = scoreHits.balanced || null; break
+      }
+    }
+    meta[m.id] = { unlocked, date, progress: Math.min(1, current / m.target) }
+  })
+  return meta
+}
+
 exports.getStats = async (req, res, next) => {
   try {
     const userId = req.userId
@@ -136,7 +290,10 @@ exports.getStats = async (req, res, next) => {
       streak_days: streakDays,
       recent_trend: trend,
       heatmap,
-      heatmap_range: heatmapRange
+      heatmap_range: heatmapRange,
+      // 各勋章的解锁状态 / 达成日期 / 进度（驱动勋章墙与详情弹层）。
+      // 达成日期由 interviews/reports 历史时间戳推算，不需要额外存表。
+      medal_meta: calcMedalMeta(interviews, reports)
     }))
   } catch (err) {
     next(err)

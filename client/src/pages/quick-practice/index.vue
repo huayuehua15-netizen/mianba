@@ -9,7 +9,8 @@
       </view>
     </view>
 
-    <!-- 题目卡 -->
+    <!-- 题目卡：深色材质。题目是本页唯一的主角，黑卡承载，
+         和统计页/个人页的深色锚点同一语言 -->
     <view class="question-card" v-if="question">
       <view class="q-head">
         <text class="q-label">{{ questionType || '面试题' }}</text>
@@ -18,7 +19,7 @@
           <image
             v-if="!questionLoading"
             class="q-refresh-icon"
-            :src="ICONS['rotate-ccw']"
+            :src="ICONS['rotate-ccw-white']"
             mode="aspectFit"
           />
         </view>
@@ -29,6 +30,10 @@
 
     <!-- 作答区 -->
     <view class="answer-area">
+      <view class="answer-head">
+        <text class="answer-label">你的回答</text>
+        <text class="char-count">{{ answer.length }} / 2000</text>
+      </view>
       <textarea
         v-model="answer"
         class="answer-input"
@@ -37,9 +42,8 @@
         :maxlength="2000"
         auto-height
       />
-      <view class="answer-tools">
-        <voice-button v-if="voiceAvailable" @result="onVoiceResult" @error="onVoiceError" />
-        <text class="char-count">{{ answer.length }} / 2000</text>
+      <view class="answer-tools" v-if="voiceAvailable">
+        <voice-button @result="onVoiceResult" @error="onVoiceError" />
       </view>
     </view>
 
@@ -52,7 +56,7 @@
     >{{ loading ? '点评中…' : '获取 AI 点评' }}</view>
 
     <!-- 点评结果 -->
-    <view class="result-card" v-if="result">
+    <view class="result-card anim-in" v-if="result">
       <view class="result-score">
         <text class="score-num">{{ result.score }}</text>
         <text class="score-label">分</text>
@@ -60,21 +64,35 @@
       <text class="result-comment">{{ result.comment }}</text>
 
       <view class="result-section" v-if="result.strengths?.length">
-        <text class="section-title">优点</text>
+        <view class="section-head">
+          <text class="section-index">01</text>
+          <text class="section-title">优点</text>
+          <view class="section-line"></view>
+        </view>
         <view class="section-list">
-          <text class="section-item" v-for="(s, i) in result.strengths" :key="i">· {{ s }}</text>
+          <view class="section-item" v-for="(s, i) in result.strengths" :key="i">
+            <text class="section-bar"></text>
+            <text class="section-item-text">{{ s }}</text>
+          </view>
         </view>
       </view>
       <view class="result-section" v-if="result.suggestions?.length">
-        <text class="section-title">建议</text>
+        <view class="section-head">
+          <text class="section-index">02</text>
+          <text class="section-title">建议</text>
+          <view class="section-line"></view>
+        </view>
         <view class="section-list">
-          <text class="section-item" v-for="(s, i) in result.suggestions" :key="i">· {{ s }}</text>
+          <view class="section-item" v-for="(s, i) in result.suggestions" :key="i">
+            <text class="section-bar"></text>
+            <text class="section-item-text">{{ s }}</text>
+          </view>
         </view>
       </view>
 
       <view class="result-actions">
         <text class="action-link" hover-class="hover-press" @click="retrySame">重新点评</text>
-        <text class="action-link" hover-class="hover-press" @click="nextQuestion">继续下一题 →</text>
+        <text class="action-link primary" hover-class="hover-press" @click="nextQuestion">继续下一题 →</text>
         <text class="action-link" hover-class="hover-press" @click="goFullInterview">完整面试 →</text>
       </view>
     </view>
@@ -207,39 +225,46 @@ onMounted(initVoice)
   color: #888888;
 }
 
-/* 题目卡 */
+/* 题目卡：深色材质——题目是本页主角，整页唯一的深色块 */
 .question-card {
-  padding: 32rpx;
+  position: relative;
+  overflow: hidden;
+  padding: 36rpx 40rpx 34rpx;
   margin-bottom: 24rpx;
-  background: $bg-card;
-  border: 1rpx solid $border-glass;
   border-radius: $radius-xl;
+  background: linear-gradient(180deg, #333333 0%, #161616 100%);
+  box-shadow:
+    inset 0 0 0 1rpx rgba(255, 255, 255, 0.13),
+    inset 0 2rpx 0 rgba(255, 255, 255, 0.30),
+    0 16rpx 40rpx rgba(26, 26, 26, 0.26);
 }
 .q-head {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: 20rpx;
+  margin-bottom: 24rpx;
 }
+/* 题型标签：深卡上的半透明白底 */
 .q-label {
-  font-size: 24rpx;
-  color: #1A1A1A;
+  font-size: 22rpx;
+  color: #FFFFFF;
   font-weight: 600;
-  background: $bg-fill;
-  padding: 6rpx 16rpx;
+  background: rgba(255, 255, 255, 0.12);
+  box-shadow: inset 0 0 0 1rpx rgba(255, 255, 255, 0.16);
+  padding: 6rpx 18rpx;
   border-radius: $radius-pill;
 }
 .q-refresh {
   display: inline-flex;
   align-items: center;
-  gap: 6rpx;
+  gap: 8rpx;
   transition: opacity $motion-fast $ease-out, transform $motion-fast $ease-out, background-color $motion-fast $ease-out;
-  padding: 8rpx 16rpx;
+  padding: 8rpx 18rpx;
   border-radius: $radius-pill;
 }
 .q-refresh-text {
   font-size: 24rpx;
-  color: $ink;
+  color: rgba(255, 255, 255, 0.75);
   font-weight: 500;
 }
 .q-refresh-icon {
@@ -247,12 +272,12 @@ onMounted(initVoice)
   height: 24rpx;
   flex-shrink: 0;
 }
-.q-refresh:active { background: $bg-fill; transform: scale(0.975); }
+.q-refresh:active { background: rgba(255, 255, 255, 0.10); transform: scale(0.975); }
 .q-content {
-  font-size: 36rpx;
-  font-weight: 700;
-  color: #1A1A1A;
-  line-height: 1.6;
+  font-size: 38rpx;
+  font-weight: 800;
+  color: #FFFFFF;
+  line-height: 1.62;
   display: block;
   letter-spacing: -0.5rpx;
 }
@@ -265,25 +290,34 @@ onMounted(initVoice)
   border: 1rpx solid $border-glass;
   border-radius: $radius-xl;
 }
-.answer-input {
-  width: 100%;
-  min-height: 200rpx;
-  font-size: 30rpx;
-  color: #1A1A1A;
-  line-height: 1.7;
-}
-.answer-tools {
+.answer-head {
   display: flex;
   justify-content: space-between;
-  align-items: center;
-  margin-top: 20rpx;
-  gap: 24rpx;
+  align-items: baseline;
+  margin-bottom: 16rpx;
+}
+.answer-label {
+  font-size: 22rpx;
+  font-weight: 700;
+  color: #1A1A1A;
+  letter-spacing: 1rpx;
 }
 .char-count {
   font-size: 22rpx;
   color: #888888;
   flex-shrink: 0;
   font-variant-numeric: tabular-nums;
+  font-family: $font-mono;
+}
+.answer-input {
+  width: 100%;
+  min-height: 180rpx;
+  font-size: 30rpx;
+  color: #1A1A1A;
+  line-height: 1.7;
+}
+.answer-tools {
+  margin-top: 20rpx;
 }
 
 /* 提交按钮 */
@@ -313,11 +347,12 @@ onMounted(initVoice)
 
 /* 结果卡 */
 .result-card {
-  padding: 32rpx;
+  padding: 36rpx 32rpx 32rpx;
   background: $bg-card;
   border: 1rpx solid $border-glass;
   border-radius: $radius-xl;
 }
+/* 分数：巨号 mono 数字，本页第二视觉焦点（第一是题目卡） */
 .result-score {
   display: flex;
   align-items: baseline;
@@ -325,7 +360,7 @@ onMounted(initVoice)
   margin-bottom: 24rpx;
 }
 .score-num {
-  font-size: 88rpx;
+  font-size: 96rpx;
   font-weight: 900;
   color: #1A1A1A;
   line-height: 1;
@@ -347,34 +382,72 @@ onMounted(initVoice)
   padding-bottom: 24rpx;
   border-bottom: 1rpx solid #EBEBEB;
 }
-.result-section { margin-bottom: 24rpx; }
+.result-section { margin-bottom: 28rpx; }
+/* 分区标题：mono 编号 + 延伸线，与设置页/帮助页/关于页同语言 */
+.section-head {
+  display: flex;
+  align-items: center;
+  gap: 14rpx;
+  margin-bottom: 16rpx;
+}
+.section-index {
+  font-family: $font-mono;
+  font-size: 20rpx;
+  font-weight: 700;
+  color: #C8C8C8;
+  letter-spacing: 1rpx;
+  flex-shrink: 0;
+}
 .section-title {
   font-size: 30rpx;
   font-weight: 700;
   color: #1A1A1A;
-  display: block;
-  margin-bottom: 14rpx;
+  letter-spacing: 1rpx;
+  flex-shrink: 0;
 }
-.section-list { display: flex; flex-direction: column; gap: 10rpx; }
+.section-line {
+  flex: 1;
+  height: 1rpx;
+  background: #EBEBEB;
+}
+.section-list { display: flex; flex-direction: column; gap: 14rpx; }
+/* 每条左侧一条竖线：把「· 项目符号」升级为编辑式引文条 */
 .section-item {
+  display: flex;
+  align-items: flex-start;
+  padding-left: 4rpx;
+}
+.section-bar {
+  width: 3rpx;
+  height: 32rpx;
+  border-radius: 2rpx;
+  background: rgba(26, 26, 26, 0.14);
+  flex-shrink: 0;
+  margin-right: 18rpx;
+  margin-top: 6rpx;
+}
+.section-item-text {
+  flex: 1;
   font-size: 26rpx;
   color: #1A1A1A;
-  display: block;
   line-height: 1.7;
 }
 
 .result-actions {
   display: flex;
   justify-content: space-between;
+  align-items: center;
   margin-top: 32rpx;
   padding-top: 24rpx;
   border-top: 1rpx solid #EBEBEB;
 }
 .action-link {
   font-size: 28rpx;
-  color: #1A1A1A;
+  color: #888888;
   font-weight: 600;
 }
+/* 主操作「继续下一题」近黑，引导用户进入下一轮练习循环 */
+.action-link.primary { color: #1A1A1A; }
 
 .ai-disclaimer {
   margin-top: 20rpx;

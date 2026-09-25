@@ -1,8 +1,11 @@
 <template>
   <view class="page">
-    <!-- 面试类型选择 -->
-    <view class="form-section glass-panel">
-      <text class="form-label">面试类型</text>
+    <!-- 面试类型 -->
+    <view class="cfg-section">
+      <view class="cfg-head">
+        <view class="cfg-mark"></view>
+        <text class="cfg-label">面试类型</text>
+      </view>
       <view class="type-tabs">
         <view
           v-for="item in interviewTypes"
@@ -17,8 +20,12 @@
     </view>
 
     <!-- 目标岗位：单套选择机制：点击选择器展开分类标签，点标签即选中 -->
-    <view class="form-section glass-panel">
-      <text class="form-label">目标岗位/专业</text>
+    <view class="cfg-section">
+      <view class="cfg-head">
+        <view class="cfg-mark"></view>
+        <text class="cfg-label">目标岗位/专业</text>
+        <text class="cfg-tag" v-if="!form.position_name">必选</text>
+      </view>
       <view class="position-selector" hover-class="hover-press" @click="toggleExpand">
         <text :class="['position-text', { placeholder: !form.position_name }]">
           {{ form.position_name || '请选择岗位' }}
@@ -68,8 +75,11 @@
     </view>
 
     <!-- 难度选择 -->
-    <view class="form-section glass-panel">
-      <text class="form-label">难度等级</text>
+    <view class="cfg-section">
+      <view class="cfg-head">
+        <view class="cfg-mark"></view>
+        <text class="cfg-label">难度等级</text>
+      </view>
       <view class="difficulty-options">
         <view
           v-for="item in difficulties"
@@ -84,46 +94,47 @@
       </view>
     </view>
 
-    <!-- 面试官音色：单行触发 + 自定义底部弹层（与设计系统同语言） -->
-    <view class="form-section glass-panel">
-      <view class="form-row">
-        <text class="form-label">面试官音色</text>
-        <view class="voice-picker" hover-class="hover-press" @click="voiceSheetVisible = true">
+    <!-- 面试官音色：内联展开（点击触发行在卡片内展开选项，不用遮罩/抽屉） -->
+    <view class="cfg-section">
+      <view class="cfg-toggle-row">
+        <view class="cfg-head-inline">
+          <view class="cfg-mark"></view>
+          <text class="cfg-label">面试官音色</text>
+        </view>
+        <view class="voice-picker" hover-class="hover-press" @click="voiceSheetVisible = !voiceSheetVisible">
           <text class="voice-current">{{ voiceOptions[voiceIndex].label }}</text>
-          <text class="voice-arrow">›</text>
+          <text class="voice-arrow" :class="{ open: voiceSheetVisible }">›</text>
         </view>
       </view>
-      <text class="form-hint">{{ voiceOptions[voiceIndex].trait }} · {{ voiceOptions[voiceIndex].gender }}声 · 题目出现自动播报，气泡上可暂停/继续</text>
-    </view>
 
-    <!-- 音色选择底部弹层 -->
-    <view v-if="voiceSheetVisible" class="sheet-mask" @click="voiceSheetVisible = false">
-      <view class="sheet" @click.stop>
-        <view class="sheet-header">
-          <text class="sheet-title">面试官音色</text>
-          <text class="sheet-close" hover-class="hover-press" @click="voiceSheetVisible = false">×</text>
-        </view>
+      <!-- 内联选项列表：展开时在触发行正下方逐条出现 -->
+      <view class="voice-list" v-if="voiceSheetVisible">
         <view
           v-for="(v, i) in voiceOptions"
           :key="v.value"
-          class="sheet-row"
+          class="voice-row"
           :class="{ selected: form.tts_voice === v.value }"
-          hover-class="sheet-row-press"
+          hover-class="voice-row-press"
           @click="onVoiceChange(i)"
         >
-          <view class="sheet-row-main">
-            <text class="sheet-row-label">{{ v.label }}</text>
-            <text class="sheet-row-trait">{{ v.trait }}{{ v.gender ? ' · ' + v.gender + '声' : '' }}</text>
+          <view class="voice-row-main">
+            <text class="voice-row-label">{{ v.label }}</text>
+            <text class="voice-row-trait">{{ v.trait }}{{ v.gender ? ' · ' + v.gender + '声' : '' }}</text>
           </view>
-          <view class="sheet-check" v-if="form.tts_voice === v.value"></view>
+          <view class="voice-check" v-if="form.tts_voice === v.value"></view>
         </view>
       </view>
+
+      <text class="form-hint" v-else>{{ voiceOptions[voiceIndex].trait }} · {{ voiceOptions[voiceIndex].gender }}声 · 题目出现自动播报，气泡上可暂停/继续</text>
     </view>
 
     <!-- 轮次设置 -->
-    <view class="form-section glass-panel">
-      <view class="form-row">
-        <text class="form-label">面试轮次</text>
+    <view class="cfg-section">
+      <view class="cfg-toggle-row">
+        <view class="cfg-head-inline">
+          <view class="cfg-mark"></view>
+          <text class="cfg-label">面试轮次</text>
+        </view>
         <view class="stepper">
           <text class="step-btn" @click="changeRounds(-1)">-</text>
           <text class="step-value">{{ form.total_rounds }}</text>
@@ -133,9 +144,12 @@
     </view>
 
     <!-- 回答方式 -->
-    <view class="form-section glass-panel">
-      <view class="form-row">
-        <text class="form-label">语音回答</text>
+    <view class="cfg-section">
+      <view class="cfg-toggle-row">
+        <view class="cfg-head-inline">
+          <view class="cfg-mark"></view>
+          <text class="cfg-label">语音回答</text>
+        </view>
         <switch
           :checked="form.answer_mode === 'voice'"
           :disabled="!voiceAvailable"
@@ -149,9 +163,12 @@
     </view>
 
     <!-- 计时开关 -->
-    <view class="form-section glass-panel">
-      <view class="form-row">
-        <text class="form-label">每题计时</text>
+    <view class="cfg-section">
+      <view class="cfg-toggle-row">
+        <view class="cfg-head-inline">
+          <view class="cfg-mark"></view>
+          <text class="cfg-label">每题计时</text>
+        </view>
         <!-- 必须以事件回传的 e.detail.value 为准：
              用 !form.timer_enabled 取反会因连续快速切换而与真实开关状态失同步 -->
         <switch :checked="form.timer_enabled" @change="onTimerSwitch" color="#1A1A1A" />
@@ -161,7 +178,7 @@
     <!-- 底部开始按钮 -->
     <view class="footer">
       <view class="estimate">预计用时 {{ form.total_rounds * 3 }} 分钟</view>
-      <view class="btn-primary start-btn" :class="{ disabled: !canStart }" @click="startInterview">
+      <view class="start-btn" :class="{ disabled: !canStart }" @click="startInterview">
         开始面试
       </view>
     </view>
@@ -449,38 +466,72 @@ onUnmounted(() => {
 }
 
 .page {
-  padding: 24rpx 48rpx calc(220rpx + env(safe-area-inset-bottom));
+  padding: 16rpx 48rpx calc(220rpx + env(safe-area-inset-bottom));
   background: #FFFFFF;
   min-height: 100vh;
   box-sizing: border-box;
 }
 
-.form-section {
-  padding: 28rpx;
-  margin-bottom: 20rpx;
-  background: $bg-card;
-  border: 1rpx solid $border-glass;
-  border-radius: $radius-xl;
+/* ===== 编辑式分组：去掉等重玻璃盒，用小竖条标题 + 通栏细线分区 =====
+ * Refactoring UI「少用边框」：层次由留白与字重承担，不再一整页盒子套盒子。 */
+.cfg-section {
+  padding: 30rpx 0 32rpx;
+  border-top: 1rpx solid #EBEBEB;
 }
-
-.form-label {
+.cfg-section:first-child {
+  border-top: none;
+  padding-top: 12rpx;
+}
+.cfg-head {
+  display: flex;
+  align-items: center;
+  gap: 14rpx;
+  margin-bottom: 22rpx;
+}
+.cfg-head-inline {
+  display: flex;
+  align-items: center;
+  gap: 14rpx;
+  flex: 1;
+  min-width: 0;
+}
+/* 标题小竖条：与首页区块标题同语言 */
+.cfg-mark {
+  width: 8rpx;
+  height: 26rpx;
+  border-radius: 4rpx;
+  background: #1A1A1A;
+  flex-shrink: 0;
+}
+.cfg-label {
   font-size: 28rpx;
   font-weight: 700;
   color: #1A1A1A;
-  display: block;
-  margin-bottom: 20rpx;
 }
-
-.form-row {
+/* 必选标记：岗位未选时提醒，选完即消失 */
+.cfg-tag {
+  font-size: 18rpx;
+  font-weight: 600;
+  color: #888888;
+  background: #F5F5F5;
+  padding: 4rpx 12rpx;
+  border-radius: $radius-pill;
+  letter-spacing: 1rpx;
+}
+/* 开关/触发行：标题在左，控件在右 */
+.cfg-toggle-row {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: 20rpx;
 }
 
 .form-hint {
   font-size: 22rpx;
   color: #888888;
-  margin-top: 12rpx;
+  margin-top: 14rpx;
+  display: block;
+  line-height: 1.5;
 }
 
 .type-tabs {
@@ -507,7 +558,7 @@ onUnmounted(() => {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: 20rpx 0;
+  padding: 18rpx 0;
   border-bottom: 1rpx solid #EBEBEB;
 }
 
@@ -749,24 +800,35 @@ onUnmounted(() => {
   margin-bottom: 16rpx;
 }
 
+/* 开始按钮：黑材质，与首页 Hero CTA 同源语言 */
 .start-btn {
   height: 96rpx;
   display: flex;
   align-items: center;
   justify-content: center;
-  background: #1A1A1A;
+  background: linear-gradient(180deg, #333333 0%, #161616 100%);
+  box-shadow:
+    inset 0 0 0 1rpx rgba(255, 255, 255, 0.13),
+    inset 0 2rpx 0 rgba(255, 255, 255, 0.30),
+    0 16rpx 40rpx rgba(26, 26, 26, 0.30);
   color: #FFFFFF;
   border-radius: $radius-btn;
   font-size: 32rpx;
   font-weight: 700;
   letter-spacing: 0;
+  transition: opacity $motion-fast $ease-out, transform $motion-fast $ease-out;
 }
+
+.start-btn:active { opacity: 0.88; transform: scale(0.985); }
 
 .start-btn.disabled {
-  opacity: 0.5;
+  background: #EBEBEB;
+  box-shadow: none;
+  color: #1A1A1A;
+  opacity: 0.6;
 }
 
-/* ===== 面试官音色：触发行 + 底部弹层 ===== */
+/* ===== 面试官音色：触发行 + 内联展开 ===== */
 .voice-picker {
   display: flex;
   align-items: center;
@@ -774,6 +836,8 @@ onUnmounted(() => {
   padding: 12rpx 24rpx;
   background: #F5F5F5;
   border-radius: $radius-pill;
+  flex-shrink: 0;
+  transition: background $motion-fast $ease-out;
 }
 
 .voice-current {
@@ -783,97 +847,60 @@ onUnmounted(() => {
   line-height: 1.2;
 }
 
+/* 箭头随展开状态翻转，是「这一块正开着」的视觉确认 */
 .voice-arrow {
   font-size: 30rpx;
   color: #888888;
   line-height: 1;
   transform: rotate(90deg);
+  transition: transform $motion-fast $ease-smooth;
+}
+.voice-arrow.open { transform: rotate(-90deg); }
+
+/* 内联选项列表：就嵌在触发行下方，用浅底把整组托成「一块可选项」 */
+.voice-list {
+  margin-top: 20rpx;
+  background: #FAFAFA;
+  border: 1rpx solid $border-glass;
+  border-radius: $radius-lg;
+  overflow: hidden;
+  animation: fadeUp $motion-fast $ease-out both;
 }
 
-.sheet-mask {
-  position: fixed;
-  top: 0; left: 0; right: 0; bottom: 0;
-  z-index: 998;
-  background: rgba(26, 26, 26, 0.45);
-  animation: sheetFadeIn 0.2s ease both;
-}
-
-.sheet {
-  position: fixed;
-  left: 0; right: 0; bottom: 0;
-  z-index: 999;
-  background: #FFFFFF;
-  border-radius: $radius-xl $radius-xl 0 0;
-  padding: 8rpx 0 calc(28rpx + env(safe-area-inset-bottom));
-  animation: sheetUp 0.3s cubic-bezier(0.16, 1, 0.3, 1) both;
-}
-
-@keyframes sheetFadeIn {
-  from { opacity: 0; }
-  to   { opacity: 1; }
-}
-
-@keyframes sheetUp {
-  from { transform: translateY(100%); }
-  to   { transform: translateY(0); }
-}
-
-.sheet-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 30rpx 36rpx 14rpx;
-}
-
-.sheet-title {
-  font-size: 30rpx;
-  font-weight: 700;
-  color: #1A1A1A;
-}
-
-.sheet-close {
-  font-size: 42rpx;
-  color: #C8C8C8;
-  line-height: 1;
-  padding: 0 10rpx;
-}
-
-.sheet-row {
+.voice-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 26rpx 36rpx;
-  transition: background 0.2s ease;
+  padding: 24rpx 28rpx;
+  border-bottom: 1rpx solid #EFEFEF;
+  transition: background $motion-fast $ease-out;
 }
+.voice-row:last-child { border-bottom: none; }
+.voice-row-press { background: #F2F2F2; }
 
-.sheet-row-press { background: #F7F7F7; }
-
-.sheet-row-main {
+.voice-row-main {
   display: flex;
   flex-direction: column;
 }
 
-.sheet-row-label {
-  font-size: 29rpx;
+.voice-row-label {
+  font-size: 28rpx;
   font-weight: 600;
   color: #1A1A1A;
 }
+.voice-row.selected .voice-row-label { font-weight: 800; }
 
-.sheet-row.selected .sheet-row-label { font-weight: 800; }
-
-.sheet-row-trait {
+.voice-row-trait {
   font-size: 22rpx;
   color: #888888;
   margin-top: 4rpx;
 }
 
-.sheet-check {
+.voice-check {
   width: 18rpx;
   height: 18rpx;
   border-radius: 50%;
   background: #1A1A1A;
   flex-shrink: 0;
 }
-
-
 </style>

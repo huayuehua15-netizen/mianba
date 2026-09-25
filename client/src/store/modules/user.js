@@ -111,19 +111,35 @@ export const useUserStore = defineStore('user', {
     },
 
     // 获取统计数据（401 时自动清登录态，触发上层重新登录）
-    async fetchStats() {
-      try {
-        this.stats = await getUserStats()
-      } catch (e) {
-        // 401：token 无效/过期，清掉登录态；下次 onLaunch 会重新走 wxLogin
-        if (e && (e.code === 401 || e.statusCode === 401)) {
-          this.token = ''
-          this.userInfo = null
-          uni.removeStorageSync('token')
-          uni.removeStorageSync('userInfo')
-        }
+    // 短时去重：首页/统计/我的三个 tab 的 onShow 都会调它，快速切 tab 时
+    // 2 秒内会重复发 3~4 个一模一样的请求，把微信的 10 并发上限挤满、
+    // 拖慢所有后续请求。同一窗口内直接返回同一次结果，逻辑完全不变。
+    async fetchStats(force = false) {
+      const now = Date.now()
+      if (!force && this._statsPromise && now < (this._statsExpireAt || 0)) {
+        return this._statsPromise
       }
-      return this.stats
+      this._statsExpireAt = now + 2000
+      const p = (async () => {
+        try {
+          this.stats = await getUserStats()
+        } catch (e) {
+          // 401：token 无效/过期，清掉登录态；下次 onLaunch 会重新走 wxLogin
+          if (e && (e.code === 401 || e.statusCode === 401)) {
+            this.token = ''
+            this.userInfo = null
+            uni.removeStorageSync('token')
+            uni.removeStorageSync('userInfo')
+          }
+        }
+        return this.stats
+      })()
+      this._statsPromise = p
+      // 失败也让窗口尽快到期，别卡住下一次正常重试
+      p.catch(() => {}).finally(() => {
+        if (this._statsPromise === p) this._statsPromise = null
+      })
+      return p
     },
 
     // 保存用户资料（昵称 / 头像 / 目标岗位等）

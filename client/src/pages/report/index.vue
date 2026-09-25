@@ -1,10 +1,10 @@
 <template>
   <!-- page-style 动态锁定页面滚动：海报弹层打开时 page 禁止滚动，
-       关闭后恢复。不加这层，弹层背后的报告页会跟随鼠标滚轮/触摸滚动穿透（用户实锤） -->
+        关闭后恢复。不加这层，弹层背后的报告页会跟随鼠标滚轮/触摸滚动穿透（用户实锤） -->
   <page-meta :page-style="showPoster ? 'overflow: hidden;' : ''" />
   <view class="report-page" :class="{ 'poster-open': showPoster }">
     <!-- 加载态：与面试页「生成报告」遮罩同款，跳转过来视觉无断裂；
-         轮询期间一直盖住页面，直到报告就绪或轮询耗尽才露出错误态 -->
+          轮询期间一直盖住页面，直到报告就绪或轮询耗尽才露出错误态 -->
     <loading-overlay
       v-if="showLoading"
       title="生成报告中"
@@ -13,7 +13,7 @@
     />
 
     <!-- 错误态：报告生成失败/尚未生成完时，必须有可恢复的出口，
-         否则用户会卡在白屏且无从重试（报告是异步生成的，首次进入常常还没好） -->
+          否则用户会卡在白屏且无从重试（报告是异步生成的，首次进入常常还没好） -->
     <view v-else-if="!report" class="state-block">
       <image class="state-mascot" src="/static/ip_mianba_smile.png" mode="aspectFit" />
       <text class="state-title">报告还没准备好</text>
@@ -25,62 +25,86 @@
     </view>
 
     <template v-else>
-      <!-- 总分区域 -->
-      <view class="score-header glass-panel">
-        <view class="score-circle-wrap">
-          <score-circle :score="report.total_score" :grade="report.grade" />
+      <!-- 总分 Hero：黑材质大卡，全页视觉锚点。
+           data-ink 原则：总分是成果页的绝对主角，用最强对比（反色块）让它无法被忽略；
+           与首页 Hero 同源（开始黑 → 结果黑），形成全站叙事闭环。 -->
+      <view class="score-hero">
+        <view class="hero-top">
+          <text class="hero-label">本次模拟面试</text>
+          <view class="hero-grade" v-if="gradeText">
+            <text class="hero-grade-text">{{ gradeText }} 级</text>
+          </view>
         </view>
-        <view class="score-meta">
-          <text class="position-name">{{ interviewInfo?.position_name }}</text>
+        <view class="hero-score-row">
+          <text class="hero-score">{{ totalDisplay }}</text>
+          <text class="hero-unit">分</text>
         </view>
+        <view class="hero-divider"></view>
+        <text class="hero-position">{{ interviewInfo?.position_name || '模拟面试' }}</text>
+        <view class="hero-meta">
+          <text>{{ interviewInfo?.interview_type || '面试' }}</text>
+          <text class="meta-dot">·</text>
+          <text>共 {{ report.total_rounds || interviewInfo?.completed_rounds || 0 }} 轮</text>
+          <text class="meta-dot">·</text>
+          <text>用时 {{ formatDuration(interviewInfo?.duration_seconds) }}</text>
+        </view>
+        <text class="hero-tip" v-if="gradeTip">{{ gradeTip }}</text>
       </view>
 
-      <!-- 五维雷达图 -->
-      <view class="card glass-panel">
-        <text class="card-title">能力分析</text>
+      <!-- 能力分析：去卡片，编辑式分组（小竖条标题），雷达图保留（已单色） -->
+      <view class="sec">
+        <view class="sec-head">
+          <view class="sec-mark"></view>
+          <text class="sec-label">能力分析</text>
+        </view>
         <!-- 海报弹层打开时卸载雷达图：echart 是 canvas 2d 原生组件，同层渲染一旦退化
-             层级最高，不透明遮罩也盖不住——会穿透叠在海报纸面上（用户截图实锤：
-             海报上凭空多出一个雷达五边形 + 五个维度标签，与海报自己的五维条错位重叠）。
-             卸载后关闭海报重新挂载，echart onMounted 会自动重绘 -->
+              层级最高，不透明遮罩也盖不住——会穿透叠在海报纸面上（用户截图实锤：
+              海报上凭空多出一个雷达五边形 + 五个维度标签，与海报自己的五维条错位重叠）。
+              卸载后关闭海报重新挂载，echart onMounted 会自动重绘 -->
         <score-radar v-if="!showPoster" :scores="dimensionScores" />
-        <view class="dimension-list">
-          <view v-for="(dim, key) in report.dimension_scores" :key="key" class="dimension-item">
-            <text class="dim-name">{{ dimensionLabels[key] }}</text>
-            <view class="dim-bar-wrap">
-              <!-- 防御：个别维度缺分时按 0 渲染，避免空条宽或 NaN 撑爆布局 -->
-              <view class="dim-bar" :style="{ width: Math.min(100, Math.max(0, Number(dim.score) || 0) * 10) + '%' }"></view>
+        <view class="dim-list">
+          <view v-for="dim in dimensionBars" :key="dim.key" class="dim-row">
+            <text class="dim-name">{{ dim.name }}</text>
+            <view class="dim-track">
+              <view class="dim-fill" :style="{ width: dim.width }"></view>
             </view>
-            <text class="dim-score">{{ dim.score || 0 }}/10</text>
+            <text class="dim-score">{{ dim.score.toFixed(1) }}</text>
           </view>
         </view>
       </view>
 
       <!-- 核心优点 -->
-      <view class="card glass-panel">
-        <text class="card-title">核心优点</text>
-        <view v-if="!report.strengths || report.strengths.length === 0" class="tab-empty">
-          <text class="tab-empty-text">暂无内容</text>
+      <view class="sec">
+        <view class="sec-head">
+          <view class="sec-mark"></view>
+          <text class="sec-label">核心优点</text>
         </view>
-        <view v-for="(item, idx) in report.strengths" :key="idx" class="list-item">
-          <text class="item-index">{{ idx + 1 }}</text>
-          <text class="item-text">{{ item }}</text>
+        <view v-if="!report.strengths || report.strengths.length === 0" class="sec-empty">
+          <text class="sec-empty-text">暂无内容</text>
+        </view>
+        <view v-for="(item, idx) in report.strengths" :key="idx" class="point-item">
+          <text class="point-no">{{ String(idx + 1).padStart(2, '0') }}</text>
+          <text class="point-text">{{ item }}</text>
         </view>
       </view>
 
-      <!-- 待改进 -->
-      <view class="card glass-panel">
-        <text class="card-title">待改进</text>
-        <view v-if="!report.weaknesses || report.weaknesses.length === 0" class="tab-empty">
-          <text class="tab-empty-text">暂无内容</text>
+      <!-- 待改进：序号用描边空心数字做形态区分（不靠彩色区分），守住单色原则 -->
+      <view class="sec">
+        <view class="sec-head">
+          <view class="sec-mark"></view>
+          <text class="sec-label">待改进</text>
         </view>
-        <view v-for="(item, idx) in report.weaknesses" :key="idx" class="list-item">
-          <text class="item-index weakness">{{ idx + 1 }}</text>
-          <text class="item-text">{{ item }}</text>
+        <view v-if="!report.weaknesses || report.weaknesses.length === 0" class="sec-empty">
+          <text class="sec-empty-text">暂无内容</text>
+        </view>
+        <view v-for="(item, idx) in report.weaknesses" :key="idx" class="point-item">
+          <text class="point-no hollow">{{ String(idx + 1).padStart(2, '0') }}</text>
+          <text class="point-text">{{ item }}</text>
         </view>
       </view>
 
       <!-- Tab切换：逐题点评 / 改进建议 -->
-      <view class="card glass-panel">
+      <view class="sec">
         <view class="tab-bar">
           <text
             class="tab-item"
@@ -96,27 +120,28 @@
 
         <view v-if="activeTab === 'comments'" class="tab-content">
           <!-- AI 偶发不返回逐题点评时给出空态，而不是一片空白 -->
-          <view v-if="!report.round_comments || report.round_comments.length === 0" class="tab-empty">
-            <text class="tab-empty-text">暂无逐题点评，看看下面的改进建议吧</text>
+          <view v-if="roundComments.length === 0" class="sec-empty">
+            <text class="sec-empty-text">暂无逐题点评，看看下面的改进建议吧</text>
           </view>
-          <view v-for="item in report.round_comments" :key="item.round_number" class="round-comment">
-            <view class="round-header">
-              <text class="round-num">第{{ item.round_number }}题</text>
-              <text class="round-question">{{ item.question }}</text>
+          <!-- 逐题点评：与详情页对话流同源语言（mono 序号 + 加粗问题 + 引述式点评正文） -->
+          <view v-for="item in roundComments" :key="item.round_number" class="comment-item">
+            <view class="comment-head">
+              <text class="comment-no">{{ item.no }}</text>
+              <text class="comment-question">{{ item.question }}</text>
             </view>
-            <text class="round-comment-text">{{ item.comment }}</text>
+            <text class="comment-text">{{ item.comment }}</text>
           </view>
         </view>
 
         <view v-else class="tab-content">
-          <view v-if="!report.suggestions || report.suggestions.length === 0" class="tab-empty">
-            <text class="tab-empty-text">暂无建议</text>
+          <view v-if="!report.suggestions || report.suggestions.length === 0" class="sec-empty">
+            <text class="sec-empty-text">暂无建议</text>
           </view>
           <view v-for="(item, idx) in report.suggestions" :key="idx" class="suggestion-item">
             <text class="suggestion-text">{{ item }}</text>
           </view>
           <view class="next-recommendation" v-if="report.next_recommendation">
-            <text class="rec-label">推荐练习：</text>
+            <text class="rec-label">推荐练习</text>
             <text class="rec-text">{{ report.next_recommendation }}</text>
           </view>
         </view>
@@ -129,10 +154,10 @@
 
       <!-- 底部操作 -->
       <view class="footer">
-        <view class="btn-secondary" @click="goToHistory">查看历史</view>
-        <view class="btn-primary" @click="practiceAgain">再练一次</view>
-        <!-- 分享海报：占满一整行，复用 glass 卡片风格 -->
-        <view class="btn-secondary share-poster-btn" @click="showPoster = true">分享成绩海报</view>
+        <view class="btn-secondary" hover-class="hover-press" @click="goToHistory">查看历史</view>
+        <view class="btn-primary" hover-class="hover-press" @click="practiceAgain">再练一次</view>
+        <!-- 分享海报：占满一整行 -->
+        <view class="btn-secondary share-poster-btn" hover-class="hover-press" @click="showPoster = true">分享成绩海报</view>
       </view>
 
       <!-- 分享海报弹出层（仅微信小程序端可用，Canvas 2D 绘制） -->
@@ -164,7 +189,6 @@
 <script setup>
 import { ref, computed } from 'vue'
 import { onLoad, onUnload, onShareAppMessage } from '@dcloudio/uni-app'
-import ScoreCircle from '@/components/score-circle/score-circle.vue'
 import ScoreRadar from '@/components/score-radar/score-radar.vue'
 import LoadingOverlay from '@/components/loading-overlay/loading-overlay.vue'
 // #ifdef MP-WEIXIN
@@ -217,6 +241,68 @@ const dimensionScores = computed(() => {
     score: Number(val?.score) || 0
   }))
 })
+
+/* 段位口径全站统一：S90/A80/B70/C60，与首页/统计页同源，保持产品口径一致。
+ * 分数可能是 undefined / NaN，先夹取再显示，避免出现 NaN。 */
+const safeScore = computed(() => {
+  const s = Number(report.value?.total_score)
+  return Number.isFinite(s) ? Math.round(s * 10) / 10 : null
+})
+const totalDisplay = computed(() => (safeScore.value === null ? '--' : safeScore.value))
+const gradeText = computed(() => {
+  const s = safeScore.value
+  if (s === null) return report.value?.grade || ''
+  if (s >= 90) return 'S'
+  if (s >= 80) return 'A'
+  if (s >= 70) return 'B'
+  if (s >= 60) return 'C'
+  return 'D'
+})
+const gradeTip = computed(() => {
+  const s = safeScore.value
+  if (s === null) return ''
+  if (s >= 90) return 'S 级 · 面霸水准，保持住'
+  const lines = [
+    { min: 80, next: 'S', at: 90 },
+    { min: 70, next: 'A', at: 80 },
+    { min: 60, next: 'B', at: 70 },
+    { min: 0, next: 'C', at: 60 }
+  ]
+  const line = lines.find(l => s >= l.min)
+  const need = Math.round((line.at - s) * 10) / 10
+  return `距 ${line.next} 级还差 ${need} 分`
+})
+
+/* 维度条：宽度和序号都在 JS 里预算成字符串，模板只做绑定
+ * （WXML 表达式能力有限，不能在模板里调 Math.min / padStart）。 */
+const dimensionBars = computed(() => {
+  if (!report.value?.dimension_scores) return []
+  return Object.entries(report.value.dimension_scores).map(([key, val]) => {
+    const raw = Math.min(10, Math.max(0, Number(val?.score) || 0))
+    return {
+      key,
+      name: dimensionLabels[key] || key,
+      score: raw,
+      width: (raw * 10) + '%'
+    }
+  })
+})
+
+/* 逐题点评序号：mono 两位数（01/02…），与详情页轮次序号同源 */
+const roundComments = computed(() => {
+  const list = report.value?.round_comments || []
+  return list.map((item, i) => ({ ...item, no: String(i + 1).padStart(2, '0') }))
+})
+
+/* 用时格式化：秒 → 「X 分」/「X 小时 X 分」，不足 1 分钟显示秒，保持轻量 */
+const formatDuration = (seconds) => {
+  const sec = Number(seconds) || 0
+  if (sec < 60) return `${sec} 秒`
+  const mins = Math.floor(sec / 60)
+  if (mins < 60) return `${mins} 分钟`
+  const h = Math.floor(mins / 60)
+  return `${h} 小时 ${mins % 60} 分`
+}
 
 const loadData = async () => {
   // 缺少 interviewId 时不要发起无效请求，否则会命中 /interviews/undefined/report
@@ -308,11 +394,11 @@ onUnload(() => {
 
 <style lang="scss" scoped>
 /* 本页使用微信原生导航栏（pages.json 未设 navigationStyle: custom），
-   不能再叠加 --status-bar-height，否则顶部会出现「导航栏 + 44px」的双重空白。
-   只有 navigationStyle: custom 的页面才需要自己补状态栏高度。 */
+    不能再叠加 --status-bar-height，否则顶部会出现「导航栏 + 44px」的双重空白。
+    只有 navigationStyle: custom 的页面才需要自己补状态栏高度。 */
 .report-page {
   /* 底部留位 = fixed footer 实高（20+88+16+92+24 ≈ 240rpx，双行按钮）+ 60rpx 呼吸，
-     否则免责声明最后一行会被 footer 盖住（真机实锤） */
+      否则免责声明最后一行会被 footer 盖住（真机实锤） */
   padding: 24rpx 48rpx calc(300rpx + env(safe-area-inset-bottom));
   background: #FFFFFF;
   min-height: 100vh;
@@ -320,65 +406,271 @@ onUnload(() => {
 }
 .report-page::before { display: none; }
 /* 海报弹层打开时锁死本页滚动：与 <page-meta> 的 overflow:hidden 双保险——
-   page 级管页面整体滚动，这里兜底内容容器。不设 position:fixed，避免关闭后丢失滚动位置 */
+    page 级管页面整体滚动，这里兜底内容容器。不设 position:fixed，避免关闭后丢失滚动位置 */
 .report-page.poster-open {
   height: 100vh;
   overflow: hidden;
 }
 .loading { text-align: center; padding: 100rpx 0; color: $text-3; }
-.score-header { display: flex; align-items: center; padding: 32rpx; margin-bottom: 20rpx; }
-.score-circle-wrap { width: 180rpx; height: 180rpx; margin-right: 24rpx; }
-.score-meta { flex: 1; display: flex; flex-direction: column; }
-.position-name { font-size: 32rpx; font-weight: $weight-bold; color: $text-1; margin-bottom: 12rpx; }
 
-.card { padding: 28rpx; margin-bottom: 20rpx; }
-.card-title { font-family: $font-serif; font-size: 36rpx; font-weight: $weight-black; color: $text-1; display: block; margin-bottom: 24rpx; letter-spacing: -1rpx; line-height: 1.2; }
-.dimension-list { margin-top: 20rpx; }
-.dimension-item { display: flex; align-items: center; margin-bottom: 16rpx; }
-.dim-name { width: 140rpx; font-size: 24rpx; color: $text-2; }
-.dim-bar-wrap { flex: 1; height: 12rpx; background: $bg-fill; border-radius: $radius-pill; margin: 0 16rpx; overflow: hidden; }
-.dim-bar { height: 100%; background: $accent; border-radius: $radius-pill; }
-.dim-score { width: 80rpx; text-align: right; font-size: 24rpx; color: $text-1; font-weight: $weight-semibold; }
-.list-item { display: flex; align-items: flex-start; margin-bottom: 16rpx; }
-.item-index { width: 40rpx; height: 40rpx; border-radius: 50%; background: $success-soft; color: $success-deep; display: flex; align-items: center; justify-content: center; font-size: 24rpx; font-weight: $weight-semibold; margin-right: 16rpx; flex-shrink: 0; }
-.item-index.weakness { background: $danger-soft; color: $danger-deep; }
-.item-text { flex: 1; font-size: 26rpx; color: $text-1; line-height: 1.6; }
-.tab-bar { display: flex; gap: 8rpx; margin-bottom: 24rpx; background: $bg-card; padding: 6rpx; border: 1rpx solid $border-glass;
-  border-radius: $radius-pill; }
+/* ===== 总分 Hero：黑材质大卡，与首页 Hero 同源 =====
+ * 渐变 + inset 内亮边 + 落影，三件套与首页 Hero / 配置页开始按钮完全一致。 */
+.score-hero {
+  padding: 40rpx 40rpx 36rpx;
+  margin-bottom: 8rpx;
+  border-radius: $radius-xl;
+  background: linear-gradient(180deg, #333333 0%, #161616 100%);
+  box-shadow:
+    inset 0 0 0 1rpx rgba(255, 255, 255, 0.13),
+    inset 0 2rpx 0 rgba(255, 255, 255, 0.30),
+    0 16rpx 40rpx rgba(26, 26, 26, 0.28);
+}
+.hero-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 20rpx;
+}
+.hero-label {
+  font-size: 24rpx;
+  color: rgba(255, 255, 255, 0.55);
+  letter-spacing: 2rpx;
+  font-weight: 600;
+}
+/* 段位徽章：描边胶囊，白字。反色块上不填实色，靠细描边保持克制 */
+.hero-grade {
+  padding: 6rpx 20rpx;
+  border: 1rpx solid rgba(255, 255, 255, 0.35);
+  border-radius: $radius-pill;
+}
+.hero-grade-text {
+  font-size: 22rpx;
+  color: #FFFFFF;
+  font-weight: 700;
+  letter-spacing: 1rpx;
+}
+.hero-score-row {
+  display: flex;
+  align-items: baseline;
+  gap: 10rpx;
+}
+.hero-score {
+  font-family: $font-display;
+  font-size: 128rpx;
+  font-weight: $weight-black;
+  color: #FFFFFF;
+  line-height: 1;
+  letter-spacing: -4rpx;
+  font-variant-numeric: tabular-nums;
+}
+.hero-unit {
+  font-size: 30rpx;
+  color: rgba(255, 255, 255, 0.6);
+  font-weight: 600;
+}
+/* Hero 内分隔线：比直接罗列文字更有编辑式的「段落感」 */
+.hero-divider {
+  height: 1rpx;
+  background: rgba(255, 255, 255, 0.14);
+  margin: 28rpx 0 22rpx;
+}
+.hero-position {
+  font-size: 34rpx;
+  font-weight: $weight-bold;
+  color: #FFFFFF;
+  display: block;
+  margin-bottom: 12rpx;
+  letter-spacing: -0.5rpx;
+}
+.hero-meta {
+  display: flex;
+  align-items: center;
+  gap: 10rpx;
+  font-size: 24rpx;
+  color: rgba(255, 255, 255, 0.55);
+}
+.hero-meta .meta-dot { color: rgba(255, 255, 255, 0.3); }
+.hero-tip {
+  display: block;
+  margin-top: 20rpx;
+  font-size: 24rpx;
+  color: rgba(255, 255, 255, 0.75);
+  font-weight: 600;
+}
+
+/* ===== 编辑式分组：去掉等重玻璃盒，用小竖条标题 + 通栏细线分区 =====
+ * 与配置页 / 详情页同语言：层次由留白与字重承担，不再一整页盒子套盒子。 */
+.sec {
+  padding: 34rpx 0 30rpx;
+  border-top: 1rpx solid #EBEBEB;
+}
+.sec-head {
+  display: flex;
+  align-items: center;
+  gap: 14rpx;
+  margin-bottom: 24rpx;
+}
+.sec-mark {
+  width: 8rpx;
+  height: 26rpx;
+  border-radius: 4rpx;
+  background: #1A1A1A;
+  flex-shrink: 0;
+}
+.sec-label {
+  font-size: 30rpx;
+  font-weight: $weight-bold;
+  color: #1A1A1A;
+  letter-spacing: -0.5rpx;
+}
+.sec-empty { padding: 32rpx 0; text-align: center; }
+.sec-empty-text { font-size: 26rpx; color: $text-3; }
+
+/* ===== 维度条：细线轨道 + 黑色填充，mono 数字对齐 ===== */
+.dim-list { margin-top: 8rpx; }
+.dim-row {
+  display: flex;
+  align-items: center;
+  margin-bottom: 20rpx;
+}
+.dim-row:last-child { margin-bottom: 0; }
+.dim-name { width: 144rpx; font-size: 24rpx; color: $text-2; flex-shrink: 0; }
+.dim-track {
+  flex: 1;
+  height: 8rpx;
+  background: #F0F0F0;
+  border-radius: $radius-pill;
+  margin: 0 18rpx;
+  overflow: hidden;
+}
+.dim-fill {
+  height: 100%;
+  background: #1A1A1A;
+  border-radius: $radius-pill;
+}
+.dim-score {
+  width: 56rpx;
+  text-align: right;
+  font-size: 24rpx;
+  color: $text-1;
+  font-weight: $weight-bold;
+  font-family: $font-mono;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ===== 优点 / 待改进：mono 序号，形态区分而非彩色区分 ===== */
+.point-item {
+  display: flex;
+  align-items: flex-start;
+  margin-bottom: 20rpx;
+}
+.point-item:last-child { margin-bottom: 0; }
+.point-no {
+  width: 52rpx;
+  flex-shrink: 0;
+  font-family: $font-mono;
+  font-size: 26rpx;
+  font-weight: $weight-black;
+  color: #1A1A1A;
+  line-height: 1.5;
+  letter-spacing: -1rpx;
+}
+/* 待改进：弱化灰色数字，与「优点」的纯黑拉开层级。
+   只用灰阶明度区分，不引入彩色，也不依赖 -webkit-text-stroke（安卓 X5 内核支持不稳定，
+   降级后仍是一个可读的灰色数字，稳）。 */
+.point-no.hollow { color: #888888; }
+.point-text {
+  flex: 1;
+  font-size: 27rpx;
+  color: $text-1;
+  line-height: 1.65;
+  word-break: break-word;
+}
+
+/* ===== Tab：与配置页分段控件同款（浅填充底 + 选中实心黑） ===== */
+.tab-bar {
+  display: flex;
+  gap: 14rpx;
+  margin-bottom: 28rpx;
+}
 .tab-item {
   flex: 1;
   text-align: center;
-  padding: 14rpx 0;
+  padding: 16rpx 0;
   font-size: 26rpx;
   color: $text-3;
   border-radius: $radius-pill;
-  transition: all 0.2s ease;
+  background: #F5F5F5;
+  transition: background 0.24s $ease-out, color 0.24s $ease-out;
 }
 .tab-item.active {
-  background: #FFFFFF;
-  color: $accent;
+  background: #1A1A1A;
+  color: #FFFFFF;
   font-weight: $weight-bold;
 }
-.round-comment { margin-bottom: 20rpx; padding-bottom: 20rpx; border-bottom: 1rpx solid $border-glass; }
-.round-comment:last-child { border-bottom: none; }
-.round-header { margin-bottom: 10rpx; display: flex; align-items: baseline; gap: 12rpx; }
-.round-num {
-  font-family: $font-serif;
+
+/* ===== 逐题点评：与详情页对话流同源（mono 序号 + 加粗问题 + 引述式正文） ===== */
+.comment-item {
+  padding: 26rpx 0 24rpx;
+  border-bottom: 1rpx solid #EBEBEB;
+}
+.comment-item:last-child { border-bottom: none; padding-bottom: 4rpx; }
+.comment-head {
+  display: flex;
+  align-items: baseline;
+  gap: 16rpx;
+  margin-bottom: 14rpx;
+}
+.comment-no {
+  font-family: $font-mono;
   font-size: 30rpx;
-  color: $accent;
   font-weight: $weight-black;
-  letter-spacing: -0.5rpx;
+  color: #1A1A1A;
+  line-height: 1;
+  letter-spacing: -1rpx;
   flex-shrink: 0;
 }
-.round-question { font-size: 26rpx; color: $text-1; font-weight: $weight-medium; }
-.round-comment-text { font-size: 26rpx; color: $text-2; line-height: 1.7; margin-top: 8rpx; }
-.suggestion-item { display: flex; align-items: flex-start; margin-bottom: 16rpx; }
-.suggestion-text { flex: 1; font-size: 26rpx; color: $text-1; line-height: 1.7; }
-.next-recommendation { margin-top: 20rpx; padding: 20rpx 24rpx; background: $accent-soft; border-radius: $radius-md; }
-.rec-label { font-size: 24rpx; color: $accent; font-weight: $weight-semibold; margin-right: 8rpx; }
-.rec-text { font-size: 26rpx; color: $text-1; }
-.tab-empty { padding: 40rpx 0; text-align: center; }
-.tab-empty-text { font-size: 26rpx; color: $text-3; }
+.comment-question {
+  font-size: 27rpx;
+  color: #1A1A1A;
+  font-weight: $weight-bold;
+  line-height: 1.5;
+}
+.comment-text {
+  display: block;
+  font-size: 26rpx;
+  color: $text-2;
+  line-height: 1.7;
+  word-break: break-word;
+  border-left: 2rpx solid #DCDCDC;
+  padding-left: 20rpx;
+}
+
+.suggestion-item { margin-bottom: 18rpx; }
+.suggestion-item:last-of-type { margin-bottom: 0; }
+.suggestion-text {
+  display: block;
+  font-size: 26rpx;
+  color: $text-1;
+  line-height: 1.7;
+  word-break: break-word;
+}
+/* 推荐练习：浅填充小卡，次级存在 */
+.next-recommendation {
+  margin-top: 22rpx;
+  padding: 22rpx 26rpx;
+  background: #FAFAFA;
+  border-radius: $radius-md;
+}
+.rec-label {
+  font-size: 22rpx;
+  color: $text-3;
+  font-weight: $weight-bold;
+  letter-spacing: 1rpx;
+  display: block;
+  margin-bottom: 8rpx;
+}
+.rec-text { font-size: 26rpx; color: $text-1; line-height: 1.6; }
 
 /* AI 免责声明：页脚上方灰字 */
 .ai-disclaimer {
@@ -405,6 +697,41 @@ onUnload(() => {
   background: rgba(255, 255, 255, 0.78);
   border-top: 1rpx solid $border-glass;
 }
+
+/* footer 三按钮：统一高度 */
+.footer .btn-primary,
+.footer .btn-secondary {
+  flex: 1;
+  height: 88rpx;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: $radius-btn;
+  font-size: 28rpx;
+  transition: opacity $motion-fast $ease-out, transform $motion-fast $ease-out;
+}
+.footer .btn-primary:active,
+.footer .btn-secondary:active { opacity: 0.88; transform: scale(0.985); }
+/* 主按钮：黑材质，与配置页开始按钮 / 首页 Hero CTA 同源 */
+.footer .btn-primary {
+  background: linear-gradient(180deg, #333333 0%, #161616 100%);
+  box-shadow:
+    inset 0 0 0 1rpx rgba(255, 255, 255, 0.13),
+    inset 0 2rpx 0 rgba(255, 255, 255, 0.30),
+    0 12rpx 32rpx rgba(26, 26, 26, 0.26);
+  color: #FFFFFF;
+  font-weight: $weight-bold;
+}
+/* 次级按钮：白底 + hairline（$bg-muted 落在白底只差 2%，边界等于没有） */
+.footer .btn-secondary {
+  background: #FFFFFF;
+  border: 1rpx solid $border-strong;
+  color: $ink;
+  font-weight: $weight-medium;
+}
+/* 分享海报按钮占一整行，与上方两按钮用间距隔开 */
+.footer .share-poster-btn { flex-basis: 100%; margin-top: 4rpx; }
 
 /* 加载/错误态占位 */
 .state-block {
@@ -438,31 +765,6 @@ onUnload(() => {
   font-weight: $weight-bold;
 }
 
-
-/* footer 三按钮：统一 v9 .btn 高度 */
-.footer .btn-primary,
-.footer .btn-secondary {
-  flex: 1;
-  height: 88rpx;
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: $radius-btn;
-  font-size: 28rpx;
-  font-weight: $weight-medium;
-}
-.footer .btn-primary { background: $ink; color: #fff; font-weight: $weight-bold; }
-/* 白底 + hairline：$bg-muted(#FAFAFA) 落在白卡片上只差 2%，按钮边界等于没有，
-   而浅填充在本项目是「禁用态」的语言（.btn-primary.disabled）。 */
-.footer .btn-secondary {
-  background: $bg-card;
-  border: 1rpx solid $border-strong;
-  color: $ink;
-}
-/* 分享海报按钮占一整行，与上方两按钮用间距隔开 */
-.footer .share-poster-btn { flex-basis: 100%; margin-top: 4rpx; }
-
 /* 分享海报弹出层 */
 .poster-mask {
   position: fixed;
@@ -471,8 +773,8 @@ onUnload(() => {
   right: 0;
   bottom: 0;
   /* 不透明：半透明遮罩会透出背景报告页的雷达图与五维条，与海报自己的五维条
-     叠在一起，视觉上像「条目重复 / 标签错位」（用户实锤）。遮罩的职责就是
-     隔离背景，不透明才干净 */
+      叠在一起，视觉上像「条目重复 / 标签错位」（用户实锤）。遮罩的职责就是
+      隔离背景，不透明才干净 */
   background: #1A1A1A;
   display: flex;
   align-items: center;
@@ -481,7 +783,7 @@ onUnload(() => {
 }
 .poster-panel {
   /* 宽度与海报画布精确对齐：660rpx(330px) - 左右内边距 30rpx(15px)×2 = 300px = 画布 W，
-     画布既不溢出也不留缝 */
+      画布既不溢出也不留缝 */
   width: 660rpx;
   background: #FFFFFF;
   border-radius: $radius-lg;

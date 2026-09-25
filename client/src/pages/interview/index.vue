@@ -11,7 +11,7 @@
         </view>
         <view class="nav-center">
           <view class="nav-title">{{ interviewStore.config?.position_name || '面试中' }}</view>
-          <view class="nav-sub">第 {{ interviewStore.currentRound }} / {{ interviewStore.config?.total_rounds || 8 }} 轮</view>
+          <view class="nav-sub">面试进行中</view>
         </view>
         <view class="nav-side nav-right">
           <view
@@ -30,6 +30,7 @@
         </view>
         <view class="status-mark" :class="statusClass"></view>
         <text class="status-text">{{ statusText }}</text>
+        <text class="round-num">{{ interviewStore.currentRound }}<text class="round-num-total"> / {{ interviewStore.config?.total_rounds || 8 }}</text></text>
       </view>
     </view>
 
@@ -835,14 +836,13 @@ onUnmounted(() => {
 
 <style lang="scss" scoped>
 /* ============================================================
-   v11「面试页玻璃 2.0」视觉重做（保留 v10 全部交互逻辑）
-   设计原则：
-   - 顶栏：透出 page 马卡龙色块，"结束"为白键胶囊副按钮（不与微信胶囊争主视觉）
-   - 状态指示：扁平小色块 + 文字（不再是硬编码胶囊）
-   - 进度条：加粗 10rpx，更醒目
-   - 头像：去底色，IP 直接出
-   - 气泡：极淡玻璃，去阴影，尾巴更精致
-   - 输入栏：通透玻璃 + 顶部高光
+   v12「非对称语法」视觉重做（保留 v11/v10 全部交互逻辑）
+   设计原则（参考 ChatGPT iOS + Linear）：
+   - 画布：白。Linear 的「画布即留白」，对话区不靠色块分层
+   - 非对称：AI 提问无气泡（编辑式排版），用户作答是黑材质实体泡
+   - 分层：发丝边 + 表面阶梯（白 → 浅灰 → 黑），不用投影堆叠
+   - 头像：56rpx 描边小圆，是发言人标记而非头像卡
+   - 数字：mono + tabular-nums，轮次读数是本页唯一需精确读取的信息
    ============================================================ */
 
 .interview-page {
@@ -857,16 +857,15 @@ onUnmounted(() => {
   background: transparent;
 }
 
-/* ===== 顶栏：纯文字玻璃 ===== */
+/* ===== 顶栏 ===== */
 .top-bar {
   position: relative;
   z-index: 10;
   flex-shrink: 0;
-  background: $bg-card;
+  background: #FFFFFF;
   border-bottom: 1rpx solid $border-glass;
   /* paddingTop 由 :style="topBarStyle" 注入（实测状态栏高度），不要写死避免叠加 */
   box-sizing: border-box;
-  /* 顶栏高光线已移除：白底上不可见，属无效装饰 */
 }
 .nav-bar {
   display: flex;
@@ -887,26 +886,20 @@ onUnmounted(() => {
 .nav-left { justify-content: flex-start; }
 .nav-right { justify-content: flex-end; padding-right: 16rpx; }
 
-/* "结束"：白键胶囊。
- * v11 重做时走过了头——把按钮退化成纯文字，在顶栏里毫无"可按"的暗示，
- * 用户反馈"太普通"。这里用首页副按钮（sub-btn）同一语言还原质感：
- * 白底 + hairline 围边 + 贴地/悬浮双层投影 + 方圆角，按压时缩放并压暗。
- * ⚠️ 顶栏底色是纯白 $bg-card，白底按钮叠上去天然"隐形"，必须把描边加深到
- * $border-strong 并加重投影才有分离感，否则用户找不到结束入口。
+/* "结束"：描边胶囊副按钮。
  * 刻意不做成黑键主操作：答题才是本页主行动，结束是副操作且带轻度破坏性，
- * 抢了主视觉反而误导用户去结束面试。 */
+ * 抢了主视觉反而误导用户去结束面试。
+ * 白顶栏上用 $border-strong 描边 + 轻投影分离即可（表面阶梯思路）。 */
 .nav-end-btn {
   height: 60rpx;
   padding: 0 34rpx;
   display: flex;
   align-items: center;
   justify-content: center;
-  background: $bg-card;
+  background: #FFFFFF;
   border: 1rpx solid $border-strong;
   border-radius: $radius-btn;
-  box-shadow:
-    0 2rpx 8rpx rgba(26, 26, 26, 0.10),
-    0 6rpx 18rpx rgba(26, 26, 26, 0.07);
+  box-shadow: 0 1rpx 4rpx rgba(26, 26, 26, 0.06);
   box-sizing: border-box;
   transition: opacity $motion-fast $ease-out, transform $motion-fast $ease-out;
 }
@@ -955,7 +948,6 @@ onUnmounted(() => {
   font-size: 22rpx;
   color: $text-3;
   margin-top: 4rpx;
-  font-variant-numeric: tabular-nums;
   line-height: 1.2;
   max-width: calc(100% - 480rpx);
   overflow: hidden;
@@ -985,6 +977,18 @@ onUnmounted(() => {
   border-radius: $radius-pill;
   transition: width 0.4s cubic-bezier(0.4, 0, 0.2, 1);
 }
+/* mono 轮次读数：数字是本页唯一需要精确读取的信息，
+   tabular-nums 防跳动，total 退一档色做层级 */
+.round-num {
+  font-family: $font-mono;
+  font-size: 22rpx;
+  font-weight: $weight-bold;
+  color: $ink;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+  flex-shrink: 0;
+}
+.round-num-total { color: $text-4; font-weight: $weight-medium; }
 .w1 { width: 5%; }
 .w2 { width: 10%; }
 .w3 { width: 15%; }
@@ -1031,12 +1035,13 @@ onUnmounted(() => {
 }
 
 /* ===== 对话区 ===== */
-/* ===== 对话区：灰画布（渲染对比选定 B 方案）=====
-   白底白泡天然糊成一片（影再大也看不清），聊天场景用灰画布让白色容器
-   靠"明度差"自然浮起——微信聊天的同款层次；顶栏/输入区保持白色成夹心。
-   ⚠️ 画布必须够暗才有效：曾用 $bg-fill(#F5F5F5)，与白泡只差约 10 明度点，
-   明度差几乎不存在，气泡浮不起来、投影也显不出——用户反馈"质感一般"。
-   压暗到 #EDEDED 后白泡明度差约 18 点，投影第一次真正可见。 */
+/* ===== 对话区：白画布 + 非对称语法（v12 重做）=====
+   参考 ChatGPT iOS：用户消息有气泡，AI 回复没有气泡——「非对称就是语法」。
+   上一版的灰画布（#EDEDED）+ 白泡 + 重投影是「对话双方都穿盔甲」，
+   既费眼神又让黑底回答泡显得过重。白画布上：
+   - AI 提问 = 纯文字 + 小头像，阅读像看一页稿子（Linear 的「画布即留白」）
+   - 用户回答 = 黑材质泡，是页面里唯一的深色实体，视觉重心自然落在「我的作答」
+   明度阶梯：白画布 → 灰填充控件(#F5F5F5) → 黑泡，三级，无需第四级。 */
 .chat-area {
   position: relative;
   z-index: 1;
@@ -1046,9 +1051,9 @@ onUnmounted(() => {
   box-sizing: border-box;
   padding: 18rpx 24rpx 18rpx;
   overflow: hidden;
-  background: #EDEDED;
+  background: #FFFFFF;
 }
-.round-block { margin-bottom: 28rpx; }
+.round-block { margin-bottom: 32rpx; }
 
 .empty-state {
   display: flex;
@@ -1060,31 +1065,30 @@ onUnmounted(() => {
 .empty-title { font-size: 34rpx; font-weight: $weight-semibold; color: $text-1; margin-bottom: 14rpx; }
 .empty-tip { font-size: 26rpx; color: $text-3; }
 
-/* ===== 提问气泡（左对齐、玻璃白底、尾巴更精致） ===== */
+/* ===== 提问：无气泡，编辑式排版 ===== */
 .q-bubble {
   display: flex;
   align-items: flex-start;
   margin-bottom: 18rpx;
   animation: slideUpFade 0.4s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
-/* 头像：去底色块，IP 直接出 */
+/* 头像：缩小到 56rpx 纯色描边圆，是「发言人标记」而非「头像卡」
+   （ChatGPT 用 24pt 小黑点，同一思路：存在感让位给文字） */
 .q-avatar {
-  width: 72rpx;
-  height: 72rpx;
+  width: 56rpx;
+  height: 56rpx;
   flex-shrink: 0;
-  margin-right: 20rpx;
+  margin-right: 18rpx;
   display: flex;
   align-items: center;
   justify-content: center;
   overflow: hidden;
-  /* 白底描边圆：灰画布上自然分离 */
   background: #FFFFFF;
-  border: 1rpx solid rgba(26, 26, 26, 0.06);
+  border: 1rpx solid $border-glass;
   border-radius: 50%;
-  box-shadow: 0 1rpx 4rpx rgba(26, 26, 26, 0.08);
 }
 .q-avatar-img { width: 100%; height: 100%; display: block; }
-.q-body { flex: 1; min-width: 0; max-width: 90%; }
+.q-body { flex: 1; min-width: 0; max-width: 92%; }
 
 /* meta 行：名字+类型+追问 三档字阶 */
 .q-meta {
@@ -1092,8 +1096,7 @@ onUnmounted(() => {
   align-items: baseline;
   gap: 12rpx;
   flex-wrap: wrap;
-  margin-bottom: 10rpx;
-  padding-left: 4rpx;
+  margin-bottom: 8rpx;
 }
 .q-name {
   font-size: 24rpx;
@@ -1101,9 +1104,10 @@ onUnmounted(() => {
   color: $text-3;
   letter-spacing: 0.5rpx;
 }
+/* 题型/追问：浅灰填充小标记，mono 字体带一点「档案标签」感 */
 .q-type {
   font-size: 20rpx;
-  color: $text-4;
+  color: $text-3;
   letter-spacing: 0.5rpx;
 }
 .q-follow-up {
@@ -1113,27 +1117,22 @@ onUnmounted(() => {
   letter-spacing: 0.5rpx;
 }
 
-/* 气泡主体：灰画布上的白键（明度差负责分离，影只做轻托底） */
+/* 提问正文：没有气泡，就是排版良好的文字本身。
+   去掉白底/描边/投影后，阅读节奏完全由字阶和间距承担——
+   这正是 ChatGPT iOS「model 侧无 bubble」的做法，长题干读起来最省力。
+   题干是本页字号最大的文字（30rpx），用户回答反而是 28rpx：
+   「问题大、回答小」的层级暗示——你的任务是把题答好。 */
 .q-content {
   position: relative;
   font-size: 30rpx;
   color: $text-1;
-  line-height: 1.7;
+  line-height: 1.72;
   font-weight: $weight-medium;
-  background: $bg-card;
-  border: 1rpx solid rgba(26, 26, 26, 0.06);
-  border-radius: $radius-md $radius-md $radius-md 6rpx;
-  padding: 22rpx 28rpx;
+  letter-spacing: 0.2rpx;
+  padding: 4rpx 0 2rpx;
   word-break: break-word;
   white-space: pre-wrap;
   display: block;
-  overflow: visible;
-  /* 投影提到与系统"白键"按钮同档：贴地接触影 + 悬浮环境影。
-     画布压暗后（#EDEDED）这两层才第一次真正可见——之前的 0.04/0.07
-     在近白画布上等于没有，是"质感一般"的直接原因。 */
-  box-shadow:
-    0 2rpx 8rpx rgba(26, 26, 26, 0.08),
-    0 14rpx 32rpx rgba(26, 26, 26, 0.10);
 }
 
 .q-content.fs-small { font-size: 27rpx; line-height: 1.62; }
@@ -1143,20 +1142,17 @@ onUnmounted(() => {
 .a-content.fs-medium { font-size: 30rpx; line-height: 1.7; }
 .a-content.fs-large { font-size: 35rpx; line-height: 1.78; }
 
-/* "播报"动作：白键胶囊（灰画布上浮起），三态切换带材质过渡
-   空闲=白底灰喇叭；播放中=黑材质白喇叭（主行动语言）；暂停=白底描边加深 */
-.q-actions { margin-top: 14rpx; display: flex; gap: 12rpx; flex-wrap: wrap; padding-left: 4rpx; }
+/* "播报"动作：浅灰填充小胶囊，是题干下方的一个「动作」而非装饰物。
+   空闲态足够安静；播放时变黑材质，成为页面里第二个深色实体（第一个是用户回答） */
+.q-actions { margin-top: 16rpx; display: flex; gap: 12rpx; flex-wrap: wrap; }
 .tts-pill {
   display: inline-flex;
   align-items: center;
   gap: 8rpx;
-  padding: 12rpx 24rpx;
-  background: $bg-card;
-  border: 1rpx solid rgba(26, 26, 26, 0.05);
+  padding: 10rpx 22rpx;
+  background: $bg-fill;
+  border: 1rpx solid transparent;
   border-radius: $radius-pill;
-  box-shadow:
-    0 2rpx 8rpx rgba(26, 26, 26, 0.08),
-    0 10rpx 22rpx rgba(26, 26, 26, 0.09);
   transition:
     background 0.28s cubic-bezier(0.4, 0, 0.2, 1),
     border-color 0.28s cubic-bezier(0.4, 0, 0.2, 1),
@@ -1184,7 +1180,10 @@ onUnmounted(() => {
 /* 暂停态：白底但描边加深，与"可继续"语义区分 */
 .tts-pill.paused { border-color: rgba(26, 26, 26, 0.12); }
 
-/* ===== 回答气泡（右对齐、纯黑实底、无阴影） ===== */
+/* ===== 回答气泡（右对齐、黑材质，页面唯一的深色实体）=====
+   非对称语法的另一半：AI 侧无容器，用户侧是实体。白画布上这颗黑泡
+   是整页的视觉重心，也是「我的作答」的存在感来源。
+   字号比题干小一档（28 vs 30）：问题是主角，作答是对问题的回应。 */
 .a-bubble {
   display: flex;
   flex-direction: column;
@@ -1193,14 +1192,13 @@ onUnmounted(() => {
   animation: slideUpFade 0.4s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 .a-content {
-  /* 用户泡：黑材质（与首页主按钮/难度 chip 同一语言）——明度渐变受光面 + 内亮边 + 落影 */
   background: linear-gradient(180deg, #333333 0%, #161616 100%);
   color: #FFFFFF;
   border-radius: $radius-md $radius-md 6rpx $radius-md;
-  padding: 22rpx 28rpx;
+  padding: 20rpx 26rpx;
   max-width: 82%;
-  font-size: 30rpx;
-  line-height: 1.7;
+  font-size: 28rpx;
+  line-height: 1.68;
   font-weight: $weight-medium;
   box-sizing: border-box;
   word-break: break-word;
@@ -1208,7 +1206,7 @@ onUnmounted(() => {
   box-shadow:
     inset 0 0 0 1rpx rgba(255, 255, 255, 0.13),
     inset 0 2rpx 0 rgba(255, 255, 255, 0.30),
-    0 14rpx 32rpx rgba(26, 26, 26, 0.30);
+    0 12rpx 28rpx rgba(26, 26, 26, 0.22);
 }
 .a-meta { margin-top: 10rpx; font-size: 20rpx; color: $text-3; margin-right: 8rpx; }
 
@@ -1217,19 +1215,17 @@ onUnmounted(() => {
   100% { opacity: 1; transform: translateY(0); }
 }
 
-/* ===== 思考中：白键 + 三个小点（灰画布上轻浮起） ===== */
+/* ===== 思考中：去卡片，就是一行小点 + 文字 =====
+   上一版是灰画布上的白卡，现在画布变白，白卡等于隐形卡；
+   且提问侧已经全面去气泡，思考态理应跟上同一语法。 */
 .thinking-bubble {
   display: flex;
   align-items: center;
-  background: $bg-card;
-  border: 1rpx solid rgba(26, 26, 26, 0.05);
-  border-radius: $radius-md;
-  padding: 22rpx 28rpx;
-  margin: 0 0 32rpx 92rpx;
+  padding: 6rpx 0;
+  margin: 0 0 32rpx 74rpx;
   width: fit-content;
-  max-width: calc(100% - 92rpx);
+  max-width: calc(100% - 74rpx);
   box-sizing: border-box;
-  box-shadow: 0 2rpx 8rpx rgba(26, 26, 26, 0.08), 0 14rpx 32rpx rgba(26, 26, 26, 0.10);
   animation: slideUpFade 0.4s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 .thinking-dots { display: flex; gap: 8rpx; margin-right: 16rpx; }
@@ -1257,20 +1253,19 @@ onUnmounted(() => {
 }
 .ai-disclaimer text {
   font-size: 20rpx;
-  /* 对话区画布压暗到 #EDEDED 后，$text-4(#C8C8C8) 在上面对比度不足，
-     提一档到 $text-3 保持"存在但不抢戏"的免责声明观感 */
-  color: $text-3;
+  /* 白画布上回到 $text-4：它本就是「存在但不抢戏」的注脚 */
+  color: $text-4;
   line-height: 1.5;
   letter-spacing: 0.5rpx;
 }
 
-/* ===== 输入区域：玻璃托盘 ===== */
+/* ===== 输入区域：托盘 ===== */
 .input-area {
   position: relative;
   z-index: 10;
   flex-shrink: 0;
   box-sizing: border-box;
-  background: $bg-card;
+  background: #FFFFFF;
   border-top: 1rpx solid $border-glass;
   padding: 18rpx 24rpx 0;
   padding-bottom: calc(18rpx + env(safe-area-inset-bottom));
@@ -1279,16 +1274,18 @@ onUnmounted(() => {
   align-items: stretch;
 }
 
-/* 计时器：扁平红点 + 文字，去胶囊 */
+/* 计时器：mono 数字 + 跳动红点，收进凹陷小托座
+   它是「这道题的节拍器」，不该浮在空中，但也不能抢戏 */
 .timer-chip {
   display: inline-flex;
   align-items: center;
-  gap: 10rpx;
+  gap: 12rpx;
   align-self: center;
   margin: 0 auto 14rpx;
-  padding: 0;
-  background: transparent;
-  border: none;
+  padding: 8rpx 24rpx;
+  background: $bg-fill;
+  border-radius: $radius-pill;
+  box-shadow: inset 0 1rpx 3rpx rgba(26, 26, 26, 0.06);
 }
 .timer-dot {
   width: 10rpx;
@@ -1299,63 +1296,72 @@ onUnmounted(() => {
   animation: pulse 1.2s infinite ease-in-out;
 }
 .timer-text {
+  font-family: $font-mono;
   font-size: 24rpx;
   color: $ink;
-  font-weight: $weight-semibold;
+  font-weight: $weight-bold;
   font-variant-numeric: tabular-nums;
-  letter-spacing: 0;
+  letter-spacing: 1rpx;
 }
 
-/* ===== 输入栏：通透胶囊 ===== */
+/* ===== 输入栏：凹陷字段 + 凸起按键（v13 材质版）=====
+   质感来自「凿」与「凸」的对比，而不是堆投影：
+   - composer 是被托盘「凿」下去的字段：浅灰底 + 顶沿内凹阴影 + 底沿内亮边，
+     像铣出来的输入槽，手指落点天然被凹槽引导
+   - 模式钮/发送键是「凸」在字段之上的按键：白底渐变 + 顶亮边 + 贴地投影
+   - 聚焦时字段点亮（升白 + 描边加深），像槽底被照亮
+   这是实体键盘/计算器按键的语言，纯黑体系里最出质感的一套。 */
 .composer {
   display: flex;
-  /* 底对齐：单行时各元素等高自然对齐；多行长高时按钮贴在底部（不用 center，
-     否则按钮会跟着飘到变高后的垂直中点） */
   align-items: flex-end;
   gap: 8rpx;
   min-height: 96rpx;
   padding: 10rpx 10rpx 10rpx 12rpx;
-  /* 白底浮条：输入区底色也是白，白叠白几乎浮不起来（与顶栏「结束」按钮同源问题），
-     描边加深到 $border-strong + 投影加重，边缘才清晰可辨 */
-  background: $bg-card;
-  border: 1rpx solid $border-strong;
-  box-shadow:
-    0 2rpx 8rpx rgba(26, 26, 26, 0.08),
-    0 12rpx 28rpx rgba(26, 26, 26, 0.08);
+  background: $bg-fill;
+  border: 1rpx solid rgba(26, 26, 26, 0.05);
   /* 48rpx = 单行(96rpx)的一半高 → 单行仍是胶囊观感；多行时退化为圆角矩形 */
   border-radius: $radius-xl;
   box-sizing: border-box;
+  /* 内凹字段：顶沿压阴影 + 底沿受光，两头一出就是「槽」 */
+  box-shadow:
+    inset 0 2rpx 4rpx rgba(26, 26, 26, 0.07),
+    inset 0 -1rpx 0 rgba(255, 255, 255, 0.9);
   transition: border-color 0.2s ease, box-shadow 0.2s ease, background 0.2s ease;
 }
 .composer.focused {
-  border-color: $ink;
+  /* 聚焦：槽底点亮，描边加深，内凹收浅——「灯打开了」 */
+  background: #FCFCFC;
+  border-color: rgba(26, 26, 26, 0.16);
   box-shadow:
-    0 2rpx 8rpx rgba(26, 26, 26, 0.10),
-    0 14rpx 32rpx rgba(26, 26, 26, 0.11);
+    inset 0 1rpx 3rpx rgba(26, 26, 26, 0.05),
+    inset 0 -1rpx 0 rgba(255, 255, 255, 1),
+    0 1rpx 8rpx rgba(26, 26, 26, 0.05);
 }
 
-/* 模式切换：白键小圆钮（描边 + 轻投影，与语音钮同语言），
-   原浅灰实底在白输入栏上没有层次 */
+/* 模式切换：凸起的白键圆钮（与发送键同语言），在凹陷字段上清晰可辨 */
 .mode-btn {
   width: 64rpx;
   height: 64rpx;
   /* 底对齐下补偿：64+6=70，中心距底 38rpx，与文本块(76rpx)中心齐平 */
   margin-bottom: 6rpx;
-  background: $bg-card;
+  background: linear-gradient(180deg, #FFFFFF 0%, #F4F4F4 100%);
   border: 1rpx solid rgba(26, 26, 26, 0.08);
   border-radius: 50%;
-  box-shadow: 0 2rpx 6rpx rgba(26, 26, 26, 0.06);
+  box-shadow:
+    inset 0 1rpx 0 rgba(255, 255, 255, 1),
+    0 1rpx 3rpx rgba(26, 26, 26, 0.10),
+    0 3rpx 8rpx rgba(26, 26, 26, 0.06);
   display: flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
   box-sizing: border-box;
-  transition: background 0.2s ease, transform 0.15s ease, border-color 0.2s ease;
+  transition: background 0.2s ease, transform 0.15s ease, border-color 0.2s ease, box-shadow 0.15s ease;
 }
 .mode-btn:active {
-  background: $bg-muted;
-  border-color: $border-strong;
-  transform: scale(0.96);
+  transform: scale(0.94);
+  /* 按下：凸键压回槽里，高光收掉 */
+  box-shadow: inset 0 1rpx 3rpx rgba(26, 26, 26, 0.08);
 }
 .mode-btn.disabled {
   opacity: 0.45;
@@ -1391,7 +1397,9 @@ onUnmounted(() => {
 .voice-area {
   flex: 1;
   min-width: 0;
-  height: 96rpx;
+  /* 与文字模式的文本域/发送键同高（76rpx）：切换模式时 composer 高度不变，
+     左侧模式钮与右侧语音键高度一致，不会出现「一边高一边矮」 */
+  height: 76rpx;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1405,17 +1413,24 @@ onUnmounted(() => {
   width: 100%;
 }
 
-/* 发送键：圆钮，未激活浅灰底 + 灰箭头；激活浅紫实底 + 白箭头 */
+/* 发送键：凸起的圆键。未激活=白键灰箭头（还不能发），激活=黑材质白箭头。
+   未激活态必须与模式钮同语言（白键），否则在凹陷字段里一颗灰圆像坏的 */
 .send-btn {
   width: 76rpx;
   height: 76rpx;
-  background: $bg-fill;
+  background: linear-gradient(180deg, #FFFFFF 0%, #F2F2F2 100%);
+  border: 1rpx solid rgba(26, 26, 26, 0.08);
   border-radius: 50%;
   flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: center;
-  transition: background 0.25s ease, transform 0.15s ease;
+  box-shadow:
+    inset 0 1rpx 0 rgba(255, 255, 255, 1),
+    0 1rpx 3rpx rgba(26, 26, 26, 0.10),
+    0 4rpx 10rpx rgba(26, 26, 26, 0.07);
+  transition: opacity $motion-fast $ease-out, transform $motion-fast $ease-out,
+              background 0.25s ease, box-shadow 0.2s ease, border-color 0.2s ease;
   box-sizing: border-box;
 }
 .send-icon {
@@ -1424,14 +1439,13 @@ onUnmounted(() => {
   display: block;
 }
 .send-btn.active {
-  transition: opacity $motion-fast $ease-out, transform $motion-fast $ease-out, background-color $motion-fast $ease-out;
-  /* 发送是输入栏里唯一的主行动：黑材质圆钮（与首页主按钮同一语言），
-   * 未激活的灰圆（arrow-up-muted）继续承担"还不能发"的语义 */
+  /* 输入栏里唯一的主行动：黑材质圆钮（与首页主按钮同一语言） */
   background: linear-gradient(180deg, #333333 0%, #161616 100%);
+  border-color: transparent;
   box-shadow:
     inset 0 0 0 1rpx rgba(255, 255, 255, 0.13),
     inset 0 2rpx 0 rgba(255, 255, 255, 0.30),
-    0 10rpx 24rpx rgba(26, 26, 26, 0.30);
+    0 4rpx 12rpx rgba(26, 26, 26, 0.28);
 }
 .send-btn.active:active {
   transform: scale(0.92);
@@ -1440,16 +1454,12 @@ onUnmounted(() => {
   opacity: 0.55;
 }
 
-/* ===== 识别预览：白键面板（描边 + 投影，与新输入栏同语言） ===== */
+/* ===== 识别预览：浅灰填充面板（与 composer 同表面阶梯） ===== */
 .recognized-preview {
-  background: $bg-card;
-  border: 1rpx solid $border-strong;
+  background: $bg-fill;
   border-radius: $radius-md;
   padding: 22rpx 26rpx;
   margin-top: 16rpx;
-  box-shadow:
-    0 2rpx 8rpx rgba(26, 26, 26, 0.07),
-    0 12rpx 28rpx rgba(26, 26, 26, 0.07);
 }
 .recognized-text {
   font-size: 28rpx;

@@ -1,9 +1,16 @@
 <template>
-  <!-- 成就解锁仪式：全屏遮罩 + 中央徽章弹出 + 粒子爆发。
+  <!-- 成就解锁仪式：全屏遮罩 + 中央徽章弹出 + 闪光 + 粒子爆发。
        遮罩常驻、class 切换（不用 v-if），出入场才有连续过渡。
-       支持队列：一次达成多枚勋章时逐枚播放， tap 跳到下一枚。 -->
-  <view class="ceremony-mask" :class="{ show: visible }" @click="onTap">
-    <view class="ceremony-stage" :class="{ show: visible }">
+       支持队列：一次达成多枚勋章时逐枚播放， tap 跳到下一枚。
+
+       v2 动画升级（参考市面高水平解锁动画，不照搬）：
+       - 闪光先行：落地瞬间一道白光爆开，徽章紧随其后砸进光里，比「干弹一下」有冲击力；
+       - 扫光：落定后一道斜光扫过黑面，是勋章「被点亮」的瞬间；
+       - 呼吸浮动：落定后极缓慢的上下浮动，让它「活着」而不是一张死图；
+       - 状态拆分：遮罩/舞台绑 active（整场常亮），徽章/文案绑 visible（逐枚重播），
+         多枚切换时背景不再跟着闪。 -->
+  <view class="ceremony-mask" :class="{ show: active }" @click="onTap">
+    <view class="ceremony-stage" :class="{ show: active }">
       <!-- 光环：两圈错时扩散，呼应徽章落定的一刻 -->
       <view class="halo halo-1" :class="{ pop: visible }"></view>
       <view class="halo halo-2" :class="{ pop: visible }"></view>
@@ -18,16 +25,22 @@
         ></view>
       </view>
 
-      <!-- 徽章本体：黑材质圆 + 白色图标，落定时回弹 -->
+      <!-- 徽章本体：黑材质圆 + 白色图标，落定带回弹 -->
       <view class="medal-badge" :class="{ pop: visible }">
+        <!-- 落地闪光：徽章砸进光里的那一刻 -->
+        <view class="medal-flash" :class="{ pop: visible }"></view>
         <view class="medal-badge-inner">
           <image class="medal-icon" :src="ICONS[current.iconWhite] || ICONS[current.icon]" mode="aspectFit" />
         </view>
+        <!-- 静态顶光：黑面的金属质感基底 -->
         <view class="medal-shine"></view>
+        <!-- 扫光：落定后斜向划过，勋章被「点亮」 -->
+        <view class="medal-sweep" :class="{ pop: visible }"></view>
       </view>
 
-      <!-- 文案：标签 → 名称 → 解锁条件，三行错时浮入 -->
+      <!-- 文案：细线 → 标签 → 名称 → 解锁条件，错时浮入 -->
       <view class="ceremony-words" :class="{ show: visible }">
+        <view class="ceremony-rule"></view>
         <text class="ceremony-eyebrow">成就解锁</text>
         <text class="ceremony-name">{{ current.name }}</text>
         <text class="ceremony-desc">{{ current.desc }}</text>
@@ -45,7 +58,6 @@
 
 <script setup>
 import { ref, computed, onUnmounted } from 'vue'
-import { onBackPress } from '@dcloudio/uni-app'
 import { ICONS } from '@/utils/svg-icons'
 
 const props = defineProps({
@@ -54,6 +66,10 @@ const props = defineProps({
 })
 const emit = defineEmits(['finish'])
 
+/* 两态分离：
+   active = 整场仪式是否进行（控制遮罩与舞台，多枚之间不闪烁）；
+   visible = 当前这枚的弹出态（控制徽章/闪光/扫光/粒子/文案，逐枚重播）。 */
+const active = ref(false)
 const visible = ref(false)
 const queueIndex = ref(0)
 let showTimer = null
@@ -69,7 +85,7 @@ const particles = computed(() => {
     const base = (Math.PI * 2 * i) / n
     const jitter = Math.sin(i * 17.3) * 0.4
     const angle = base + jitter
-    const dist = 92 + (Math.cos(i * 9.7) * 0.5 + 0.5) * 48
+    const dist = 96 + (Math.cos(i * 9.7) * 0.5 + 0.5) * 52
     const x = Math.cos(angle) * dist
     const y = Math.sin(angle) * dist
     const size = 8 + (i % 3) * 5
@@ -85,10 +101,12 @@ const particles = computed(() => {
 const play = (index = 0) => {
   if (index >= props.queue.length) {
     visible.value = false
+    active.value = false
     emit('finish')
     return
   }
   queueIndex.value = index
+  active.value = true
   // 下一枚先复位再出场，回弹动画才会重新触发（class 必须经历一次 false→true）
   visible.value = false
   clearTimeout(showTimer)
@@ -96,23 +114,20 @@ const play = (index = 0) => {
 }
 
 const onTap = () => {
+  // 切换中的连点必须忽略：visible 收回的 40ms 窗口内再点一次，
+  // queueIndex 已推进，会算出下一个的下一个——直接跳过中间一枚勋章
+  if (!visible.value) return
   const next = queueIndex.value + 1
   if (next < props.queue.length) {
     play(next)
   } else {
     visible.value = false
+    active.value = false
     emit('finish')
   }
 }
 
-/* 仪式中按返回键不应直接退页：吃掉返回手势，等同轻点（推进到下一枚或关闭）。 */
-onBackPress(() => {
-  if (!visible.value) return false
-  onTap()
-  return true
-})
-
-defineExpose({ play, visible })
+defineExpose({ play, onTap, active })
 onUnmounted(() => clearTimeout(showTimer))
 </script>
 
@@ -135,6 +150,7 @@ onUnmounted(() => clearTimeout(showTimer))
   background: rgba(26, 26, 26, 0.42);
 }
 
+/* 舞台绑 active：多枚勋章之间只换徽章，背景不跟着闪 */
 .ceremony-stage {
   position: relative;
   display: flex;
@@ -151,7 +167,9 @@ onUnmounted(() => clearTimeout(showTimer))
   transform: scale(1);
 }
 
-/* ===== 徽章：黑材质圆，落定带回弹 ===== */
+/* ===== 徽章：黑材质圆，落定带回弹 =====
+   v2：起始收到 0.12 并延迟 0.1s，让闪光先爆、徽章后砸进光里，
+   有「光等徽章」的先后关系，比同时出发有戏剧性。 */
 .medal-badge {
   position: relative;
   width: 200rpx;
@@ -165,13 +183,21 @@ onUnmounted(() => clearTimeout(showTimer))
   display: flex;
   align-items: center;
   justify-content: center;
-  transform: scale(0.2);
+  overflow: hidden;
+  transform: scale(0.12);
   opacity: 0;
-  transition: transform 0.44s $ease-bounce, opacity 0.2s $ease-out;
+  transition: transform 0.5s 0.1s $ease-bounce, opacity 0.2s 0.1s $ease-out;
 }
 .medal-badge.pop {
   transform: scale(1);
   opacity: 1;
+  /* 落定后缓慢呼吸浮动：徽章「活着」，不是一张死图。
+     animation 接管 transform，所以浮动期间 keyframes 里必须自己保持 scale(1)。 */
+  animation: badgeFloat 2.8s 1.1s ease-in-out infinite;
+}
+@keyframes badgeFloat {
+  0%, 100% { transform: translateY(0) scale(1); }
+  50%      { transform: translateY(-7rpx) scale(1.015); }
 }
 .medal-badge-inner {
   width: 132rpx;
@@ -181,8 +207,28 @@ onUnmounted(() => clearTimeout(showTimer))
   justify-content: center;
 }
 .medal-icon { width: 96rpx; height: 96rpx; }
-/* 顶光：一道斜向高光扫过黑面，是「金属质感」的来源。
-   用径向渐变做边缘柔化，不用 filter:blur（小程序支持不稳）。 */
+
+/* 落地闪光：徽章落定的一刻白光爆开又迅速收回。
+   不用 filter:blur（小程序支持不稳），用径向渐变把边缘柔化。 */
+.medal-flash {
+  position: absolute;
+  left: -30rpx; top: -30rpx; right: -30rpx; bottom: -30rpx;
+  border-radius: 50%;
+  background: radial-gradient(circle at center, rgba(255, 255, 255, 0.95) 0%, rgba(255, 255, 255, 0.35) 38%, rgba(255, 255, 255, 0) 70%);
+  opacity: 0;
+  pointer-events: none;
+  z-index: 3;
+}
+.medal-flash.pop {
+  animation: flashOut 0.62s 0.08s $ease-out both;
+}
+@keyframes flashOut {
+  0%   { opacity: 0; transform: scale(0.4); }
+  32%  { opacity: 0.9; transform: scale(1.05); }
+  100% { opacity: 0; transform: scale(1.6); }
+}
+
+/* 顶光：一道斜向高光压在黑面上，是「金属质感」的基底（静态常驻）。 */
 .medal-shine {
   position: absolute;
   left: 22rpx; top: 18rpx;
@@ -191,6 +237,31 @@ onUnmounted(() => clearTimeout(showTimer))
   background: radial-gradient(ellipse at center, rgba(255, 255, 255, 0.28) 0%, rgba(255, 255, 255, 0.10) 55%, rgba(255, 255, 255, 0) 100%);
   transform: rotate(-28deg);
   pointer-events: none;
+  z-index: 2;
+}
+
+/* 扫光：落定后一道斜光从左划到右，勋章被「点亮」的瞬间。
+   父级 overflow:hidden + 圆角，扫光不会溢出徽章边缘。 */
+.medal-sweep {
+  position: absolute;
+  left: 0;
+  top: -40rpx;
+  width: 56rpx;
+  height: 280rpx;
+  background: linear-gradient(90deg, rgba(255,255,255,0) 0%, rgba(255,255,255,0.42) 45%, rgba(255,255,255,0.58) 55%, rgba(255,255,255,0) 100%);
+  transform: translateX(-220rpx) rotate(-28deg);
+  opacity: 0;
+  pointer-events: none;
+  z-index: 2;
+}
+.medal-sweep.pop {
+  animation: sweepAcross 1s 0.62s $ease-out both;
+}
+@keyframes sweepAcross {
+  0%   { opacity: 0; transform: translateX(-220rpx) rotate(-28deg); }
+  18%  { opacity: 1; }
+  82%  { opacity: 1; }
+  100% { opacity: 0; transform: translateX(420rpx) rotate(-28deg); }
 }
 
 /* ===== 光环：两圈错时扩散 ===== */
@@ -237,7 +308,7 @@ onUnmounted(() => clearTimeout(showTimer))
   transition: transform 0.62s $ease-out, opacity 0.62s $ease-out;
 }
 
-/* ===== 文案：错时浮入 ===== */
+/* ===== 文案：错时浮入（逐枚重播，绑 visible） ===== */
 .ceremony-words {
   display: flex;
   flex-direction: column;
@@ -248,7 +319,14 @@ onUnmounted(() => clearTimeout(showTimer))
   transition: opacity 0.3s 0.18s $ease-out, transform 0.3s 0.18s $ease-out;
 }
 .ceremony-words.show { opacity: 1; transform: translateY(0); }
-
+/* 编辑式细线：名称上方的短规则，是「这页被排过版」的细节，
+   配 6rpx 字距的标签，仪式感不靠堆装饰 */
+.ceremony-rule {
+  width: 40rpx;
+  height: 2rpx;
+  background: rgba(255, 255, 255, 0.4);
+  margin-bottom: 22rpx;
+}
 .ceremony-eyebrow {
   font-size: 24rpx;
   font-weight: $weight-semibold;

@@ -25,11 +25,15 @@
       <template v-else>
         <!-- ① 外观与阅读 -->
         <view class="menu-group">
-          <text class="group-title">外观与阅读</text>
+          <view class="group-title">
+            <text class="group-index">01</text>
+            <text class="group-title-text">外观与阅读</text>
+            <view class="group-line"></view>
+          </view>
           <view class="menu-list">
             <view class="menu-item column">
               <view class="row-lead">
-                <image class="row-icon" :src="ICONS.type" mode="aspectFit" />
+                <view class="row-icon"><image class="row-icon-img" :src="ICONS.type" mode="aspectFit" /></view>
                 <view class="menu-text-wrap">
                   <text class="menu-text">对话字号</text>
                   <text class="menu-desc">影响面试页题目与回答的文字大小</text>
@@ -54,10 +58,14 @@
 
         <!-- ② 互动反馈 -->
         <view class="menu-group">
-          <text class="group-title">互动反馈</text>
+          <view class="group-title">
+            <text class="group-index">02</text>
+            <text class="group-title-text">互动反馈</text>
+            <view class="group-line"></view>
+          </view>
           <view class="menu-list">
             <view class="menu-item">
-              <image class="row-icon" :src="ICONS.volume" mode="aspectFit" />
+              <view class="row-icon"><image class="row-icon-img" :src="ICONS.volume" mode="aspectFit" /></view>
               <view class="menu-text-wrap">
                 <text class="menu-text">自动播报题目</text>
                 <text class="menu-desc">AI 出题后自动朗读，换高质量音色播报</text>
@@ -65,7 +73,7 @@
               <switch :checked="voiceBroadcast" @change="onSwitchVoice" :color="accentColor" />
             </view>
             <view class="menu-item">
-              <image class="row-icon" :src="ICONS.smartphone" mode="aspectFit" />
+              <view class="row-icon"><image class="row-icon-img" :src="ICONS.smartphone" mode="aspectFit" /></view>
               <view class="menu-text-wrap">
                 <text class="menu-text">震动反馈</text>
                 <text class="menu-desc">开始录音等关键节点轻震动</text>
@@ -73,7 +81,7 @@
               <switch :checked="haptic" @change="onSwitchHaptic" :color="accentColor" />
             </view>
             <view class="menu-item">
-              <image class="row-icon" :src="ICONS.order" mode="aspectFit" />
+              <view class="row-icon"><image class="row-icon-img" :src="ICONS.order" mode="aspectFit" /></view>
               <view class="menu-text-wrap">
                 <text class="menu-text">保留面试进度</text>
                 <text class="menu-desc">中途退出时自动保存，下次可继续</text>
@@ -85,10 +93,14 @@
 
         <!-- ③ 隐私与数据 -->
         <view class="menu-group">
-          <text class="group-title">隐私与数据</text>
+          <view class="group-title">
+            <text class="group-index">03</text>
+            <text class="group-title-text">隐私与数据</text>
+            <view class="group-line"></view>
+          </view>
           <view class="menu-list">
             <view class="menu-item" @click="showDataVisibility">
-              <image class="row-icon" :src="ICONS.eye" mode="aspectFit" />
+              <view class="row-icon"><image class="row-icon-img" :src="ICONS.eye" mode="aspectFit" /></view>
               <view class="menu-text-wrap">
                 <text class="menu-text">数据可见性</text>
                 <text class="menu-desc">面试记录与评分仅本人可见</text>
@@ -96,7 +108,7 @@
               <text class="menu-extra-text">仅本人</text>
             </view>
             <view class="menu-item" @click="clearCache">
-              <image class="row-icon" :src="ICONS.database" mode="aspectFit" />
+              <view class="row-icon"><image class="row-icon-img" :src="ICONS.database" mode="aspectFit" /></view>
               <view class="menu-text-wrap">
                 <text class="menu-text">存储与缓存</text>
                 <text class="menu-desc">{{ cacheLoading ? '正在计算占用…' : (cacheSize === '0 B' ? '暂无缓存可清理' : '已占用 ' + cacheSize) }}</text>
@@ -104,7 +116,7 @@
               <text class="menu-arrow">›</text>
             </view>
             <view class="menu-item" @click="goPrivacy">
-              <image class="row-icon" :src="ICONS.shield" mode="aspectFit" />
+              <view class="row-icon"><image class="row-icon-img" :src="ICONS.shield" mode="aspectFit" /></view>
               <view class="menu-text-wrap">
                 <text class="menu-text">隐私政策</text>
                 <text class="menu-desc">我们如何收集与使用你的数据</text>
@@ -112,7 +124,7 @@
               <text class="menu-arrow">›</text>
             </view>
             <view class="menu-item" @click="goAgreement">
-              <image class="row-icon" :src="ICONS['info-circle']" mode="aspectFit" />
+              <view class="row-icon"><image class="row-icon-img" :src="ICONS['info-circle']" mode="aspectFit" /></view>
               <view class="menu-text-wrap">
                 <text class="menu-text">用户协议</text>
                 <text class="menu-desc">服务范围、使用规范与免责说明</text>
@@ -120,7 +132,7 @@
               <text class="menu-arrow">›</text>
             </view>
             <view class="menu-item danger-item" @click="onClearMyData">
-              <image class="row-icon" :src="ICONS.trash" mode="aspectFit" />
+              <view class="row-icon"><image class="row-icon-img" :src="ICONS.trash" mode="aspectFit" /></view>
               <view class="menu-text-wrap">
                 <text class="menu-text danger">清空我的数据</text>
                 <text class="menu-desc">永久删除全部面试记录与报告</text>
@@ -128,7 +140,7 @@
               <text class="menu-arrow">›</text>
             </view>
             <view class="menu-item danger-item" @click="onAccountDelete">
-              <image class="row-icon" :src="ICONS['log-out']" mode="aspectFit" />
+              <view class="row-icon"><image class="row-icon-img" :src="ICONS['log-out']" mode="aspectFit" /></view>
               <view class="menu-text-wrap">
                 <text class="menu-text danger">注销账号</text>
                 <text class="menu-desc">删除账号与全部数据，操作不可恢复</text>
@@ -140,10 +152,14 @@
 
         <!-- ④ 账号 -->
         <view class="menu-group">
-          <text class="group-title">账号</text>
+          <view class="group-title">
+            <text class="group-index">04</text>
+            <text class="group-title-text">账号</text>
+            <view class="group-line"></view>
+          </view>
           <view class="menu-list">
             <view class="menu-item" @click="goEditProfile">
-              <image class="row-icon" :src="ICONS.user" mode="aspectFit" />
+              <view class="row-icon"><image class="row-icon-img" :src="ICONS.user" mode="aspectFit" /></view>
               <view class="menu-text-wrap">
                 <text class="menu-text">个人资料</text>
                 <text class="menu-desc">修改头像、昵称与简介</text>
@@ -151,7 +167,7 @@
               <text class="menu-arrow">›</text>
             </view>
             <view class="menu-item">
-              <image class="row-icon" :src="ICONS['info-circle']" mode="aspectFit" />
+              <view class="row-icon"><image class="row-icon-img" :src="ICONS['info-circle']" mode="aspectFit" /></view>
               <view class="menu-text-wrap">
                 <text class="menu-text">登录方式</text>
                 <text class="menu-desc">{{ loginWay }}</text>
@@ -159,7 +175,7 @@
               <text class="menu-extra-text">{{ userStore.isLoggedIn ? '已登录' : '未登录' }}</text>
             </view>
             <view class="menu-item" @click="onResetSettings">
-              <image class="row-icon" :src="ICONS['rotate-ccw']" mode="aspectFit" />
+              <view class="row-icon"><image class="row-icon-img" :src="ICONS['rotate-ccw']" mode="aspectFit" /></view>
               <view class="menu-text-wrap">
                 <text class="menu-text">恢复默认设置</text>
                 <text class="menu-desc">重置全部偏好，不影响面试数据</text>
@@ -171,10 +187,14 @@
 
         <!-- ⑤ 关于 -->
         <view class="menu-group">
-          <text class="group-title">关于</text>
+          <view class="group-title">
+            <text class="group-index">05</text>
+            <text class="group-title-text">关于</text>
+            <view class="group-line"></view>
+          </view>
           <view class="menu-list">
             <view class="menu-item" @click="goHelp">
-              <image class="row-icon" :src="ICONS['help-circle']" mode="aspectFit" />
+              <view class="row-icon"><image class="row-icon-img" :src="ICONS['help-circle']" mode="aspectFit" /></view>
               <view class="menu-text-wrap">
                 <text class="menu-text">帮助与反馈</text>
                 <text class="menu-desc">常见问题与联系我们</text>
@@ -182,7 +202,7 @@
               <text class="menu-arrow">›</text>
             </view>
             <view class="menu-item" @click="checkUpdate">
-              <image class="row-icon" :src="ICONS['info-circle']" mode="aspectFit" />
+              <view class="row-icon"><image class="row-icon-img" :src="ICONS['info-circle']" mode="aspectFit" /></view>
               <view class="menu-text-wrap">
                 <text class="menu-text">检查更新</text>
                 <text class="menu-desc">我的面试小屋 {{version}}</text>
@@ -201,6 +221,28 @@
         <view class="footer-space"></view>
       </template>
     </view>
+
+    <!-- 注销账号确认抽屉：替代原来的两个原生 showModal 连环弹 -->
+    <confirm-sheet
+      v-model:visible="accountSheetVisible"
+      title="注销账号"
+      desc="注销将删除你的账号与全部数据，操作不可恢复。请确认以下内容将被清除："
+      :items="accountItems"
+      check-label="我已了解：账号删除后无法找回"
+      confirm-text="确认注销"
+      @confirm="onAccountDeleteConfirm"
+    />
+
+    <!-- 清空数据确认抽屉：与注销同语言，不可恢复的操作都不用原生弹窗 -->
+    <confirm-sheet
+      v-model:visible="clearSheetVisible"
+      title="清空我的数据"
+      desc="将永久删除你的全部练习数据，账号仍会保留。请确认以下内容将被清除："
+      :items="clearItems"
+      check-label="我已了解：数据删除后无法恢复"
+      confirm-text="确认清空"
+      @confirm="onClearMyDataConfirm"
+    />
   </view>
 </template>
 
@@ -208,6 +250,7 @@
 import { ref, computed, onMounted } from 'vue'
 import { useUserStore } from '@/store/modules/user'
 import { clearMyData, deleteAccount } from '@/api/user'
+import ConfirmSheet from '@/components/confirm-sheet/confirm-sheet.vue'
 import { ICONS } from '@/utils/svg-icons'
 
 const userStore = useUserStore()
@@ -431,63 +474,60 @@ const onResetSettings = () => {
   })
 }
 
-const onClearMyData = () => {
-  uni.showModal({
-    title: '清空我的数据',
-    content: '将永久删除你在我的面试小屋的全部面试记录与评分报告，且不可恢复。确定继续吗？',
-    confirmColor: '#1A1A1A',
-    success: async (res) => {
-      if (!res.confirm) return
-      try {
-        uni.showLoading({ title: '删除中...', mask: true })
-        await clearMyData()
-        uni.hideLoading()
-        uni.showToast({ title: '已全部清除', icon: 'success' })
-        userStore.fetchStats()
-      } catch (e) {
-        uni.hideLoading()
-        uni.showToast({ title: e.message || '操作失败', icon: 'none' })
-      }
-    }
-  })
+// 清空数据：与注销同款确认抽屉（不可恢复的操作不再用原生弹窗）
+const clearSheetVisible = ref(false)
+const clearItems = [
+  '全部面试记录与作答内容',
+  '五维评分报告与历史成绩',
+  '自定义题目与练习进度'
+]
+const onClearMyData = () => { clearSheetVisible.value = true }
+
+const onClearMyDataConfirm = async () => {
+  try {
+    uni.showLoading({ title: '删除中...', mask: true })
+    await clearMyData()
+    uni.hideLoading()
+    clearSheetVisible.value = false
+    uni.showToast({ title: '已全部清除', icon: 'success' })
+    userStore.fetchStats()
+  } catch (e) {
+    uni.hideLoading()
+    uni.showToast({ title: e.message || '操作失败', icon: 'none' })
+  }
 }
 
-// 注销账号：最高危操作，双重确认。成功后清本地账号数据并回首页
+// 注销账号：最高危操作。v2 改为「确认抽屉 + 勾选」取代原来的两个原生
+// showModal 连环弹——连环弹窗体验生硬、长文字不可扫读、红色确认键与 app
+// 语言脱节。抽屉里清单式列出删除范围，必须勾选「我已了解」才能提交。
 //（服务端账号已删除，下次冷启动会以新账号自动登录）
+const accountSheetVisible = ref(false)
+const accountItems = [
+  '全部面试记录与作答内容',
+  '五维评分报告与历史成绩',
+  '自定义题目与练习进度',
+  '头像、昵称与个性签名等个人资料'
+]
+const onAccountDelete = () => { accountSheetVisible.value = true }
+
 const deletingAccount = ref(false)
-const onAccountDelete = () => {
+const onAccountDeleteConfirm = async () => {
   if (deletingAccount.value) return
-  uni.showModal({
-    title: '注销账号',
-    content: '注销将删除你的账号与全部面试记录、评分报告及个人资料，操作不可恢复。确定继续吗？',
-    confirmColor: '#B4453F',
-    success: (res) => {
-      if (!res.confirm) return
-      uni.showModal({
-        title: '最后确认',
-        content: '再次确认：账号删除后无法找回，历史报告将一并清除。仍要注销吗？',
-        confirmText: '确认注销',
-        confirmColor: '#B4453F',
-        success: async (r2) => {
-          if (!r2.confirm) return
-          deletingAccount.value = true
-          try {
-            uni.showLoading({ title: '正在注销…', mask: true })
-            await deleteAccount()
-            uni.hideLoading()
-            userStore.accountDeleted()
-            uni.showToast({ title: '账号已注销', icon: 'none' })
-            setTimeout(() => uni.reLaunch({ url: '/pages/index/index' }), 600)
-          } catch (e) {
-            uni.hideLoading()
-            uni.showToast({ title: e.message || '注销失败，请稍后重试', icon: 'none' })
-          } finally {
-            deletingAccount.value = false
-          }
-        }
-      })
-    }
-  })
+  deletingAccount.value = true
+  try {
+    uni.showLoading({ title: '正在注销…', mask: true })
+    await deleteAccount()
+    uni.hideLoading()
+    accountSheetVisible.value = false
+    userStore.accountDeleted()
+    uni.showToast({ title: '账号已注销', icon: 'none' })
+    setTimeout(() => uni.reLaunch({ url: '/pages/index/index' }), 600)
+  } catch (e) {
+    uni.hideLoading()
+    uni.showToast({ title: e.message || '注销失败，请稍后重试', icon: 'none' })
+  } finally {
+    deletingAccount.value = false
+  }
 }
 
 const loggingOut = ref(false)
@@ -599,22 +639,44 @@ onMounted(() => {
 
 /* 加载骨架 */
 .skeleton-wrap { padding-top: 8rpx; }
-.sk-group { margin-bottom: 32rpx; }
-.sk-title { width: 160rpx; height: 22rpx; background: #EBEBEB; border-radius: $radius-xs; margin: 0 0 12rpx; }
+.sk-group { margin-bottom: 40rpx; }
+.sk-title { width: 160rpx; height: 22rpx; background: #EBEBEB; border-radius: $radius-xs; margin: 0 0 16rpx; }
 .sk-card { background: $bg-card; border: 1rpx solid $border-glass;
   border-radius: $radius-xl; padding: 8rpx $sp-4; }
 .sk-row { height: 40rpx; background: $bg-fill; border-radius: $radius-xs; margin: 20rpx 0; }
 
-/* 分组 */
-.menu-group { margin-bottom: 32rpx; }
+/* ===== 分组：编辑式眉标 =====
+   分组标题不用「纯灰小字」，而是编号 + 名称 + 一条通栏细线，
+   像「刊物栏目目录」——设置项再多也是一份被排过版的目录。 */
+.menu-group { margin-bottom: 40rpx; }
 .group-title {
-  display: block;
-  font-size: 22rpx;
-  font-weight: 700;
-  color: #888888;
-  padding: 0 0 16rpx;
-  letter-spacing: 0;
+  display: flex;
+  align-items: center;
+  gap: 14rpx;
+  padding: 0 4rpx 16rpx;
 }
+/* 编号：mono 字体 + 极浅黑，是高级排版物目录页的标志 */
+.group-index {
+  font-family: $font-mono;
+  font-size: 20rpx;
+  font-weight: $weight-bold;
+  color: #C8C8C8;
+  letter-spacing: 1rpx;
+  flex-shrink: 0;
+}
+.group-title-text {
+  font-size: 24rpx;
+  font-weight: $weight-bold;
+  color: #1A1A1A;
+  letter-spacing: 1rpx;
+}
+/* 标题右侧的延伸线：把标题和卡片串成一条目视线 */
+.group-line {
+  flex: 1;
+  height: 1rpx;
+  background: #EBEBEB;
+}
+
 .menu-list {
   background: $bg-card;
   border: 1rpx solid $border-glass;
@@ -629,17 +691,38 @@ onMounted(() => {
   border-bottom: 1rpx solid #EBEBEB;
 }
 .menu-item:last-child { border-bottom: none; }
-.menu-item:active { opacity: 0.6; }
+.menu-item:active { opacity: 0.6; background: #FAFAFA; }
 .menu-item.column { flex-direction: column; align-items: stretch; }
 
 .row-lead { display: flex; align-items: center; }
-.row-icon { width: 40rpx; height: 40rpx; flex-shrink: 0; margin-right: 20rpx; }
+/* 图标块：浅灰圆角托座，线性图标坐进去。
+   原来裸图标直接排在文字前，大小 40rpx 显得飘，没有「被收纳」的安定感。 */
+.row-icon {
+  width: 64rpx;
+  height: 64rpx;
+  border-radius: $radius-md;
+  background: #F5F5F5;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-right: 20rpx;
+}
+.row-icon-img {
+  width: 32rpx;
+  height: 32rpx;
+}
 .menu-text-wrap { flex: 1; display: flex; flex-direction: column; min-width: 0; }
 .menu-text { font-size: 28rpx; color: #1A1A1A; font-weight: 500; }
 .menu-text.danger { color: #1A1A1A; font-weight: 700; }
-.menu-desc { font-size: 22rpx; color: #888888; margin-top: 4rpx; line-height: 1.4; }
+.menu-desc { font-size: 22rpx; color: #888888; margin-top: 6rpx; line-height: 1.4; }
 .menu-extra-text { font-size: 24rpx; color: #888888; flex-shrink: 0; }
 .menu-arrow { font-size: 32rpx; color: #C8C8C8; flex-shrink: 0; font-weight: 300; }
+
+/* 危险项：图标块染一层极浅暖灰底 + 红色图标，是「请留意」的克制暗示。
+   不用红色文字或红边框——太重会显得像误触警告。 */
+.danger-item .row-icon { background: #FBEFEE; }
+.danger-item .row-icon-img { filter: none; }
 
 /* 字号选择 */
 .font-options { display: flex; gap: 16rpx; margin-top: 20rpx; }

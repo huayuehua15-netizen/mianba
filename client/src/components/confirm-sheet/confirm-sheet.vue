@@ -1,0 +1,227 @@
+<template>
+  <!-- 危险操作确认抽屉：替代注销账号原来的「两个原生 showModal 连环弹」。
+       原生弹窗的问题：①两弹连击、体验生硬；②一段长文字不可扫读；
+       ③红色确认键与 app 黑白语言脱节。
+       本组件用清单式列出「会删掉什么」+ 勾选确认 + 郑重的确认按钮。 -->
+  <view v-if="visible" class="cs-mask" @click="onCancel">
+    <view class="cs-sheet" @click.stop>
+      <view class="cs-handle"></view>
+
+      <view class="cs-head">
+        <text class="cs-title">{{ title }}</text>
+        <text class="cs-desc">{{ desc }}</text>
+      </view>
+
+      <!-- 清单：把「会删什么」逐条列出，比一段长文字可扫读得多 -->
+      <view class="cs-list" v-if="items?.length">
+        <view class="cs-item" v-for="(t, i) in items" :key="i">
+          <text class="cs-dot"></text>
+          <text class="cs-item-text">{{ t }}</text>
+        </view>
+      </view>
+
+      <!-- 勾选确认：必须主动勾选才允许提交，是「确认键」之外的二次门槛。
+           高危操作只用一个按钮确认太轻，连环弹窗又太烦——勾选是中间解 -->
+      <view class="cs-check" hover-class="cs-check-press" @click="checked = !checked">
+        <view class="cs-box" :class="{ on: checked }">
+          <view class="cs-box-fill" v-if="checked"></view>
+        </view>
+        <text class="cs-check-text">{{ checkLabel }}</text>
+      </view>
+
+      <view class="cs-actions">
+        <view class="cs-btn cs-btn-cancel" hover-class="hover-press" @click="onCancel">取消</view>
+        <view
+          class="cs-btn cs-btn-danger"
+          :class="{ ready: checked }"
+          hover-class="hover-press"
+          @click="onConfirm"
+        >{{ confirmText }}</view>
+      </view>
+    </view>
+  </view>
+</template>
+
+<script setup>
+import { ref, watch } from 'vue'
+
+const props = defineProps({
+  visible: { type: Boolean, default: false },
+  title: { type: String, default: '确认操作' },
+  desc: { type: String, default: '' },
+  items: { type: Array, default: () => [] },
+  checkLabel: { type: String, default: '我已了解后果' },
+  confirmText: { type: String, default: '确认' }
+})
+const emit = defineEmits(['confirm', 'cancel', 'update:visible'])
+
+const checked = ref(false)
+
+// 每次打开都重置勾选：上次勾过不能带到这次，危险操作必须每次重新确认
+watch(() => props.visible, (v) => { if (v) checked.value = false })
+
+const onConfirm = () => {
+  if (!checked.value) return
+  emit('confirm')
+}
+const onCancel = () => emit('update:visible', false)
+</script>
+
+<style lang="scss" scoped>
+/* 遮罩：盖住全页，点击空白处取消 */
+.cs-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  background: rgba(26, 26, 26, 0.45);
+  display: flex;
+  align-items: flex-end;
+  animation: csFade $motion-base $ease-out both;
+}
+@keyframes csFade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+/* 抽屉：白底大圆角顶角，从底部滑入 */
+.cs-sheet {
+  width: 100%;
+  background: #FFFFFF;
+  border-radius: $radius-2xl $radius-2xl 0 0;
+  padding: 20rpx 48rpx calc(40rpx + env(safe-area-inset-bottom));
+  box-sizing: border-box;
+  box-shadow: 0 -12rpx 40rpx rgba(0, 0, 0, 0.14);
+  animation: csUp 0.3s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+@keyframes csUp {
+  from { transform: translateY(100%); }
+  to { transform: translateY(0); }
+}
+.cs-handle {
+  width: 64rpx;
+  height: 8rpx;
+  border-radius: $radius-pill;
+  background: #E0E0E0;
+  margin: 0 auto 28rpx;
+}
+
+.cs-head { margin-bottom: 28rpx; }
+.cs-title {
+  display: block;
+  font-size: 36rpx;
+  font-weight: 900;
+  color: #1A1A1A;
+  line-height: 1.2;
+  letter-spacing: -1rpx;
+  margin-bottom: 12rpx;
+}
+.cs-desc {
+  display: block;
+  font-size: 26rpx;
+  color: #888888;
+  line-height: 1.6;
+}
+
+/* 清单 */
+.cs-list {
+  background: $bg-fill;
+  border-radius: $radius-md;
+  padding: 24rpx 28rpx;
+  margin-bottom: 28rpx;
+}
+.cs-item {
+  display: flex;
+  align-items: flex-start;
+}
+.cs-item + .cs-item { margin-top: 16rpx; }
+.cs-dot {
+  width: 8rpx;
+  height: 8rpx;
+  border-radius: 50%;
+  background: #1A1A1A;
+  flex-shrink: 0;
+  margin-right: 16rpx;
+  margin-top: 12rpx;
+}
+.cs-item-text {
+  flex: 1;
+  font-size: 26rpx;
+  color: #1A1A1A;
+  line-height: 1.6;
+}
+
+/* 勾选确认 */
+.cs-check {
+  display: flex;
+  align-items: flex-start;
+  padding: 8rpx 0;
+  margin-bottom: 28rpx;
+}
+.cs-check-press { opacity: 0.6; }
+.cs-box {
+  width: 40rpx;
+  height: 40rpx;
+  border-radius: 12rpx;
+  border: 2rpx solid #C8C8C8;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-right: 16rpx;
+  margin-top: 2rpx;
+  box-sizing: border-box;
+  transition: background 0.2s ease, border-color 0.2s ease;
+}
+.cs-box.on {
+  background: #1A1A1A;
+  border-color: #1A1A1A;
+}
+/* 对勾：两条边拼出 L 形 */
+.cs-box-fill {
+  width: 18rpx;
+  height: 10rpx;
+  border-left: 3rpx solid #FFFFFF;
+  border-bottom: 3rpx solid #FFFFFF;
+  transform: rotate(-45deg) translateY(-2rpx);
+}
+.cs-check-text {
+  flex: 1;
+  font-size: 26rpx;
+  color: #1A1A1A;
+  line-height: 1.6;
+  font-weight: 500;
+}
+
+/* 操作按钮 */
+.cs-actions {
+  display: flex;
+  gap: 20rpx;
+}
+.cs-btn {
+  flex: 1;
+  height: 96rpx;
+  border-radius: $radius-btn;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 30rpx;
+  font-weight: 700;
+  box-sizing: border-box;
+}
+.cs-btn-cancel {
+  background: $bg-fill;
+  color: #1A1A1A;
+}
+/* 危险确认：未勾选时是浅灰禁用态，勾选后才升黑——
+   「变黑」本身就是「你刚授权了这个危险操作」的视觉确认 */
+.cs-btn-danger {
+  background: $bg-fill-strong;
+  color: #888888;
+  transition: background 0.25s $ease-out, color 0.25s $ease-out, box-shadow 0.25s $ease-out;
+}
+.cs-btn-danger.ready {
+  background: #1A1A1A;
+  color: #FFFFFF;
+  box-shadow: 0 8rpx 20rpx rgba(26, 26, 26, 0.22);
+}
+</style>

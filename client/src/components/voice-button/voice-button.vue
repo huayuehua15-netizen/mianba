@@ -200,17 +200,20 @@ defineExpose({ isRecording })
 </script>
 
 <style lang="scss" scoped>
-/* 语音按钮：浅键 + 墨黑声波柱（空闲）→ 黑键 + 白柱（录音）。
+/* 语音按钮：凸起白键 + 墨黑声波柱（空闲）→ 黑键 + 白柱（录音）。
  * 设计取舍（多轮返工后定稿）：
  *  - 纯黑满宽 = "黑洞"，60% 是空黑，砸在白色输入栏里又重又闷（用户实锤丑）
- *  - 浅底 + 灰柱 = 对比不足，柱子像死的
- *  - 正解：空闲用浅键（$bg-fill）配**墨黑**声波柱——单色体系里墨对浅对比最足、
+ *  - 纯浅底 + 灰柱 = 对比不足，柱子像死的
+ *  - 正解：空闲用白键渐变配**墨黑**声波柱——单色体系里墨对浅对比最足、
  *    又保持轻盈；录音/识别才反转黑键白柱，状态切换一眼可辨。
- * 黑键材质（渐变 + 内亮边 + 落影）与发送键激活态、首页主按钮同语言。 */
+ * 白键材质（渐变 + 顶内亮边 + 贴地投影）与面试页模式钮/发送键同语言：
+ * 输入栏里所有按键是「凸」的，字段是「凹」的。 */
 .voice-btn {
   width: 100%;
-  height: 80rpx;
-  background: $bg-fill;
+  /* 与面试页 composer 的文本域/发送键同高（76rpx）：文字/语音模式切换时
+     输入栏总高不变，左右按键高度一致，不会一边高一边矮 */
+  height: 76rpx;
+  background: linear-gradient(180deg, #FFFFFF 0%, #F4F4F4 100%);
   color: $ink;
   border: 1rpx solid rgba(26, 26, 26, 0.08);
   border-radius: $radius-md;
@@ -219,9 +222,10 @@ defineExpose({ isRecording })
   justify-content: center;
   gap: 20rpx;
   box-shadow:
-    inset 0 1rpx 0 rgba(255, 255, 255, 0.6),
-    0 2rpx 6rpx rgba(26, 26, 26, 0.05);
-  transition: background-color $motion-fast $ease-out,
+    inset 0 1rpx 0 rgba(255, 255, 255, 1),
+    0 1rpx 3rpx rgba(26, 26, 26, 0.10),
+    0 3rpx 10rpx rgba(26, 26, 26, 0.06);
+  transition: background $motion-fast $ease-out,
               color $motion-fast $ease-out,
               transform $motion-fast $ease-out,
               border-color $motion-fast $ease-out,
@@ -253,7 +257,7 @@ defineExpose({ isRecording })
   display: flex;
   align-items: center;
   gap: 8rpx;
-  height: 52rpx;
+  height: 44rpx;
   flex-shrink: 0;
 }
 .wave-bar {
@@ -263,13 +267,13 @@ defineExpose({ isRecording })
   transform-origin: center;
   animation: waveBreath 2.4s cubic-bezier(0.4, 0, 0.2, 1) infinite;
 }
-.wave-bar:nth-child(1) { height: 16rpx; opacity: 0.45; animation-delay: 0s; }
-.wave-bar:nth-child(2) { height: 28rpx; opacity: 0.60; animation-delay: 0.18s; }
-.wave-bar:nth-child(3) { height: 40rpx; opacity: 0.80; animation-delay: 0.36s; }
-.wave-bar:nth-child(4) { height: 52rpx; opacity: 1;    animation-delay: 0.54s; }
-.wave-bar:nth-child(5) { height: 40rpx; opacity: 0.80; animation-delay: 0.36s; }
-.wave-bar:nth-child(6) { height: 28rpx; opacity: 0.60; animation-delay: 0.18s; }
-.wave-bar:nth-child(7) { height: 16rpx; opacity: 0.45; animation-delay: 0s; }
+.wave-bar:nth-child(1) { height: 14rpx; opacity: 0.45; animation-delay: 0s; }
+.wave-bar:nth-child(2) { height: 24rpx; opacity: 0.60; animation-delay: 0.18s; }
+.wave-bar:nth-child(3) { height: 34rpx; opacity: 0.80; animation-delay: 0.36s; }
+.wave-bar:nth-child(4) { height: 44rpx; opacity: 1;    animation-delay: 0.54s; }
+.wave-bar:nth-child(5) { height: 34rpx; opacity: 0.80; animation-delay: 0.36s; }
+.wave-bar:nth-child(6) { height: 24rpx; opacity: 0.60; animation-delay: 0.18s; }
+.wave-bar:nth-child(7) { height: 14rpx; opacity: 0.45; animation-delay: 0s; }
 
 /* 录音/识别中：柱子提速、幅度拉满、透明度统一 */
 .voice-btn.recording .wave-bar,

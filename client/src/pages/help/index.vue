@@ -18,10 +18,10 @@
         <text class="page-head-meta">先看看常见问题，不行就直接找我们</text>
       </view>
 
-      <!-- 快捷联系入口 -->
+      <!-- 快捷联系入口：一张卡里两个入口，共用描边与圆角，避免两张零散小卡 -->
       <view class="quick-actions">
         <button class="qa-item" open-type="contact" hover-class="hover-press">
-          <view class="qa-icon"><image class="qa-icon-img" :src="ICONS['help-circle']" mode="aspectFit" /></view>
+          <view class="qa-icon"><image class="qa-icon-img" :src="ICONS['help-circle-white']" mode="aspectFit" /></view>
           <view class="qa-info">
             <text class="qa-title">联系微信客服</text>
             <text class="qa-desc">人工在线，工作日 9:00 - 21:00</text>
@@ -29,7 +29,7 @@
           <text class="qa-arrow">›</text>
         </button>
         <button class="qa-item" open-type="feedback" hover-class="hover-press">
-          <view class="qa-icon"><image class="qa-icon-img" :src="ICONS['edit-pen']" mode="aspectFit" /></view>
+          <view class="qa-icon"><image class="qa-icon-img" :src="ICONS['edit-pen-white']" mode="aspectFit" /></view>
           <view class="qa-info">
             <text class="qa-title">意见反馈</text>
             <text class="qa-desc">填写问卷，帮我们做得更好</text>
@@ -40,18 +40,43 @@
 
       <!-- 常见问题 -->
       <view class="faq-group">
-        <text class="group-title">常见问题</text>
+        <view class="group-title">
+          <text class="group-index">FAQ</text>
+          <text class="group-title-text">常见问题</text>
+          <view class="group-line"></view>
+        </view>
         <view class="faq-list">
-          <view v-for="(item, idx) in faqs" :key="idx" class="faq-item" @click="toggle(idx)">
+          <view v-for="(item, idx) in faqs" :key="idx" class="faq-item" :class="{ 'is-open': openIdx === idx }" @click="toggle(idx)">
             <view class="faq-q">
+              <!-- 序号：mono 编号，把问题列表排成「目录」 -->
+              <text class="faq-q-index">{{ String(idx + 1).padStart(2, '0') }}</text>
               <text class="faq-q-text">{{ item.q }}</text>
-              <image class="faq-toggle" :src="openIdx === idx ? ICONS['minus'] : ICONS['plus']" mode="aspectFit" />
+              <!-- 展开钮：收起是描边圆 + 黑加号，展开是黑材质圆 + 白减号，
+                   状态变化有明确的形态反馈，不只是图标换一个 -->
+              <view class="faq-toggle" :class="{ on: openIdx === idx }">
+                <image
+                  class="faq-toggle-icon"
+                  :src="openIdx === idx ? ICONS['minus-white'] : ICONS['plus']"
+                  mode="aspectFit"
+                />
+              </view>
             </view>
-            <!-- 答案：背景/圆角/内边距放在 view 上（block），text 只管文字。
+            <!-- 答案：不套卡、不加竖线、不做凹陷。就是缩进的文字本身，
+                 上方一条 hairline 与问题分开。克制即质感。
+                 背景/圆角/内边距放在 view 上（block），text 只管文字。
                  text 是 inline，若把 padding 挂在它身上，垂直 padding 不撑开行盒，
-                 文字会上下溢出被裁 —— 上一版就是这么坏的。 -->
-            <view class="faq-a" v-if="openIdx === idx">
-              <text class="faq-a-text">{{ item.a }}</text>
+                 文字会上下溢出被裁 —— 上一版就是这么坏的。
+                 展开/收起：常驻 DOM + 内联 style 驱动 max-height/opacity 过渡。
+                 不用 class 切换：小程序里同一渲染周期内「A 去 class + B 加 class」
+                 时，渲染层常跳过过渡直接设终值——切问题时旧答案会"啪"地消失。
+                 内联 style 每次都触发样式重算，收起就有过渡了。 -->
+            <view
+              class="faq-a-wrap"
+              :style="{ maxHeight: openIdx === idx ? '600rpx' : '0', opacity: openIdx === idx ? 1 : 0 }"
+            >
+              <view class="faq-a">
+                <text class="faq-a-text">{{ item.a }}</text>
+              </view>
             </view>
           </view>
         </view>
@@ -169,13 +194,13 @@ const navBarStyle = computed(() => ({
   margin-top: 12rpx;
 }
 
-/* 快捷联系入口 */
+/* 快捷联系入口：一张卡里两个入口，黑材质图标块是深色点睛 */
 .quick-actions {
   background: $bg-card;
   border: 1rpx solid $border-glass;
   border-radius: $radius-xl;
   overflow: hidden;
-  margin-bottom: 32rpx;
+  margin-bottom: 44rpx;
 }
 .qa-item {
   transition: opacity $motion-fast $ease-out, transform $motion-fast $ease-out, background-color $motion-fast $ease-out;
@@ -194,7 +219,8 @@ const navBarStyle = computed(() => ({
 .qa-item:first-child { border-radius: $radius-xl $radius-xl 0 0; }
 .qa-item:last-child { border-bottom: none; border-radius: 0 0 $radius-xl $radius-xl; }
 .qa-item::after { border: none; }
-.qa-item:active { opacity: 0.6; }
+.qa-item:active { opacity: 0.6; background: #FAFAFA; }
+/* 图标块：黑材质托座 + 白色图标，与全站深色点睛语言一致 */
 .qa-icon {
   width: 80rpx;
   height: 80rpx;
@@ -204,22 +230,43 @@ const navBarStyle = computed(() => ({
   justify-content: center;
   margin-right: 20rpx;
   flex-shrink: 0;
-  background: $bg-fill;
+  background: linear-gradient(180deg, #333333 0%, #161616 100%);
+  box-shadow:
+    inset 0 0 0 1rpx rgba(255, 255, 255, 0.13),
+    inset 0 2rpx 0 rgba(255, 255, 255, 0.28);
 }
-.qa-icon-img { width: 40rpx; height: 40rpx; }
+.qa-icon-img { width: 38rpx; height: 38rpx; }
 .qa-info { flex: 1; display: flex; flex-direction: column; min-width: 0; }
 .qa-title { font-size: 30rpx; font-weight: 700; color: #1A1A1A; }
 .qa-desc { font-size: 22rpx; color: #888888; margin-top: 6rpx; }
 .qa-arrow { font-size: 32rpx; color: #C8C8C8; flex-shrink: 0; font-weight: 300; }
 
 .faq-group { margin-bottom: 28rpx; }
+/* 分组标题：mono 眉标 + 延伸线（与设置页同语言） */
 .group-title {
-  display: block;
+  display: flex;
+  align-items: center;
+  gap: 14rpx;
+  padding: 0 4rpx 16rpx;
+}
+.group-index {
+  font-family: $font-mono;
+  font-size: 20rpx;
+  font-weight: $weight-bold;
+  color: #C8C8C8;
+  letter-spacing: 1rpx;
+  flex-shrink: 0;
+}
+.group-title-text {
   font-size: 24rpx;
-  font-weight: $weight-semibold;
-  color: $text-3;
-  padding: 0 0 $sp-2;
-  letter-spacing: 0;
+  font-weight: $weight-bold;
+  color: #1A1A1A;
+  letter-spacing: 1rpx;
+}
+.group-line {
+  flex: 1;
+  height: 1rpx;
+  background: #EBEBEB;
 }
 .faq-list {
   background: $bg-card;
@@ -230,13 +277,28 @@ const navBarStyle = computed(() => ({
 .faq-item {
   padding: $sp-4;
   border-bottom: 1rpx solid $border-glass;
-  transition: opacity $motion-fast $ease-out;
+  transition: opacity $motion-fast $ease-out, background-color $motion-fast $ease-out;
 }
 .faq-item:first-child { border-radius: $radius-xl $radius-xl 0 0; }
 .faq-item:last-child { border-bottom: none; border-radius: 0 0 $radius-xl $radius-xl; }
 .faq-item:active { opacity: 0.6; }
+/* 展开项：整行底色微沉，状态变化可被余光感知 */
+.faq-item.is-open { background: #FAFAFA; }
 
-.faq-q { display: flex; align-items: center; justify-content: space-between; }
+.faq-q { display: flex; align-items: center; }
+/* mono 序号：问题列表排成「目录」的质感来源。
+   展开时序号变深——「这一条正开着」用最轻的手段提示 */
+.faq-q-index {
+  font-family: $font-mono;
+  font-size: 20rpx;
+  font-weight: $weight-bold;
+  color: #C8C8C8;
+  margin-right: 16rpx;
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+  transition: color $motion-fast $ease-out;
+}
+.faq-item.is-open .faq-q-index { color: $ink; }
 .faq-q-text {
   font-size: 28rpx;
   color: $ink;
@@ -244,26 +306,65 @@ const navBarStyle = computed(() => ({
   flex: 1;
   padding-right: $sp-3;
   line-height: 1.45;
+  /* 展开时问题加粗：读者扫到「哪条开着」不需要看图标 */
+  transition: font-weight $motion-fast $ease-out;
 }
-/* 展开/折叠符号：SVG 图标。图标在 24 网格里主体约 19，
-   故容器取 34rpx 时视觉尺寸约 27rpx，与原来 36rpx 的 "+" 字重相当。 */
-.faq-toggle { width: 34rpx; height: 34rpx; flex-shrink: 0; }
+.faq-item.is-open .faq-q-text { font-weight: $weight-bold; }
 
-/* 答案块：白底从灰卡里"浮"出来 —— 这是参考 APP 常见的内容区做法。
-   圆角必须小于外层卡片的 48rpx，否则嵌套圆角会互相打架（上一版用 48rpx
-   在 #FAFAFA 卡里看起来像"卡中卡"）。 */
+/* 展开钮：从「裸图标」升级为有形态的圆钮。
+   收起 = 描边圆 + 黑加号（安静的存在）；展开 = 黑材质圆 + 白减号（状态锚点）。
+   图标在 24 网格里主体约 19，容器 48rpx 时视觉尺寸约 24rpx。 */
+.faq-toggle {
+  width: 48rpx;
+  height: 48rpx;
+  border-radius: 50%;
+  border: 1rpx solid rgba(26, 26, 26, 0.10);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  box-sizing: border-box;
+  transition: background 0.24s $ease-out, border-color 0.24s $ease-out, box-shadow 0.24s $ease-out;
+}
+.faq-toggle-icon { width: 24rpx; height: 24rpx; display: block; }
+.faq-toggle.on {
+  background: linear-gradient(180deg, #333333 0%, #161616 100%);
+  border-color: transparent;
+  box-shadow:
+    inset 0 0 0 1rpx rgba(255, 255, 255, 0.13),
+    inset 0 2rpx 0 rgba(255, 255, 255, 0.30),
+    0 3rpx 8rpx rgba(26, 26, 26, 0.20);
+}
+
+/* 答案展开/收起：常驻 DOM，max-height 由内联 style 驱动（见模板注释）。
+   高度上限 600rpx 覆盖最长答案（实测最长约 7 行 ≈ 330rpx，余量充足）；
+   上限不能过大，否则收起时「高度从 600 走到实际内容高度」这段不可见位移
+   会吃掉前半段过渡，观感像卡一下才动。透明度同步过渡，避免文字边缘先暴露。
+   收起时透明度先走完（0.24s < 0.34s），文字淡出后高度再合拢，更干净。 */
+.faq-a-wrap {
+  max-height: 0;
+  opacity: 0;
+  overflow: hidden;
+  transition:
+    max-height 0.34s cubic-bezier(0.22, 0.61, 0.36, 1),
+    opacity 0.24s ease-out;
+}
+
+/* 答案：不套卡、不加竖线、不做凹陷——克制即质感。
+   一条 hairline 分开问与答，缩进与问题文字起点对齐，
+   剩下的全交给排版：字号小一档、行高放松、颜色退一档。
+   层级靠「问题在上、粗体；答案在下、更轻」的自然阅读顺序承担。 */
 .faq-a {
-  margin-top: $sp-3;
-  background: $bg-fill;
-  border-radius: $radius-md;
-  padding: $sp-3;
-  animation: fadeUp $motion-base $ease-out both;
+  margin-top: 20rpx;
+  margin-left: 36rpx;
+  padding-top: 20rpx;
+  border-top: 1rpx solid #EBEBEB;
 }
 .faq-a-text {
   display: block;
   font-size: 26rpx;
-  color: $text-2;
-  line-height: 1.75;
+  color: #595959;
+  line-height: 1.8;
 }
 
 </style>

@@ -8,14 +8,17 @@
       </view>
     </view>
 
-    <!-- 新建按钮：v9 规范 .btn -->
-    <view class="btn btn-primary add-btn" hover-class="hover-press" @click="showAdd = true">+ 新建题目组</view>
+    <!-- 新建按钮：黑材质主按钮 + 受光内亮边 -->
+    <view class="add-btn" hover-class="hover-press" @click="showAdd = true">
+      <text class="add-btn-text">+ 新建题目组</text>
+    </view>
 
     <!-- 列表 -->
     <view class="list" v-if="list.length > 0">
-      <view class="item glass-panel anim-in" :class="'d' + (Math.min(idx + 1, 6))" v-for="(item, idx) in list" :key="idx">
+      <view class="item anim-in" :class="'d' + (Math.min(idx + 1, 6))" v-for="(item, idx) in list" :key="idx">
         <view class="item-head">
-          <text class="item-name serif">{{ item.position_name }}</text>
+          <view class="item-badge"><text class="item-badge-text">{{ String(idx + 1).padStart(2, '0') }}</text></view>
+          <text class="item-name">{{ item.position_name }}</text>
           <text class="item-count">{{ item.questions.length }}道题</text>
         </view>
         <view class="item-actions">
@@ -27,10 +30,11 @@
 
     <empty-state v-else text="还没有自定义题目，创建一个开始练习" />
 
-    <!-- 新建弹窗：v9 风格底部弹出 -->
+    <!-- 新建弹窗：底部弹出，圆角抽屉 -->
     <view v-if="showAdd" class="mask" @click="closeAdd">
-      <view class="popup glass-panel" @click.stop>
-        <text class="popup-title serif">新建题目组</text>
+      <view class="popup" @click.stop>
+        <view class="popup-handle"></view>
+        <text class="popup-title">新建题目组</text>
         <text class="popup-label">岗位 / 场景</text>
         <input
           class="input-field popup-input"
@@ -136,6 +140,12 @@ onMounted(loadData)
 }
 .page::before { display: none; }
 
+/* 抽屉入场：从底部滑入，缓出不弹跳（全局未定义，页内补） */
+@keyframes sheetUp {
+  from { transform: translateY(100%); opacity: 0.6; }
+  to   { transform: translateY(0); opacity: 1; }
+}
+
 /* 页头 */
 .page-head { margin-bottom: 32rpx; }
 .page-head-title {
@@ -153,8 +163,26 @@ onMounted(loadData)
   color: #888888;
 }
 
-/* 新建按钮 */
-.add-btn { margin-bottom: 24rpx; }
+/* 新建按钮：黑材质主按钮，受光内亮边 + 落影，比扁平黑多出「切削感」 */
+.add-btn {
+  height: 96rpx;
+  margin-bottom: 24rpx;
+  border-radius: $radius-btn;
+  background: #1A1A1A;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow:
+    inset 0 1rpx 0 rgba(255, 255, 255, 0.16),
+    0 12rpx 28rpx rgba(26, 26, 26, 0.20);
+  transition: opacity $motion-fast $ease-out, transform $motion-fast $ease-out;
+}
+.add-btn:active { opacity: 0.78; transform: scale(0.975); }
+.add-btn-text {
+  font-size: 30rpx;
+  font-weight: $weight-bold;
+  color: #FFFFFF;
+}
 
 /* 列表 */
 .list { display: flex; flex-direction: column; gap: 16rpx; }
@@ -162,9 +190,28 @@ onMounted(loadData)
   border-radius: $radius-xl; }
 .item-head {
   display: flex;
-  justify-content: space-between;
-  align-items: baseline;
+  align-items: center;
   margin-bottom: 20rpx;
+}
+/* mono 序号徽章：黑方块 + 白字，与全站深色点睛语言一致 */
+.item-badge {
+  width: 48rpx;
+  height: 48rpx;
+  border-radius: 12rpx;
+  background: #1A1A1A;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-right: 16rpx;
+}
+.item-badge-text {
+  font-family: $font-mono;
+  font-size: 20rpx;
+  font-weight: $weight-bold;
+  color: #FFFFFF;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
 }
 .item-name {
   font-size: 32rpx;
@@ -204,13 +251,24 @@ onMounted(loadData)
   display: flex;
   align-items: flex-end;
   z-index: 100;
+  animation: fadeUp $motion-base $ease-out both;
 }
 .popup {
   width: 100%;
   background: #FFFFFF;
-  border-radius: $radius-xl 40rpx 0 0;
-  padding: 40rpx 48rpx calc(40rpx + env(safe-area-inset-bottom));
+  border-radius: $radius-2xl $radius-2xl 0 0;
+  padding: 20rpx 48rpx calc(40rpx + env(safe-area-inset-bottom));
   box-sizing: border-box;
+  box-shadow: 0 -12rpx 40rpx rgba(0, 0, 0, 0.12);
+  animation: sheetUp $motion-base $ease-out both;
+}
+/* 抽屉顶部的小把手：比标题更先告诉用户「这是个可下滑关闭的抽屉」 */
+.popup-handle {
+  width: 64rpx;
+  height: 8rpx;
+  border-radius: $radius-pill;
+  background: #E0E0E0;
+  margin: 0 auto 24rpx;
 }
 .popup-title {
   font-size: 36rpx;
@@ -219,6 +277,7 @@ onMounted(loadData)
   display: block;
   margin-bottom: 28rpx;
   line-height: 1.2;
+  letter-spacing: -1rpx;
 }
 .popup-label {
   display: block;

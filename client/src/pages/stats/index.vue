@@ -64,7 +64,11 @@
 
     <!-- 能力雷达 -->
     <view class="section">
-      <text class="section-title">能力雷达</text>
+      <view class="section-head">
+        <text class="section-index">01</text>
+        <text class="section-title">能力雷达</text>
+        <view class="section-line"></view>
+      </view>
       <view class="card">
         <score-radar :scores="radarData" />
       </view>
@@ -74,7 +78,11 @@
          但空态文案必须说清是「没练过」还是「练过但太久」——否则用户看着
          上面的平均分有值、这里却说「暂无数据」，会以为是 bug。 -->
     <view class="section">
-      <text class="section-title">分数趋势 · 近30天</text>
+      <view class="section-head">
+        <text class="section-index">02</text>
+        <text class="section-title">分数趋势 · 近30天</text>
+        <view class="section-line"></view>
+      </view>
       <view class="card">
         <echart v-if="trendOption" :option="trendOption" :height="300" />
         <view v-else class="empty">{{ trendEmptyText }}</view>
@@ -83,7 +91,11 @@
 
     <!-- 练习日历 -->
     <view class="section">
-      <text class="section-title">练习日历 · {{ heatmapRangeLabel }}</text>
+      <view class="section-head">
+        <text class="section-index">03</text>
+        <text class="section-title">练习日历 · {{ heatmapRangeLabel }}</text>
+        <view class="section-line"></view>
+      </view>
       <view class="card">
         <calendar-heatmap :data="heatmapData" :weeks="8" />
         <view v-if="!hasHeatmapData" class="empty-sub">还没有练习记录，开始一场面试点亮日历吧</view>
@@ -120,7 +132,15 @@ try {
   statusBar.value = win.statusBarHeight || 44
 } catch (e) {}
 
-const loadData = async () => {
+// onShow 节流：tab 页常驻，切来切去反复触发 onShow。1.5 秒内不重发，
+// 且 fetchStats 自身也带短时去重，双重避免与别的 tab 请求挤占并发上限。
+let lastLoadAt = 0
+let hasLoaded = false
+const loadData = async (force = false) => {
+  const now = Date.now()
+  if (!force && hasLoaded && now - lastLoadAt < 1500) return
+  lastLoadAt = now
+  hasLoaded = true
   loadError.value = false
   // 未登录（主动退出过）：给登录引导而不是全 0 假数据（那会让用户以为数据丢了）
   if (!userStore.isLoggedIn) {
@@ -130,7 +150,7 @@ const loadData = async () => {
   }
   needLogin.value = false
   try {
-    stats.value = await userStore.fetchStats()
+    stats.value = await userStore.fetchStats(force)
     // fetchStats 失败不抛错（内部吞掉只返回 null）→ 显式判空进错误态
     if (!stats.value) loadError.value = true
   } catch (e) { loadError.value = true }
@@ -176,8 +196,8 @@ const hasHeatmapData = computed(() => Object.keys(heatmapData.value).length > 0)
 // 同 trendRangeLabel：后端回退全部历史时标「全部记录」，标题与数据必须一致
 const heatmapRangeLabel = computed(() => stats.value?.heatmap_range || '近90天')
 
-onShow(loadData)
-onPullDownRefresh(async () => { await loadData(); uni.stopPullDownRefresh() })
+onShow(() => loadData())
+onPullDownRefresh(async () => { await loadData(true); uni.stopPullDownRefresh() })
 
 /* ===== 平均分主角卡 =====
  * 段位线：S 90 / A 80 / B 70 / C 60，与报告页、个人页的等级定义保持一致。
@@ -327,6 +347,7 @@ watch(avgScore, (v) => {
   line-height: 0.95;
   letter-spacing: -2rpx;
   font-variant-numeric: tabular-nums;
+  font-family: $font-mono;
 }
 .hero-unit {
   font-size: 24rpx;
@@ -362,15 +383,18 @@ watch(avgScore, (v) => {
 .strip {
   display: flex;
   align-items: stretch;
-  padding: 4rpx 0 0;
+  background: $bg-card;
+  border: 1rpx solid $border-glass;
+  border-radius: $radius-xl;
+  padding: 8rpx 0;
 }
 .strip-cell {
   flex: 1;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 8rpx;
-  padding: 12rpx 4rpx;
+  gap: 10rpx;
+  padding: 16rpx 4rpx;
 }
 .strip-cell + .strip-cell {
   border-left: 1rpx solid $border-glass;
@@ -386,6 +410,7 @@ watch(avgScore, (v) => {
   color: $ink;
   line-height: 1;
   font-variant-numeric: tabular-nums;
+  font-family: $font-mono;
 }
 .strip-unit {
   font-size: 20rpx;
@@ -399,13 +424,33 @@ watch(avgScore, (v) => {
 }
 
 /* 区块 */
-.section { padding: 0 0 40rpx; }
+.section { padding: 0 0 44rpx; }
+/* 分区标题：mono 编号 + 延伸线，与设置/帮助/关于/快速练习页同语言 */
+.section-head {
+  display: flex;
+  align-items: center;
+  gap: 14rpx;
+  margin-bottom: 20rpx;
+}
+.section-index {
+  font-family: $font-mono;
+  font-size: 20rpx;
+  font-weight: 700;
+  color: #C8C8C8;
+  letter-spacing: 1rpx;
+  flex-shrink: 0;
+}
 .section-title {
   font-size: 32rpx;
   font-weight: 800;
   color: #1A1A1A;
-  display: block;
-  margin-bottom: 20rpx;
+  letter-spacing: -0.5rpx;
+  flex-shrink: 0;
+}
+.section-line {
+  flex: 1;
+  height: 1rpx;
+  background: #EBEBEB;
 }
 .card {
   background: $bg-card;
