@@ -1,7 +1,4 @@
 <template>
-  <!-- page-style 动态锁定页面滚动：海报弹层打开时 page 禁止滚动，
-        关闭后恢复。不加这层，弹层背后的报告页会跟随鼠标滚轮/触摸滚动穿透（用户实锤） -->
-  <page-meta :page-style="showPoster ? 'overflow: hidden;' : ''" />
   <view class="report-page" :class="{ 'poster-open': showPoster }">
     <!-- 加载态：与面试页「生成报告」遮罩同款，跳转过来视觉无断裂；
           轮询期间一直盖住页面，直到报告就绪或轮询耗尽才露出错误态 -->
@@ -27,8 +24,15 @@
     <template v-else>
       <!-- 总分 Hero：黑材质大卡，全页视觉锚点。
            data-ink 原则：总分是成果页的绝对主角，用最强对比（反色块）让它无法被忽略；
-           与首页 Hero 同源（开始黑 → 结果黑），形成全站叙事闭环。 -->
-      <view class="score-hero">
+           与首页 Hero 同源（开始黑 → 结果黑），形成全站叙事闭环。
+           材质三件套也与首页完全一致：胶片颗粒 + 扫描光 + 溢出同心圆，
+           让「结果」也拥有「开始」那一刻的质感。 -->
+      <view class="score-hero anim-in">
+        <image class="hero-grain" src="/static/grain.png" mode="aspectFill" />
+        <view class="hero-sheen"></view>
+        <view class="hero-ring r1"></view>
+        <view class="hero-ring r2"></view>
+        <view class="hero-inner">
         <view class="hero-top">
           <text class="hero-label">本次模拟面试</text>
           <view class="hero-grade" v-if="gradeText">
@@ -49,10 +53,19 @@
           <text>用时 {{ formatDuration(interviewInfo?.duration_seconds) }}</text>
         </view>
         <text class="hero-tip" v-if="gradeTip">{{ gradeTip }}</text>
+        <!-- 降级说明：AI 全程不可用 → 一轮都没真正评上分。
+             此时绝不能显示「0 分 D 级」——那是把我们的服务故障说成用户的能力问题 -->
+        <view class="hero-degraded" v-if="scoringDegraded">
+          <text class="hero-degraded-title">本次未能完成评分</text>
+          <text class="hero-degraded-text">评分服务暂时不可用，你作答的 {{ report.unscored_rounds }} 轮未被评估。下方点评由 AI 依据对话生成，仅供参考；建议稍后重新练习一场。</text>
+        </view>
+        <!-- 部分轮次未评上分：分数仍然有效，但口径要让用户看得见 -->
+        <text class="hero-partial" v-else-if="partialUnscored">其中 {{ report.unscored_rounds }} 轮未能评分，不计入本次成绩</text>
+        </view>
       </view>
 
       <!-- 能力分析：去卡片，编辑式分组（小竖条标题），雷达图保留（已单色） -->
-      <view class="sec">
+      <view class="sec anim-in d1">
         <view class="sec-head">
           <view class="sec-mark"></view>
           <text class="sec-label">能力分析</text>
@@ -63,10 +76,13 @@
               卸载后关闭海报重新挂载，echart onMounted 会自动重绘 -->
         <score-radar v-if="!showPoster" :scores="dimensionScores" />
         <view class="dim-list">
-          <view v-for="dim in dimensionBars" :key="dim.key" class="dim-row">
+          <view v-for="(dim, idx) in dimensionBars" :key="dim.key" class="dim-row">
             <text class="dim-name">{{ dim.name }}</text>
             <view class="dim-track">
-              <view class="dim-fill" :style="{ width: dim.width }"></view>
+              <view
+                class="dim-fill"
+                :style="{ width: dim.width, animationDelay: idx * 0.06 + 's' }"
+              ></view>
             </view>
             <text class="dim-score">{{ dim.score.toFixed(1) }}</text>
           </view>
@@ -74,7 +90,7 @@
       </view>
 
       <!-- 核心优点 -->
-      <view class="sec">
+      <view class="sec anim-in d2">
         <view class="sec-head">
           <view class="sec-mark"></view>
           <text class="sec-label">核心优点</text>
@@ -89,7 +105,7 @@
       </view>
 
       <!-- 待改进：序号用描边空心数字做形态区分（不靠彩色区分），守住单色原则 -->
-      <view class="sec">
+      <view class="sec anim-in d3">
         <view class="sec-head">
           <view class="sec-mark"></view>
           <text class="sec-label">待改进</text>
@@ -104,7 +120,7 @@
       </view>
 
       <!-- Tab切换：逐题点评 / 改进建议 -->
-      <view class="sec">
+      <view class="sec anim-in d4">
         <view class="tab-bar">
           <text
             class="tab-item"
@@ -248,8 +264,21 @@ const safeScore = computed(() => {
   const s = Number(report.value?.total_score)
   return Number.isFinite(s) ? Math.round(s * 10) / 10 : null
 })
-const totalDisplay = computed(() => (safeScore.value === null ? '--' : safeScore.value))
+/* 评分降级：AI 全程不可用导致无任何真实评分（scoreService 的 scoring_degraded）。
+   此时 total_score 的 0 代表「无数据」而不是「能力差」，必须与真实 0 分区别展示 */
+const scoringDegraded = computed(() => !!report.value?.scoring_degraded)
+/* 部分轮次未评上分：分数仍由其余真实评分轮次算出，但要在页面上说明口径 */
+const partialUnscored = computed(() =>
+  !scoringDegraded.value && Number(report.value?.unscored_rounds) > 0
+)
+
+const totalDisplay = computed(() => {
+  if (scoringDegraded.value) return '—'
+  return safeScore.value === null ? '--' : safeScore.value
+})
 const gradeText = computed(() => {
+  // 降级时不显示等级徽章：没有评分就不该有等级
+  if (scoringDegraded.value) return ''
   const s = safeScore.value
   if (s === null) return report.value?.grade || ''
   if (s >= 90) return 'S'
@@ -259,6 +288,8 @@ const gradeText = computed(() => {
   return 'D'
 })
 const gradeTip = computed(() => {
+  // 降级说明由 hero-degraded 区块承担，这里不能再输出「距 C 级还差 X 分」
+  if (scoringDegraded.value) return ''
   const s = safeScore.value
   if (s === null) return ''
   if (s >= 90) return 'S 级 · 面霸水准，保持住'
@@ -405,8 +436,12 @@ onUnload(() => {
   box-sizing: border-box;
 }
 .report-page::before { display: none; }
-/* 海报弹层打开时锁死本页滚动：与 <page-meta> 的 overflow:hidden 双保险——
-    page 级管页面整体滚动，这里兜底内容容器。不设 position:fixed，避免关闭后丢失滚动位置 */
+/* 海报弹层打开时锁死本页滚动：.report-page 是页面唯一根容器，高度固定为视口高度后
+    页面无溢出内容，page 级滚动自然消失；配合海报弹层的 catchtouchmove=noop 阻止
+    真机触摸穿透。不设 position:fixed，避免关闭后丢失滚动位置。
+    注：曾用 <page-meta page-style="overflow:hidden"> 实现同效果，但 page-meta 是
+    框架特殊组件、无文件路径，无法在 usingComponents 中声明，与 lazyCodeLoading:
+    requiredComponents 冲突会报 Component is not found "wx://not-found"，故移除 */
 .report-page.poster-open {
   height: 100vh;
   overflow: hidden;
@@ -414,8 +449,12 @@ onUnload(() => {
 .loading { text-align: center; padding: 100rpx 0; color: $text-3; }
 
 /* ===== 总分 Hero：黑材质大卡，与首页 Hero 同源 =====
- * 渐变 + inset 内亮边 + 落影，三件套与首页 Hero / 配置页开始按钮完全一致。 */
+ * 渐变 + inset 内亮边 + 落影，三件套与首页 Hero / 配置页开始按钮完全一致。
+ * 质感升级：胶片颗粒（去塑料感）+ 扫描光（高级黑标志）+ 溢出同心圆（溢出几何），
+ * 与首页 Hero 一比一对应，成果页不再只是「能看」，而是「值得截图」。 */
 .score-hero {
+  position: relative;
+  overflow: hidden;
   padding: 40rpx 40rpx 36rpx;
   margin-bottom: 8rpx;
   border-radius: $radius-xl;
@@ -425,6 +464,48 @@ onUnload(() => {
     inset 0 2rpx 0 rgba(255, 255, 255, 0.30),
     0 16rpx 40rpx rgba(26, 26, 26, 0.28);
 }
+/* 胶片颗粒：白点透明图低透明度叠在黑卡上提亮成颗粒，不用 mix-blend-mode（小程序支持不稳） */
+.hero-grain {
+  position: absolute;
+  top: 0; left: 0;
+  width: 100%; height: 100%;
+  pointer-events: none;
+  z-index: 1;
+}
+/* 扫描光：斜向白色光带缓慢巡游，与首页 Hero 同节奏（8s） */
+.hero-sheen {
+  position: absolute;
+  top: -60%;
+  left: -30%;
+  width: 180rpx;
+  height: 220%;
+  pointer-events: none;
+  z-index: 2;
+  background: linear-gradient(90deg,
+    rgba(255, 255, 255, 0) 0%,
+    rgba(255, 255, 255, 0.08) 45%,
+    rgba(255, 255, 255, 0.14) 50%,
+    rgba(255, 255, 255, 0.08) 55%,
+    rgba(255, 255, 255, 0) 100%);
+  transform: rotate(20deg) translateX(-120rpx);
+  animation: heroSheen 8s $ease-out infinite;
+}
+@keyframes heroSheen {
+  0% { transform: rotate(20deg) translateX(-120rpx); }
+  55%, 100% { transform: rotate(20deg) translateX(900rpx); }
+}
+/* 溢出同心圆：从右下角溢出被卡片裁掉一半 */
+.hero-ring {
+  position: absolute;
+  border-radius: 50%;
+  border: 1rpx solid rgba(255, 255, 255, 0.10);
+  pointer-events: none;
+  z-index: 1;
+}
+.hero-ring.r1 { width: 400rpx; height: 400rpx; right: -150rpx; bottom: -200rpx; }
+.hero-ring.r2 { width: 620rpx; height: 620rpx; right: -280rpx; bottom: -330rpx; border-color: rgba(255, 255, 255, 0.05); }
+/* 内容层置于颗粒与扫描光之上，避免文字被颗粒压暗 */
+.hero-inner { position: relative; z-index: 3; }
 .hero-top {
   display: flex;
   align-items: center;
@@ -437,11 +518,14 @@ onUnload(() => {
   letter-spacing: 2rpx;
   font-weight: 600;
 }
-/* 段位徽章：描边胶囊，白字。反色块上不填实色，靠细描边保持克制 */
+/* 段位徽章：描边胶囊，白字。反色块上不填实色，靠细描边保持克制；
+   双层描边（外透明 + 内亮线）是反色卡上唯一值得加的「精密细节」 */
 .hero-grade {
   padding: 6rpx 20rpx;
   border: 1rpx solid rgba(255, 255, 255, 0.35);
   border-radius: $radius-pill;
+  box-shadow: inset 0 1rpx 0 rgba(255, 255, 255, 0.25);
+  background: rgba(255, 255, 255, 0.06);
 }
 .hero-grade-text {
   font-size: 22rpx;
@@ -498,6 +582,35 @@ onUnload(() => {
   font-weight: 600;
 }
 
+/* 降级说明：黑卡内的一小块「毛玻璃告警」，用半透明白描边区分于正文 */
+.hero-degraded {
+  margin-top: 24rpx;
+  padding: 22rpx 24rpx;
+  border-radius: $radius-md;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1rpx solid rgba(255, 255, 255, 0.18);
+}
+.hero-degraded-title {
+  display: block;
+  font-size: 26rpx;
+  font-weight: 700;
+  color: #FFFFFF;
+  margin-bottom: 8rpx;
+}
+.hero-degraded-text {
+  display: block;
+  font-size: 22rpx;
+  line-height: 1.6;
+  color: rgba(255, 255, 255, 0.68);
+}
+/* 部分轮次未评分：只做一行轻提示，不抢总分的位置 */
+.hero-partial {
+  display: block;
+  margin-top: 14rpx;
+  font-size: 22rpx;
+  color: rgba(255, 255, 255, 0.5);
+}
+
 /* ===== 编辑式分组：去掉等重玻璃盒，用小竖条标题 + 通栏细线分区 =====
  * 与配置页 / 详情页同语言：层次由留白与字重承担，不再一整页盒子套盒子。 */
 .sec {
@@ -526,7 +639,9 @@ onUnload(() => {
 .sec-empty { padding: 32rpx 0; text-align: center; }
 .sec-empty-text { font-size: 26rpx; color: $text-3; }
 
-/* ===== 维度条：细线轨道 + 黑色填充，mono 数字对齐 ===== */
+/* ===== 维度条：细线轨道 + 墨色渐变填充，mono 数字对齐 =====
+ * 质感升级：填充由纯黑改为纵向明度渐变 + 顶部内亮边（受光面），
+ * 与全站黑材质（Hero/按钮）同一套光的语言；轨道加刻度小点，仪表感。 */
 .dim-list { margin-top: 8rpx; }
 .dim-row {
   display: flex;
@@ -536,6 +651,7 @@ onUnload(() => {
 .dim-row:last-child { margin-bottom: 0; }
 .dim-name { width: 144rpx; font-size: 24rpx; color: $text-2; flex-shrink: 0; }
 .dim-track {
+  position: relative;
   flex: 1;
   height: 8rpx;
   background: #F0F0F0;
@@ -545,8 +661,16 @@ onUnload(() => {
 }
 .dim-fill {
   height: 100%;
-  background: #1A1A1A;
   border-radius: $radius-pill;
+  background: linear-gradient(180deg, #3A3A3A 0%, #1A1A1A 100%);
+  box-shadow: inset 0 1rpx 0 rgba(255, 255, 255, 0.28);
+  /* 入场：从 0 增长到目标宽度，错峰 60ms，报告「长出来」而不是「一下子摆这」 */
+  transform-origin: left center;
+  animation: dimGrow 0.7s $ease-out both;
+}
+@keyframes dimGrow {
+  from { transform: scaleX(0); opacity: 0.4; }
+  to   { transform: scaleX(1); opacity: 1; }
 }
 .dim-score {
   width: 56rpx;
@@ -609,7 +733,8 @@ onUnload(() => {
   font-weight: $weight-bold;
 }
 
-/* ===== 逐题点评：与详情页对话流同源（mono 序号 + 加粗问题 + 引述式正文） ===== */
+/* ===== 逐题点评：与详情页对话流同源语言（mono 序号 + 加粗问题 + 引述式正文） =====
+ * 质感升级：引文线由纯灰改为渐变墨线（上重下轻），与面试页 q-body 同一条线 */
 .comment-item {
   padding: 26rpx 0 24rpx;
   border-bottom: 1rpx solid #EBEBEB;
@@ -638,12 +763,23 @@ onUnload(() => {
 }
 .comment-text {
   display: block;
+  position: relative;
   font-size: 26rpx;
   color: $text-2;
   line-height: 1.7;
   word-break: break-word;
-  border-left: 2rpx solid #DCDCDC;
-  padding-left: 20rpx;
+  padding-left: 22rpx;
+}
+/* 渐变引文线：顶部 58% 不透明度向下淡到 20%，比纯灰实线更有「书写感」 */
+.comment-text::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 6rpx;
+  bottom: 6rpx;
+  width: 3rpx;
+  border-radius: 3rpx;
+  background: linear-gradient(180deg, rgba(26, 26, 26, 0.58) 0%, rgba(26, 26, 26, 0.20) 100%);
 }
 
 .suggestion-item { margin-bottom: 18rpx; }
@@ -655,11 +791,12 @@ onUnload(() => {
   line-height: 1.7;
   word-break: break-word;
 }
-/* 推荐练习：浅填充小卡，次级存在 */
+/* 推荐练习：浅填充小卡 + 发丝描边，次级存在 */
 .next-recommendation {
   margin-top: 22rpx;
   padding: 22rpx 26rpx;
   background: #FAFAFA;
+  border: 1rpx solid #EFEFEF;
   border-radius: $radius-md;
 }
 .rec-label {
