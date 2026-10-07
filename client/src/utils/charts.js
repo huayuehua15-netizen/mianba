@@ -15,13 +15,15 @@ const C_DOT = '#B4453F'
 
 /**
  * 初始化雷达图配置
+ * @param opts.showValue true 时标签下附分值（统计页开启；报告页不传 → 行为不变）
  */
-export const getRadarOption = (indicators, values) => ({
+export const getRadarOption = (indicators, values, opts = {}) => ({
   tooltip: {},
   radar: {
     indicator: indicators.map(i => ({ name: i.name, max: 10 })),
     shape: 'polygon',
     splitNumber: 5,
+    showValue: !!opts.showValue,
     axisName: { color: C_MUTED, fontSize: 12 },
     splitLine: { lineStyle: { color: C_HAIRLINE } },
     splitArea: { areaStyle: { color: ['#FFFFFF', C_FILL] } }

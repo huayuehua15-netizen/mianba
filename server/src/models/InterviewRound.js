@@ -34,6 +34,13 @@ const interviewRoundSchema = new mongoose.Schema({
   ai_feedback: { type: String },
   round_score: roundScoreSchema,
   round_comment: { type: String },
+  /* 本轮分数是否为「AI 调用失败时的兜底分」。
+     兜底分是固定 6/10 的占位值，不代表对回答的真实评价：
+       - 计入加权平均 → 报告分数被静默拉向 6 分（失真）
+       - 标注为已评分 → 报告点评与实际不符
+     因此报告生成时会尝试对这些轮次补评（见 scoreService 的 rescore），
+     补评成功则清掉本标记，补评仍失败就把该轮排除在统计之外。 */
+  score_fallback: { type: Boolean, default: false },
   created_at: { type: Date, default: Date.now }
 })
 

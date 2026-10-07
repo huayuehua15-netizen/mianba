@@ -3,7 +3,7 @@
  * 运行: npm run seed
  *
  * 导入内容：
- *   1. positions          岗位库（15 个岗位，覆盖技术/产品/运营/专升本/考研）
+ *   1. positions          岗位库（技术/产品/运营/专升本/考研，含全栈、Go、AI全栈、AI Agent、算法、运维等）
  *   2. position_questions 高频题库（每岗位 ≥20 道，通用题 + 专属题）
  */
 require('dotenv').config()

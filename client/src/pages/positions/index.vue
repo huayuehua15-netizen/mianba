@@ -4,7 +4,8 @@
     <view class="page-head">
       <view class="page-head-main">
         <text class="page-head-title">选择岗位</text>
-        <text class="page-head-meta">{{ list.length > 0 ? `共 ${list.length} 个岗位可选` : '搜索或浏览岗位' }}</text>
+        <view class="page-head-rule"></view>
+        <text class="page-head-meta">{{ list.length > 0 ? `共 ${list.length} 个岗位 · 题库 ${totalQuestions} 道` : '搜索或浏览岗位' }}</text>
       </view>
     </view>
 
@@ -46,17 +47,37 @@
         class="position-item"
         v-for="(pos, idx) in list"
         :key="pos._id"
-        hover-class="hover-press"
+        hover-class="pos-press"
         @click="selectPosition(pos)"
       >
-        <!-- 序号：mono 编辑式编号，列表排成「岗位目录」 -->
+        <!-- 序号：大号描边数字，是列表的编辑式「目录」灵魂 -->
         <text class="pos-index">{{ String(idx + 1).padStart(2, '0') }}</text>
         <view class="pos-main">
-          <text class="pos-name">{{ pos.name }}</text>
+          <view class="pos-head">
+            <text class="pos-name">{{ pos.name }}</text>
+            <!-- 题库量：必须写明「题库」，否则会与「面试轮次」混淆 ——
+                 用户看到「30题」会以为这场面试要问 30 道，实际面试默认只问 8 轮，
+                 30 是这个岗位背后可抽题的储备量 -->
+            <text class="pos-count" v-if="pos.question_count"><text class="pos-count-label">题库</text>{{ pos.question_count }}</text>
+          </view>
           <text class="pos-desc" v-if="pos.description">{{ pos.description }}</text>
+          <!-- 技能标签条：把后端 key_skills 露出来，信息密度 ↑，不再是光秃秃一行 -->
+          <view class="pos-skills" v-if="pos.key_skills && pos.key_skills.length">
+            <text
+              class="pos-skill"
+              v-for="(skill, si) in pos.key_skills.slice(0, 4)"
+              :key="si"
+            >{{ skill }}</text>
+            <text class="pos-skill pos-skill-more" v-if="pos.key_skills.length > 4">+{{ pos.key_skills.length - 4 }}</text>
+          </view>
           <view class="pos-foot">
             <text v-if="pos.category" class="pos-cat">{{ pos.category }}</text>
-            <text class="pos-arrow">›</text>
+            <view class="pos-go">
+              <view class="pos-go-line"></view>
+              <view class="pos-go-arrow">
+                <image class="pos-go-icon" :src="ICONS['arrow-up']" mode="aspectFit" />
+              </view>
+            </view>
           </view>
         </view>
       </view>
@@ -74,7 +95,7 @@
 </template>
 
 <script setup>
-import { ref, onMounted, onUnmounted } from 'vue'
+import { ref, computed, onMounted, onUnmounted } from 'vue'
 import EmptyState from '@/components/empty-state/empty-state.vue'
 import { getPositions } from '@/api/position'
 import { ICONS } from '@/utils/svg-icons'
@@ -85,6 +106,11 @@ const list = ref([])
 const loading = ref(true)
 const loadError = ref(false)
 const categories = ['全部', '技术', '产品', '运营', '市场', '专升本专业', '考研专业']
+
+/* 题量合计：纯展示用，给「这个库有多大」一个具体体感 */
+const totalQuestions = computed(() =>
+  list.value.reduce((sum, p) => sum + (Number(p.question_count) || 0), 0)
+)
 
 let inputTimer = null
 const onInput = () => {
@@ -140,11 +166,22 @@ onUnmounted(() => { if (inputTimer) clearTimeout(inputTimer) })
   letter-spacing: -2rpx;
   display: block;
 }
+/* 短规则线：编辑式页头的标志性分隔，比一条满宽细线更考究 */
+.page-head-rule {
+  width: 56rpx;
+  height: 4rpx;
+  background: #1A1A1A;
+  border-radius: 2rpx;
+  margin: 20rpx 0 16rpx;
+}
 .page-head-meta {
   display: block;
-  margin-top: 12rpx;
-  font-size: 24rpx;
-  color: #888888;
+  font-family: $font-mono;
+  font-size: 22rpx;
+  font-weight: $weight-medium;
+  color: #A6A6A6;
+  letter-spacing: 0.5rpx;
+  font-variant-numeric: tabular-nums;
 }
 
 /* 搜索框：受光内亮边 + 浅填充，比纯灰底多一层「被嵌入」的精致 */
@@ -198,38 +235,57 @@ onUnmounted(() => { if (inputTimer) clearTimeout(inputTimer) })
   gap: 16rpx;
   padding: 4rpx 0;
 }
-/* 只保留横滑必需的 flex-shrink，其余交给全局 .chip。
- * 本地原实现用 `padding: 12rpx 24rpx` 撑高、没有固定 height，
- * 高度被 line-height 撑到约 87rpx，而宽度只有约 96rpx —— 实测渲染成 100×90 的
- * 近正方形，配上 pill 圆角就成了"圆球"，而不是胶囊。
- * 全局 .chip 是 height:68rpx + padding:0 40rpx + inline-flex 居中，高度可控。 */
+/* 分类 chip：选中态由全局 .chip.active 提供（黑底白字），
+ * 本页只补一个「按下回弹」的触感，让横滑选择有按下去的实感 */
 .chip { flex-shrink: 0; }
+.chip:active { transform: scale(0.94); }
 
 /* 岗位列表 */
 .position-list {
   display: flex;
   flex-direction: column;
-  gap: 16rpx;
+  gap: 20rpx;
 }
 .position-item {
-  padding: 28rpx 28rpx 28rpx 24rpx;
+  position: relative;
+  padding: 30rpx 28rpx 26rpx 22rpx;
   display: flex;
   align-items: flex-start;
   background: $bg-card;
   border: 1rpx solid $border-glass;
   border-radius: $radius-xl;
+  overflow: hidden;
+  transition: transform 0.18s cubic-bezier(0.22, 0.61, 0.36, 1), border-color 0.18s ease;
 }
-/* mono 序号：压在卡片左侧，极浅黑几乎只是肌理 */
+/* 卡片顶部发丝高光：极浅的一道亮线，是「纸面被光扫过」的质感来源 */
+.position-item::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 24rpx;
+  right: 24rpx;
+  height: 1rpx;
+  background: linear-gradient(90deg, transparent, rgba(26, 26, 26, 0.10), transparent);
+  pointer-events: none;
+}
+.pos-press {
+  transform: scale(0.97);
+  border-color: $border-glass-strong;
+}
+/* 序号：大号描边数字 + 极浅填充兜底（-webkit-text-stroke 在部分 Android 不渲染）。
+   它是「岗位目录」的编辑式灵魂：字号逼近标题，但用描边压住自己，不抢正文 */
 .pos-index {
   font-family: $font-mono;
-  font-size: 24rpx;
-  font-weight: $weight-bold;
-  color: #C8C8C8;
-  line-height: 1.2;
-  width: 44rpx;
+  font-size: 56rpx;
+  font-weight: $weight-heavy;
+  line-height: 1;
+  width: 72rpx;
   flex-shrink: 0;
-  padding-top: 4rpx;
+  padding-top: 2rpx;
+  color: rgba(26, 26, 26, 0.07);
+  -webkit-text-stroke: 2rpx rgba(26, 26, 26, 0.20);
   font-variant-numeric: tabular-nums;
+  letter-spacing: -2rpx;
 }
 .pos-main {
   flex: 1;
@@ -237,43 +293,110 @@ onUnmounted(() => { if (inputTimer) clearTimeout(inputTimer) })
   display: flex;
   flex-direction: column;
 }
+.pos-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16rpx;
+  margin-bottom: 10rpx;
+}
 .pos-name {
-  font-size: 32rpx;
-  font-weight: 700;
-  color: #1A1A1A;
+  font-size: 34rpx;
+  font-weight: $weight-bold;
+  color: $ink;
   line-height: 1.2;
-  display: block;
-  margin-bottom: 8rpx;
+  letter-spacing: -0.5rpx;
+}
+/* 题库量：mono 数字 + 「题库」前缀。
+   前缀不能省 —— 只写「30题」会被误读成「这场面试问 30 道」 */
+.pos-count {
+  font-family: $font-mono;
+  font-size: 26rpx;
+  font-weight: $weight-bold;
+  color: $ink;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+  flex-shrink: 0;
+}
+.pos-count-label {
+  font-size: 20rpx;
+  font-weight: $weight-medium;
+  color: #A6A6A6;
+  margin-right: 6rpx;
+  font-family: inherit;
 }
 .pos-desc {
   font-size: 24rpx;
-  color: #888888;
-  line-height: 1.6;
+  color: #8C8C8C;
+  line-height: 1.55;
   display: block;
   margin-bottom: 16rpx;
+}
+/* 技能标签条：把岗位的技术栈露出来，让卡片的「信息浓度」配得上它的体量 */
+.pos-skills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10rpx;
+  margin-bottom: 18rpx;
+}
+.pos-skill {
+  font-size: 20rpx;
+  font-weight: $weight-medium;
+  color: $ink-soft;
+  background: $bg-fill;
+  padding: 6rpx 16rpx;
+  border-radius: $radius-pill;
+  line-height: 1.3;
+}
+.pos-skill-more {
+  color: #A6A6A6;
+  background: transparent;
 }
 .pos-foot {
   display: flex;
   justify-content: space-between;
   align-items: center;
   padding-top: 16rpx;
-  border-top: 1rpx solid #EBEBEB;
-  margin-top: 4rpx;
+  border-top: 1rpx solid #EFEFEF;
+  margin-top: 2rpx;
 }
 .pos-cat {
   font-size: 22rpx;
-  color: #1A1A1A;
+  color: $ink;
   background: $bg-fill;
-  padding: 4rpx 14rpx;
+  padding: 5rpx 16rpx;
   border-radius: $radius-pill;
-  font-weight: 500;
+  font-weight: $weight-medium;
 }
-.pos-arrow {
-  font-size: 36rpx;
-  color: #C8C8C8;
-  line-height: 1;
-  font-weight: 300;
+/* 右侧引导：短横线 + 黑色箭头圆钮，替代原来光秃秃的 › */
+.pos-go {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
 }
+.pos-go-line {
+  width: 28rpx;
+  height: 2rpx;
+  background: #D8D8D8;
+  border-radius: 1rpx;
+}
+.pos-go-arrow {
+  width: 44rpx;
+  height: 44rpx;
+  border-radius: 50%;
+  background: linear-gradient(180deg, #333333, #161616);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: inset 0 0 0 1rpx rgba(255, 255, 255, 0.14), 0 3rpx 8rpx rgba(26, 26, 26, 0.22);
+  flex-shrink: 0;
+}
+.pos-go-icon {
+  width: 22rpx;
+  height: 22rpx;
+  transform: rotate(45deg);
+}
+.pos-press .pos-go-line { background: #1A1A1A; }
 
 .state-block {
   display: flex;

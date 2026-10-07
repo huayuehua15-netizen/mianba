@@ -45,8 +45,9 @@
  * 一退化 fixed 立即失效——藏在 -9999px 的画布漂进视野、跟随页面滚动，正是用户
  * 实锤的「滚动漂移」。弹层内绝对定位 + 用完即销毁，两种情形都不会再出现。
  *
- * v6 视觉设计不变：黑头部品牌带 + 大留白圆角分数环 + 描边等级胶囊 +
- * 圆角药丸五维条 + 发丝线分区 + 品牌方块底部带，全图黑白灰三级色。
+ * v6.3 视觉：头部带升级为渐变黑材质 + 顶沿内亮边 + 右上柔光 + 溢出同心圆；
+ * 分数环加 12 等分刻度点 + 渐变进度弧；等级胶囊改实心墨色印章；五维条渐变填充；
+ * 底部带浅渐变。全图仍是黑白灰三级色，材质感来自光与渐变而非彩色。
  */
 import { ref, computed, onMounted, onUnmounted, getCurrentInstance } from 'vue'
 import { ensurePrivacyAuthorize } from '@/utils/privacy'
@@ -106,6 +107,7 @@ const draw = (canvas) => {
 
   // 色板：单色三级灰阶（与全站 ink 体系一致）
   const INK = '#1A1A1A'
+  const INK_HI = '#3A3A3A'
   const SUB = '#666666'
   const MUTED = '#9B9B9B'
   const FAINT = '#BFBFBF'
@@ -116,9 +118,29 @@ const draw = (canvas) => {
 
   ctx.textBaseline = 'middle'
 
-  // ===== 1. 头部品牌带（黑）：品牌 + 标语 + 日期 =====
-  ctx.fillStyle = INK
+  // ===== 1. 头部品牌带（黑）：渐变 + 内亮边 + 右上角受光，与全站黑材质同源 =====
+  const headGrad = ctx.createLinearGradient(0, 0, W, 90)
+  headGrad.addColorStop(0, '#3A3A3A')
+  headGrad.addColorStop(1, '#161616')
+  ctx.fillStyle = headGrad
   ctx.fillRect(0, 0, W, 90)
+  // 顶沿内亮边（受光面），是黑材质「不塑料」的关键 1px
+  ctx.fillStyle = 'rgba(255,255,255,0.22)'
+  ctx.fillRect(0, 0, W, 1)
+  // 右上角柔光，暗示单一光源
+  const glow = ctx.createRadialGradient(W - 40, 0, 0, W - 40, 0, 150)
+  glow.addColorStop(0, 'rgba(255,255,255,0.10)')
+  glow.addColorStop(1, 'rgba(255,255,255,0)')
+  ctx.fillStyle = glow
+  ctx.fillRect(0, 0, W, 90)
+  // 溢出同心圆：右下角溢出被带子裁掉，与首页 Hero 同一装饰语言
+  ctx.strokeStyle = 'rgba(255,255,255,0.10)'
+  ctx.lineWidth = 1
+  ;[40, 64].forEach((rr2) => {
+    ctx.beginPath()
+    ctx.arc(W - 16, 90, rr2, 0, Math.PI * 2)
+    ctx.stroke()
+  })
   ctx.fillStyle = '#FFFFFF'
   ctx.textAlign = 'left'
   ctx.font = 'bold 24px sans-serif'
@@ -139,7 +161,7 @@ const draw = (canvas) => {
   const posName = String(props.positionName || '综合面试').slice(0, 14)
   ctx.fillText(`模拟面试 · ${posName}`, W / 2, 118)
 
-  // ===== 3. 分数环：细轨道 + 圆帽进度，居中 =====
+  // ===== 3. 分数环：细轨道 + 圆帽渐变进度 + 刻度点，居中 =====
   const cx = W / 2
   const cy = 218
   const r = 54
@@ -149,12 +171,26 @@ const draw = (canvas) => {
   ctx.arc(cx, cy, r, 0, Math.PI * 2)
   ctx.strokeStyle = TRACK
   ctx.stroke()
+  // 外侧刻度点：12 等分小圆点，仪表盘的精密感（不填彩色，纯灰阶）
+  for (let i = 0; i < 12; i++) {
+    const a = -Math.PI / 2 + (Math.PI * 2 * i) / 12
+    const tx = cx + Math.cos(a) * (r + 12)
+    const ty = cy + Math.sin(a) * (r + 12)
+    ctx.beginPath()
+    ctx.arc(tx, ty, 1.6, 0, Math.PI * 2)
+    ctx.fillStyle = 'rgba(26,26,26,0.22)'
+    ctx.fill()
+  }
   const pct = Math.max(0, Math.min(100, Number(props.score) || 0)) / 100
   if (pct > 0) {
     const start = -Math.PI / 2
+    // 进度弧用纵向渐变（深→浅），单一光源在上的语言
+    const arcGrad = ctx.createLinearGradient(0, cy - r, 0, cy + r)
+    arcGrad.addColorStop(0, '#3A3A3A')
+    arcGrad.addColorStop(1, INK)
     ctx.beginPath()
     ctx.arc(cx, cy, r, start, start + Math.PI * 2 * pct)
-    ctx.strokeStyle = INK
+    ctx.strokeStyle = arcGrad
     ctx.stroke()
   }
   ctx.fillStyle = INK
@@ -164,22 +200,25 @@ const draw = (canvas) => {
   ctx.fillStyle = FAINT
   ctx.fillText('综合评分', cx, cy + 22)
 
-  // ===== 4. 等级胶囊：独立于环外下方，绝不压线 =====
+  // ===== 4. 等级胶囊：实心墨色 + 顶部内亮边，像一枚印章 =====
   if (props.grade) {
     const pw = 60
     const ph = 24
     const px = cx - pw / 2
     const py = 296
-    ctx.lineWidth = 1.5
-    rr(ctx, px, py, pw, ph, ph / 2)
-    ctx.strokeStyle = INK
-    ctx.stroke()
     ctx.fillStyle = INK
+    rr(ctx, px, py, pw, ph, ph / 2)
+    ctx.fill()
+    // 顶部 1px 内亮边（受光），与黑材质三件套同源
+    ctx.fillStyle = 'rgba(255,255,255,0.28)'
+    rr(ctx, px + 1, py + 1, pw - 2, 1, 0.5)
+    ctx.fill()
+    ctx.fillStyle = '#FFFFFF'
     ctx.font = 'bold 12px sans-serif'
     ctx.fillText(`${props.grade} 级`, cx, py + ph / 2 + 0.5)
   }
 
-  // ===== 5. 五维条：圆角药丸轨道 + 右对齐数值 =====
+  // ===== 5. 五维条：圆角药丸轨道 + 渐变填充 + 右对齐数值 =====
   let y = 348
   const trackX = 100
   const trackW = 136
@@ -195,7 +234,11 @@ const draw = (canvas) => {
     rr(ctx, trackX, y - 4, trackW, 8, 4)
     ctx.fill()
     if (score > 0) {
-      ctx.fillStyle = INK
+      // 填充用横向渐变（左浅右深），与报告页 dim-fill 同一光的语言
+      const fillGrad = ctx.createLinearGradient(trackX, 0, trackX + trackW, 0)
+      fillGrad.addColorStop(0, INK_HI)
+      fillGrad.addColorStop(1, INK)
+      ctx.fillStyle = fillGrad
       rr(ctx, trackX, y - 4, Math.max(8, trackW * score / 10), 8, 4)
       ctx.fill()
     }
@@ -217,11 +260,18 @@ const draw = (canvas) => {
   ctx.textAlign = 'center'
   ctx.fillText('成绩由 AI 生成，仅供学习参考', W / 2, 490)
 
-  // ===== 7. 底部信息带：品牌方块 + 引导文案 =====
-  ctx.fillStyle = BAND
+  // ===== 7. 底部信息带：浅渐变 + 品牌方块 + 引导文案 =====
+  const bandGrad = ctx.createLinearGradient(0, 506, 0, H)
+  bandGrad.addColorStop(0, '#FAFAFA')
+  bandGrad.addColorStop(1, BAND)
+  ctx.fillStyle = bandGrad
   ctx.fillRect(0, 506, W, H - 506)
   ctx.fillStyle = INK
   rr(ctx, M, 518, 30, 30, 8)
+  ctx.fill()
+  // 方块顶部内亮边，与头部带子的黑材质呼应
+  ctx.fillStyle = 'rgba(255,255,255,0.28)'
+  rr(ctx, M + 1, 519, 28, 1, 0.5)
   ctx.fill()
   ctx.fillStyle = '#FFFFFF'
   ctx.font = 'bold 15px sans-serif'

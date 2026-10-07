@@ -102,6 +102,8 @@ const loadData = async () => {
     detail.value = null
     loadError.value = true
   }
+  // 若从统计页弹窗进入：请求在点击行时已预取发出（见 api/interview.js），
+  // 这里 await 的多半是已完成的 Promise，首屏直接渲染内容，不再出现加载态
 }
 
 const statusText = (s) => ({ completed: '已完成', in_progress: '进行中', interrupted: '已中断' }[s] || s)

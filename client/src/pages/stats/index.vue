@@ -17,90 +17,143 @@
     </view>
 
     <template v-else>
-    <!-- 数据总览：平均分是这页的主角，单独一张黑卡承载段位与距离下一段位的进度；
+    <!-- 数据总览：平均分是这页的主角，用编辑式栏目承载段位刻度尺；
          其余指标是配角，退成一条细分隔带，主次一眼可分。 -->
     <view class="overview" v-if="stats">
-      <view class="hero" :class="{ 'hero-s': isSGrade }">
+      <!-- 主角区：编辑式数据页。不做反色黑卡（首页/报告页已用过，全站一个模子会腻），
+           改靠「巨号 mono 数字 + 精细刻度尺」的编辑式排版做页面锚点，
+           让统计页有「冷静的数据终端」气质，与其他页的黑材质拉开差异。 -->
+      <view class="hero anim-in">
+        <!-- 栏目眉栏：发丝线 + 小字 + 发丝线，杂志栏目的经典语言，
+             先给这块「数据终端」一个明确的开始，而不是数字直接怼在页面上 -->
+        <view class="hero-eyebrow">
+          <view class="hero-eyebrow-line"></view>
+          <text class="hero-eyebrow-text">数据总览</text>
+          <view class="hero-eyebrow-line"></view>
+        </view>
         <view class="hero-top">
           <text class="hero-label">平均分</text>
-          <view class="hero-grade">
+          <view class="hero-grade" :class="{ 'hero-grade-s': isSGrade }">
             <text class="hero-grade-letter">{{ gradeText }}</text>
           </view>
         </view>
         <view class="hero-num-row">
-          <text class="hero-num">{{ avgDisplay }}</text>
+          <text class="hero-num">{{ avgCount }}</text>
           <text class="hero-unit" v-if="avgScore !== null">分</text>
         </view>
-        <!-- 进度条 = 当前分数在 0-100 的位置，配合下方文案「距 X 级还差 Y 分」，
-             让一个死数字变成一个有方向的目标。 -->
-        <view class="hero-bar">
-          <view class="hero-bar-fill" :style="{ width: barPct + '%' }"></view>
+        <!-- 次级数据行：近30天真实最高分，给主角平均分一个佐证，
+             也让这块区域的信息密度配得上它的版面权重 -->
+        <view class="hero-sub" v-if="bestRecent !== null">
+          <text class="hero-sub-key">近30天最佳</text>
+          <text class="hero-sub-val">{{ bestRecent }} 分</text>
+        </view>
+        <!-- 段位刻度尺：细线轨道 + 段位刻度线 + 游标，把一个死数字变成一台有方向的仪表。
+             刻度位置即真实段位线（60/70/80/90），数据诚实不打折扣。 -->
+        <view class="hero-meter">
+          <view class="hero-meter-track">
+            <view class="hero-meter-fill" :style="{ width: barPct + '%' }"></view>
+            <view
+              v-for="m in gradeMarks"
+              :key="m.key"
+              class="hero-meter-tick"
+              :style="{ left: m.pct + '%' }"
+            ></view>
+            <view
+              v-if="avgScore !== null"
+              class="hero-meter-cursor"
+              :style="{ left: barPct + '%' }"
+            ></view>
+          </view>
+          <view class="hero-meter-scale">
+            <text
+              v-for="m in gradeMarks"
+              :key="m.key"
+              class="hero-meter-letter"
+              :class="{ active: gradeText === m.key }"
+              :style="letterStyle(m)"
+            >{{ m.key }}</text>
+          </view>
         </view>
         <text class="hero-tip">{{ gradeTip }}</text>
+        <!-- 底部发丝线：给这块开放式栏目一个收口，与上方眉栏首尾呼应 -->
+        <view class="hero-rule-bottom"></view>
       </view>
 
-      <view class="strip">
+      <view class="strip anim-in d1">
         <view class="strip-cell">
-          <text class="strip-num">{{ stats.total_interviews || 0 }}</text>
+          <text class="strip-num">{{ interviewCount }}</text>
           <text class="strip-label">面试场次</text>
         </view>
         <view class="strip-cell">
-          <text class="strip-num">{{ stats.total_questions_answered || 0 }}</text>
+          <text class="strip-num">{{ questionCount }}</text>
           <text class="strip-label">答题总数</text>
         </view>
         <view class="strip-cell">
           <view class="strip-num-row">
-            <text class="strip-num">{{ practice.num }}</text>
-            <text class="strip-unit">{{ practice.unit }}</text>
+            <text class="strip-num">{{ practiceNum }}</text>
+            <text class="strip-unit">{{ practiceInfo.unit }}</text>
           </view>
           <text class="strip-label">练习时长</text>
         </view>
         <view class="strip-cell">
-          <text class="strip-num">{{ stats.streak_days || 0 }}</text>
+          <text class="strip-num">{{ streakCount }}</text>
           <text class="strip-label">连续天数</text>
         </view>
       </view>
     </view>
 
     <!-- 能力雷达 -->
-    <view class="section">
+    <view class="section anim-in d2">
       <view class="section-head">
         <text class="section-index">01</text>
         <text class="section-title">能力雷达</text>
         <view class="section-line"></view>
       </view>
       <view class="card">
-        <score-radar :scores="radarData" />
+        <!-- 图表为 SVG 渲染（纯网页内容、无原生层），弹窗/遮罩正常覆盖，无穿透 -->
+        <score-radar :scores="radarData" show-value />
       </view>
     </view>
 
     <!-- 分数趋势：严格近30天。窗口内没数据时不回退历史，
-         但空态文案必须说清是「没练过」还是「练过但太久」——否则用户看着
-         上面的平均分有值、这里却说「暂无数据」，会以为是 bug。 -->
-    <view class="section">
+          但空态文案必须说清是「没练过」还是「练过但太久」——否则用户看着
+          上面的平均分有值、这里却说「暂无数据」，会以为是 bug。 -->
+    <view class="section anim-in d3">
       <view class="section-head">
         <text class="section-index">02</text>
         <text class="section-title">分数趋势 · 近30天</text>
         <view class="section-line"></view>
       </view>
       <view class="card">
+        <!-- 同上：SVG 渲染，无原生层，弹窗开关零影响 -->
         <echart v-if="trendOption" :option="trendOption" :height="300" />
         <view v-else class="empty">{{ trendEmptyText }}</view>
       </view>
     </view>
 
     <!-- 练习日历 -->
-    <view class="section">
+    <view class="section anim-in d4">
       <view class="section-head">
         <text class="section-index">03</text>
         <text class="section-title">练习日历 · {{ heatmapRangeLabel }}</text>
         <view class="section-line"></view>
       </view>
       <view class="card">
-        <calendar-heatmap :data="heatmapData" :weeks="8" />
-        <view v-if="!hasHeatmapData" class="empty-sub">还没有练习记录，开始一场面试点亮日历吧</view>
+        <calendar-heatmap :data="heatmapData" :weeks="12" dark @select-day="openDayDetail" />
+        <view v-if="!hasHeatmapData" class="empty-sub">还没有练习记录，完成一场面试就会在这里落墨</view>
       </view>
     </view>
+
+    <!-- 当日详情：「练习小票」居中票证卡。点选某个有记录的日期后从屏幕中央弹出
+         （票根字段 + 24h 时间轴 + 打孔撕裂线 + 条码票脚，见组件头注释）。
+         整块交互已经抽成独立组件（遮罩淡入 + 弹性缩放入场 + 明细时间轴），
+         页面只负责「给数据」与「按 320ms 时序卸载」，不再持有任何动画状态。 -->
+    <day-detail-sheet
+      :visible="sheetVisible"
+      :detail="dayDetail"
+      @close="closeDayDetail"
+      @select-session="onSelectSession"
+    />
 
     <view v-if="loadError" class="error-block">
       <text class="error-tip">统计加载失败，请检查网络</text>
@@ -112,11 +165,13 @@
 </template>
 
 <script setup>
-import { ref, computed, watch } from 'vue'
+import { ref, computed, watch, onUnmounted } from 'vue'
 import { onShow, onPullDownRefresh } from '@dcloudio/uni-app'
 import { useUserStore } from '@/store/modules/user'
+import { useCountUp } from '@/composables/useCountUp'
 import ScoreRadar from '@/components/score-radar/score-radar.vue'
 import CalendarHeatmap from '@/components/calendar-heatmap/calendar-heatmap.vue'
+import DayDetailSheet from '@/components/day-detail-sheet/day-detail-sheet.vue'
 import Echart from '@/components/echart/echart.vue'
 import { getLineOption } from '@/utils/charts'
 
@@ -168,7 +223,7 @@ const onLogin = () => {
 
 const radarData = computed(() => {
   if (!stats.value?.dimension_scores) return []
-  const labels = { expression_logic: '表达逻辑', professional_depth: '专业深度', adaptability: '应变能力', fluency: '流畅度', structure_completeness: '结构完整' }
+  const labels = { expression_logic: '表达逻辑', professional_depth: '专业深度', adaptability: '应变能力', fluency: '流畅度', structure_completeness: '结构完整性' }
   return Object.entries(stats.value.dimension_scores).map(([k, v]) => ({ name: labels[k] || k, score: v?.score ?? v }))
 })
 
@@ -196,6 +251,72 @@ const hasHeatmapData = computed(() => Object.keys(heatmapData.value).length > 0)
 // 同 trendRangeLabel：后端回退全部历史时标「全部记录」，标题与数据必须一致
 const heatmapRangeLabel = computed(() => stats.value?.heatmap_range || '近90天')
 
+/* ===== 当日详情抽屉 =====
+ * 位移/跟手/进出场全部由 day-detail-sheet 组件内部负责，页面只做两件事：
+ *   1. 给数据：把选中的那天解析成 detail 快照（月/日/周几在 JS 里算好，WXML 不做日期计算）
+ *   2. 控时序：收到 close 后立刻卸 visible 触发收回动画，320ms 后再卸载组件
+ *      （320ms 必须与组件内部 CLOSE_MS 常量一致，否则会出现「收一半被卸载」的跳切）
+ */
+const CLOSE_MS = 320
+const emptyDay = () => ({ date: '', md: 0, d: 0, week: '', sessions: [], count: 0, minutes: 0 })
+const dayDetail = ref(emptyDay())
+const sheetVisible = ref(false)
+let sheetHideTimer = null
+
+const weekdayName = (d) => ['日', '一', '二', '三', '四', '五', '六'][d]
+// 返回该日期在统计原始 heatmap 里的 sessions 明细（[{ time, minutes, position, interview_id }]）
+const findDaySessions = (date) => {
+  const item = (stats.value?.heatmap || []).find((x) => x?.date === date)
+  return Array.isArray(item?.sessions) ? item.sessions : []
+}
+
+const openDayDetail = (date) => {
+  // 关闭途中又点开：撤销卸载，面板保持打开直接换内容（组件会按 date 重播入场）
+  if (sheetHideTimer) { clearTimeout(sheetHideTimer); sheetHideTimer = null }
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date)
+  const d = m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : null
+  const sessions = findDaySessions(date)
+  dayDetail.value = {
+    date,
+    md: m ? Number(m[2]) : 0,
+    d: m ? Number(m[3]) : 0,
+    week: d ? weekdayName(d.getDay()) : '',
+    sessions,
+    count: sessions.length,
+    minutes: sessions.reduce((s, x) => s + (Number(x.minutes) || 0), 0)
+  }
+  sheetVisible.value = true
+}
+
+const closeDayDetail = () => {
+  if (!sheetVisible.value) return
+  if (sheetHideTimer) clearTimeout(sheetHideTimer)
+  // 组件内部收到 visible=false 后播 320ms 收回动画，这里等它播完再卸载
+  sheetHideTimer = setTimeout(() => {
+    sheetVisible.value = false
+    dayDetail.value = emptyDay()
+    sheetHideTimer = null
+  }, CLOSE_MS)
+}
+
+/* 点某条明细 → 跳该场面试详情。
+ * 点击反馈与提速都在弹窗组件内完成（行内转圈节拍 + 详情预取），这里只负责：
+ * 收回抽屉（避免返回时抽屉还悬在页面上）+ navigateTo。
+ * 旧数据可能没有 interview_id，组件侧已拦截不发事件，这里再兜一层防御。 */
+const onSelectSession = (s) => {
+  if (!s?.interview_id) return
+  closeDayDetail()
+  uni.navigateTo({
+    url: `/pages/history-detail/index?id=${s.interview_id}`,
+    // 路由被拒（极端并发/系统拒绝）时显式告知，不让用户停在无反馈的原地
+    fail: () => uni.showToast({ title: '打开失败，请重试', icon: 'none' })
+  })
+}
+
+onUnmounted(() => {
+  if (sheetHideTimer) clearTimeout(sheetHideTimer)
+})
+
 onShow(() => loadData())
 onPullDownRefresh(async () => { await loadData(true); uni.stopPullDownRefresh() })
 
@@ -207,7 +328,6 @@ const avgScore = computed(() => {
   const s = stats.value?.average_score
   return typeof s === 'number' && s > 0 ? s : null
 })
-const avgDisplay = computed(() => (avgScore.value === null ? '—' : avgScore.value))
 
 const gradeText = computed(() => {
   if (avgScore.value === null) return '—'
@@ -234,13 +354,53 @@ const gradeTip = computed(() => {
   return `距 ${line.next} 级还差 ${need} 分`
 })
 
+/* 段位刻度尺：刻度位置 = 段位线在 0-100 上的真实位置。
+ * D 在左端点（0），C/B/A/S 分别在 60/70/80/90 —— 与 gradeTip 的「距 X 级还差 Y 分」
+ * 是同一套口径，游标落在哪儿、离下一段位线多远，用户一眼能对上号。 */
+const gradeMarks = [
+  { key: 'D', pct: 0 },
+  { key: 'C', pct: 60 },
+  { key: 'B', pct: 70 },
+  { key: 'A', pct: 80 },
+  { key: 'S', pct: 90 }
+]
+// 首末刻度做边缘对齐（ translateX(-50%) 会让 D / S 贴边裁切）
+const letterStyle = (m) => {
+  if (m.pct === 0) return { left: '0%', transform: 'translateX(0)' }
+  return { left: m.pct + '%', transform: 'translateX(-50%)' }
+}
+
+/* 次级数据：近30天单场最高分。和趋势图同源（recent_trend），不是另造一套数。
+   趋势为空（近30天没练）时返回 null，hero-sub 整行不显示——不展示假数据。 */
+const bestRecent = computed(() => {
+  const trend = stats.value?.recent_trend || []
+  if (trend.length === 0) return null
+  return Math.max(...trend.map((t) => Number(t.score) || 0))
+})
+
+/* ===== 数字滚动：数据回来后从 0 缓动到真值，给「加载完成」的反馈 =====
+ * 非数字（'—'）直接透传，不会出现「— 在跳」的怪象。 */
+const avgCount = useCountUp(computed(() => (avgScore.value === null ? '—' : avgScore.value)), {
+  duration: 1000, decimals: 1
+})
+const interviewCount = useCountUp(computed(() => stats.value?.total_interviews || 0), { duration: 900 })
+const questionCount = useCountUp(computed(() => stats.value?.total_questions_answered || 0), { duration: 900 })
+const streakCount = useCountUp(computed(() => stats.value?.streak_days || 0), { duration: 900 })
+
 /* 练习时长：不足 1 小时显示分钟。
    原来是 Math.round(minutes / 60)，练 20 分钟会显示「0 小时」，像功能坏了。 */
-const practice = computed(() => {
+const practiceInfo = computed(() => {
   const m = Math.round(stats.value?.total_practice_minutes || 0)
-  if (m < 60) return { num: String(m), unit: '分钟' }
+  if (m < 60) return { value: m, decimals: 0, unit: '分钟' }
   const h = m / 60
-  return { num: h < 10 ? (Math.round(h * 10) / 10).toString() : String(Math.round(h)), unit: '小时' }
+  return h < 10
+    ? { value: Math.round(h * 10) / 10, decimals: 1, unit: '小时' }
+    : { value: Math.round(h), decimals: 0, unit: '小时' }
+})
+// decimals 传函数：分钟/小时的小数位不同，跟着单位一起切
+const practiceNum = useCountUp(computed(() => practiceInfo.value.value), {
+  duration: 900,
+  decimals: () => practiceInfo.value.decimals
 })
 
 /* 进度条从 0 滚到当前分位，给一个「数据加载完成」的反馈。
@@ -285,101 +445,196 @@ watch(avgScore, (v) => {
 }
 
 /* ===== 数据总览 ===== */
-.overview { margin-bottom: 48rpx; }
+.overview { margin-bottom: 40rpx; }
 
-/* 主角卡：黑材质。整页只有这一处大块深色，视线必然先落在这里。 */
+/* 主角区：编辑式数据页。
+ * 刻意不做反色黑卡——首页/报告页/个人页都用了同款黑材质，统计页再照抄就是
+ * 千篇一律。这里改用「巨号 mono 数字 + 精细刻度尺 + 大留白」的编辑式排版，
+ * 层次靠字号对比与发丝线承担，白底上的近纯黑巨字本身就是最强的视觉锚点。 */
 .hero {
   position: relative;
-  border-radius: $radius-xl;
-  padding: 36rpx 40rpx 32rpx;
-  margin-bottom: 20rpx;
-  background: linear-gradient(180deg, #333333 0%, #161616 100%);
-  box-shadow:
-    inset 0 0 0 1rpx rgba(255, 255, 255, 0.13),
-    inset 0 2rpx 0 rgba(255, 255, 255, 0.30),
-    0 10rpx 24rpx rgba(26, 26, 26, 0.30);
-  overflow: hidden;
+  padding: 12rpx 4rpx 0;
+  margin-bottom: 8rpx;
+}
+/* 栏目眉栏：两侧发丝线夹一个小字，是「编辑式排版」的招牌结构 */
+.hero-eyebrow {
+  display: flex;
+  align-items: center;
+  gap: 20rpx;
+  margin-bottom: 28rpx;
+}
+.hero-eyebrow-line {
+  flex: 1;
+  height: 1rpx;
+  background: $hint;
+}
+.hero-eyebrow-text {
+  font-size: 20rpx;
+  font-weight: $weight-bold;
+  color: $ash;
+  letter-spacing: 4rpx;
+  flex-shrink: 0;
 }
 .hero-top {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
 }
 .hero-label {
   font-size: 24rpx;
-  color: rgba(255, 255, 255, 0.55);
+  color: $mauve;
   font-weight: $weight-semibold;
   letter-spacing: 2rpx;
 }
-/* 段位徽章：S 级用实心白底黑字，是整页唯一的「奖励感」高光 */
+/* 段位徽章：白底用描边胶囊（克制）；S 级才实心黑，是整页唯一的「奖励感」高光 */
 .hero-grade {
-  width: 56rpx;
-  height: 56rpx;
-  border-radius: 18rpx;
-  background: rgba(255, 255, 255, 0.10);
-  box-shadow: inset 0 0 0 1rpx rgba(255, 255, 255, 0.18);
+  padding: 6rpx 22rpx;
+  border-radius: $radius-pill;
+  border: 1rpx solid $border-strong;
+  background: $bg-card;
   display: flex;
   align-items: center;
   justify-content: center;
 }
 .hero-grade-letter {
-  font-size: 32rpx;
+  font-size: 24rpx;
   font-weight: $weight-heavy;
-  color: #FFFFFF;
-  line-height: 1;
+  color: $ink;
+  line-height: 1.4;
 }
-.hero-s .hero-grade {
-  background: #FFFFFF;
-  box-shadow: 0 4rpx 12rpx rgba(0, 0, 0, 0.35);
+.hero-grade-s {
+  background: $ink;
+  border-color: $ink;
+  box-shadow: 0 6rpx 16rpx rgba(26, 26, 26, 0.22);
 }
-.hero-s .hero-grade-letter { color: $ink; }
+.hero-grade-s .hero-grade-letter { color: #FFFFFF; }
 
 .hero-num-row {
   display: flex;
   align-items: baseline;
-  margin-top: 20rpx;
-  gap: 8rpx;
+  margin-top: 8rpx;
+  gap: 10rpx;
 }
+/* 巨号数字：比其他页更大一号（88→112rpx），是「数据页」的专属字号特权 */
 .hero-num {
-  font-size: 88rpx;
+  font-size: 112rpx;
   font-weight: $weight-heavy;
-  color: #FFFFFF;
+  color: $ink;
   line-height: 0.95;
-  letter-spacing: -2rpx;
+  letter-spacing: -3rpx;
   font-variant-numeric: tabular-nums;
   font-family: $font-mono;
 }
 .hero-unit {
-  font-size: 24rpx;
-  color: rgba(255, 255, 255, 0.45);
+  font-size: 26rpx;
+  color: $mauve;
   font-weight: $weight-medium;
 }
-
-/* 进度条：凹槽 + 白条。轨道用更深的黑，和卡面拉开但不抢戏。 */
-.hero-bar {
-  height: 6rpx;
-  border-radius: 4rpx;
-  background: rgba(0, 0, 0, 0.35);
-  margin-top: 28rpx;
-  overflow: hidden;
+/* 次级数据行：mono 键 + mono 值，用竖线分隔，是「数据终端」的字段式排布 */
+.hero-sub {
+  display: flex;
+  align-items: baseline;
+  gap: 14rpx;
+  margin-top: 14rpx;
 }
-.hero-bar-fill {
-  height: 100%;
-  border-radius: 4rpx;
-  background: #FFFFFF;
+.hero-sub-key {
+  font-size: 22rpx;
+  color: $mauve;
+  font-weight: $weight-medium;
+  letter-spacing: 1rpx;
+}
+.hero-sub-key::before {
+  content: '';
+  display: inline-block;
+  width: 2rpx;
+  height: 18rpx;
+  background: $ash;
+  margin-right: 14rpx;
+  vertical-align: -2rpx;
+}
+.hero-sub-val {
+  font-size: 26rpx;
+  color: $ink-soft;
+  font-weight: $weight-bold;
+  font-family: $font-mono;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 段位刻度尺：细线轨道 + 墨色填充 + 段位刻度线 + 白心游标。
+   刻度就是真实段位线（60/70/80/90），游标落在哪儿、离下一段位线多远一目了然，
+   且与 gradeTip 的「距 X 级还差 Y 分」是同一套口径。 */
+.hero-meter { margin-top: 36rpx; }
+.hero-meter-track {
+  position: relative;
+  height: 4rpx;
+  border-radius: 2rpx;
+  background: #E4E4E4;
+}
+.hero-meter-fill {
+  position: absolute;
+  left: 0; top: 0; bottom: 0;
+  border-radius: 2rpx;
+  background: linear-gradient(90deg, #4A4A4A 0%, #1A1A1A 100%);
   /* 宽度由 JS 从 0 推到目标，这里负责滚过去 */
   transition: width 0.9s $ease-out;
 }
+.hero-meter-tick {
+  position: absolute;
+  top: -5rpx;
+  bottom: -5rpx;
+  width: 1rpx;
+  background: #C8C8C8;
+  transform: translateX(-50%);
+}
+.hero-meter-cursor {
+  position: absolute;
+  top: 50%;
+  width: 20rpx;
+  height: 20rpx;
+  margin-top: -10rpx;
+  margin-left: -10rpx;
+  border-radius: 50%;
+  background: #FFFFFF;
+  border: 4rpx solid $ink;
+  box-shadow: 0 2rpx 8rpx rgba(26, 26, 26, 0.30);
+  transition: left 0.9s $ease-out;
+}
+.hero-meter-scale {
+  position: relative;
+  height: 30rpx;
+  margin-top: 16rpx;
+}
+.hero-meter-letter {
+  position: absolute;
+  top: 0;
+  font-family: $font-mono;
+  font-size: 19rpx;
+  font-weight: 700;
+  color: #C8C8C8;
+  line-height: 1;
+  transition: color $motion-base $ease-out, font-size $motion-base $ease-out;
+}
+.hero-meter-letter.active {
+  color: $ink;
+  font-size: 23rpx;
+}
 .hero-tip {
   display: block;
-  margin-top: 16rpx;
+  margin-top: 20rpx;
   font-size: 24rpx;
-  color: rgba(255, 255, 255, 0.55);
+  color: $mauve;
   font-weight: $weight-medium;
+}
+/* 底部发丝线：与眉栏首尾呼应，给开放式栏目收口；
+   比 margin 更重要的是它让这块区域「成立」为一个完整的版面单元 */
+.hero-rule-bottom {
+  height: 1rpx;
+  background: $hint;
+  margin-top: 32rpx;
 }
 
 /* 配角带：四个指标平铺，只靠细分隔线分区，不再各自套卡。
-   与主角卡一大一小、一深一浅，层级关系才立得住。 */
+   主角区已是开放式的编辑式排版，配角收进一张轻描边卡，一开一合，层级才立得住。 */
 .strip {
   display: flex;
   align-items: stretch;
@@ -459,6 +714,11 @@ watch(avgScore, (v) => {
   padding: 28rpx;
 }
 
+/* 练习日历（v27）：全 app 的黑卡已经饱和（首页/报告页/我的页），
+ * 这台「记录仪」改用纸面语言——普通白卡 + 勾线空格 + 墨点密度，
+ * 与本页 hero 的编辑式数据排版同族，材质身份与所有黑卡页面拉开。
+ * 卡片本身零特殊样式，视觉全在 calendar-heatmap 组件内部。 */
+
 .empty {
   height: 300rpx;
   display: flex;
@@ -490,4 +750,8 @@ watch(avgScore, (v) => {
   font-size: 28rpx;
   font-weight: 700;
 }
+
+/* 当日详情抽屉的样式已随交互一起搬进
+ * components/day-detail-sheet/day-detail-sheet.vue（遮罩/面板/时间轴/跟手位移）。
+ * 页面不再持有这类状态，样式留在这里会造成两套口径漂移的可能，故整体移除。 */
 </style>

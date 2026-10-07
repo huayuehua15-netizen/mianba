@@ -68,11 +68,13 @@ const MEDAL_DEFS = [
 
 const calcMedalMeta = (interviews, reports) => {
   // 面试按时间升序排，早数据可能缺 started_at，用 ObjectId 内置时间戳兜底
+  // 修复：原比较器为 a.t - b.b（b.b 恒为 undefined → 返回 NaN → 排序结果不确定），
+  // 会导致「第 N 场达成日期 / 答题量 / 时长」类勋章的达成日期算错。
   const interviewTime = (i) => i.started_at || (i._id && typeof i._id.getTimestamp === 'function' ? i._id.getTimestamp() : null)
   const sortedInterviews = interviews
     .map(i => ({ t: interviewTime(i), rounds: i.completed_rounds || 0, seconds: i.duration_seconds || 0 }))
     .filter(x => x.t)
-    .sort((a, b) => a.t - b.b)
+    .sort((a, b) => a.t - b.t)
 
   const reportTime = (r) => r.generated_at || (r._id && typeof r._id.getTimestamp === 'function' ? r._id.getTimestamp() : null)
   const sortedReports = reports
@@ -249,19 +251,28 @@ exports.getStats = async (req, res, next) => {
       .map(([date, v]) => ({ date, score: Math.round((v.sum / v.count) * 10) / 10 }))
       .sort((a, b) => a.date.localeCompare(b.date))
 
-    // 连续练习天数：以本地日期为单位，从今天（或昨天）向前连续计数
-    const practiceDays = new Set(interviews.map(i => toDateKey(i.started_at)))
+    // 场次时间统一取法：started_at 优先，老数据缺该字段时用 ObjectId 内置时间戳兜底。
+    // 【连续天数/热力图/勋章必须同源】此前只有热力图走兜底、连续天数直接读 started_at，
+    // 老数据缺字段时 toDateKey(null) 会得到 1970-01-01 的垃圾日期——
+    // 日历「练习天数」有值而总览「连续天数」为 0，两个数字自己打架（用户实锤）。
+    const interviewTime = (i) => {
+      if (i.started_at) return i.started_at
+      if (i._id && typeof i._id.getTimestamp === 'function') return i._id.getTimestamp()
+      return null
+    }
+    // 连续练习天数：以本地日期为单位，从今天（或昨天）向前连续计数。
+    // 取不到任何时间的场次不计入（不产 1970 垃圾键）。
+    const practiceDays = new Set(interviews.map(i => {
+      const t = interviewTime(i)
+      return t ? toDateKey(t) : null
+    }).filter(Boolean))
     const streakDays = calcStreak(practiceDays)
 
     // 练习热力图数据（date -> 次数）。
     // 与 trend 同源的坑：原只取近90天，而 total_interviews 算全部面试。
     // 练习早于90天时日历全空、但上面「面试场次」有数字，自相矛盾。
     // 改为取不到时回退全部历史，并返回 heatmap_range 让前端标注。
-    const interviewTime = (i) => {
-      if (i.started_at) return i.started_at
-      if (i._id && typeof i._id.getTimestamp === 'function') return i._id.getTimestamp()
-      return null
-    }
+    // （interviewTime 取法定义在上方连续天数处，两条管线共用同一份时间。）
     const ninetyDaysAgo = new Date(Date.now() - 90 * 24 * 60 * 60 * 1000)
     let heatmapInterviews = interviews.filter(i => {
       const t = interviewTime(i)
@@ -272,13 +283,33 @@ exports.getStats = async (req, res, next) => {
       heatmapInterviews = interviews.filter(i => interviewTime(i) != null)
       heatmapRange = '全部记录'
     }
+    // 当日练习明细（点选日历格查看）：每场记录开始时刻（东八区）与时长。
+    // 时刻计算与 toDateKey 同一套 +8h 位移取 UTC 时分，服务器部署在任意时区都不会错位。
+    const pad2 = (n) => String(n).padStart(2, '0')
     const heatmapMap = new Map()
     heatmapInterviews.forEach(i => {
-      const key = toDateKey(interviewTime(i))
-      heatmapMap.set(key, (heatmapMap.get(key) || 0) + 1)
+      const t = interviewTime(i)
+      const key = toDateKey(t)
+      const entry = heatmapMap.get(key) || { count: 0, sessions: [] }
+      entry.count += 1
+      const shifted = new Date(t.getTime() + TZ_OFFSET_MS)
+      entry.sessions.push({
+        time: `${pad2(shifted.getUTCHours())}:${pad2(shifted.getUTCMinutes())}`,
+        minutes: Math.round((i.duration_seconds || 0) / 60),
+        position: i.position_name || '',
+        // 面试 id：点选当日明细后可跳转该场面试详情（历史详情页入参为 id）。
+        // 早期客户端不读这个字段，无兼容风险；旧数据缺 _id 时给空串，前端视为不可点。
+        interview_id: i._id ? String(i._id) : ''
+      })
+      heatmapMap.set(key, entry)
     })
     const heatmap = Array.from(heatmapMap.entries())
-      .map(([date, count]) => ({ date, count }))
+      .map(([date, v]) => ({
+        date,
+        count: v.count,
+        // 按开始时间升序：点开一天读到的是当天的时间线
+        sessions: v.sessions.sort((a, b) => a.time.localeCompare(b.time))
+      }))
       .sort((a, b) => a.date.localeCompare(b.date))
 
     res.json(success({

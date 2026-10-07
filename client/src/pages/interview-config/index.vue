@@ -5,6 +5,7 @@
       <view class="cfg-head">
         <view class="cfg-mark"></view>
         <text class="cfg-label">面试类型</text>
+        <text class="cfg-no">01</text>
       </view>
       <view class="type-tabs">
         <view
@@ -25,6 +26,7 @@
         <view class="cfg-mark"></view>
         <text class="cfg-label">目标岗位/专业</text>
         <text class="cfg-tag" v-if="!form.position_name">必选</text>
+        <text class="cfg-no">02</text>
       </view>
       <view class="position-selector" hover-class="hover-press" @click="toggleExpand">
         <text :class="['position-text', { placeholder: !form.position_name }]">
@@ -43,6 +45,7 @@
                 :key="cat"
                 class="cat-tab"
                 :class="{ active: activeCategory === cat }"
+                hover-class="tab-press"
                 @click="activeCategory = cat"
               >
                 {{ cat }}
@@ -50,19 +53,28 @@
             </view>
           </scroll-view>
         </view>
-        <!-- 当前分类微标注：让「先选分类、再选岗位」的层级一眼可见 -->
-        <text class="grid-label">{{ activeCategory === '全部' ? '全部岗位' : activeCategory }}</text>
-        <!-- 分类下的岗位 grid -->
+        <!-- 分组微表头：标签 + 规则线 + mono 计数，编辑式微排版 -->
+        <view class="grid-head">
+          <text class="grid-label">{{ activeCategory === '全部' ? '全部岗位' : activeCategory }}</text>
+          <view class="grid-rule"></view>
+          <text class="grid-count">{{ displayedPositions.length }}</text>
+        </view>
+        <!-- 分类下的岗位目录：严格两列对齐的方格阵列。
+             不用参差的胶囊墙 —— 宽度不一的胶囊换行后右边缘参差不齐，
+             视觉上就是「随手排的标签」；锁定等宽的方格排成阵列才像「设计过的目录」。
+             ⚠️ 这里刻意不显示题库题量：本页紧邻下方就有「面试轮次」设置，
+             放一个「31题」在旁边会让人误以为这轮面试要问 31 道题 -->
         <view class="position-grid">
           <view
-            v-for="pos in displayedPositions"
+            v-for="(pos, pi) in displayedPositions"
             :key="pos._id"
-            class="position-pill"
+            class="position-tile"
             :class="{ active: form.position_name === pos.name }"
-            hover-class="hover-press"
+            :style="{ animationDelay: pillDelay(pi) }"
+            hover-class="tile-press"
             @click="pickPosition(pos)"
           >
-            {{ pos.name }}
+            <text class="tile-name">{{ pos.name }}</text>
           </view>
           <view v-if="displayedPositions.length === 0" class="empty-cat">该分类暂无岗位</view>
         </view>
@@ -79,6 +91,7 @@
       <view class="cfg-head">
         <view class="cfg-mark"></view>
         <text class="cfg-label">难度等级</text>
+        <text class="cfg-no">03</text>
       </view>
       <view class="difficulty-options">
         <view
@@ -100,6 +113,7 @@
         <view class="cfg-head-inline">
           <view class="cfg-mark"></view>
           <text class="cfg-label">面试官音色</text>
+          <text class="cfg-no">04</text>
         </view>
         <view class="voice-picker" hover-class="hover-press" @click="voiceSheetVisible = !voiceSheetVisible">
           <text class="voice-current">{{ voiceOptions[voiceIndex].label }}</text>
@@ -134,6 +148,7 @@
         <view class="cfg-head-inline">
           <view class="cfg-mark"></view>
           <text class="cfg-label">面试轮次</text>
+          <text class="cfg-no">05</text>
         </view>
         <view class="stepper">
           <text class="step-btn" @click="changeRounds(-1)">-</text>
@@ -148,7 +163,8 @@
       <view class="cfg-toggle-row">
         <view class="cfg-head-inline">
           <view class="cfg-mark"></view>
-          <text class="cfg-label">语音回答</text>
+          <text class="cfg-label">默认语音作答</text>
+          <text class="cfg-no">06</text>
         </view>
         <switch
           :checked="form.answer_mode === 'voice'"
@@ -158,7 +174,7 @@
         />
       </view>
       <text class="form-hint">
-        {{ voiceAvailable ? '开启后可按住说话，AI 实时识别文字' : '语音能力未就绪，已默认为文字作答' }}
+        {{ voiceAvailable ? '进入面试后默认按住说话，也可随时切换为文字输入' : '语音能力未就绪，已默认为文字作答' }}
       </text>
     </view>
 
@@ -168,6 +184,7 @@
         <view class="cfg-head-inline">
           <view class="cfg-mark"></view>
           <text class="cfg-label">每题计时</text>
+          <text class="cfg-no">07</text>
         </view>
         <!-- 必须以事件回传的 e.detail.value 为准：
              用 !form.timer_enabled 取反会因连续快速切换而与真实开关状态失同步 -->
@@ -177,9 +194,18 @@
 
     <!-- 底部开始按钮 -->
     <view class="footer">
-      <view class="estimate">预计用时 {{ form.total_rounds * 3 }} 分钟</view>
+      <view class="estimate">
+        <text class="estimate-label">预计用时</text>
+        <text class="estimate-num">{{ form.total_rounds * 3 }}</text>
+        <text class="estimate-unit">分钟</text>
+      </view>
       <view class="start-btn" :class="{ disabled: !canStart }" @click="startInterview">
-        开始面试
+        <text class="start-btn-text">开始面试</text>
+        <view class="start-btn-arrow">
+          <image class="start-btn-arrow-icon" :src="ICONS['arrow-up']" mode="aspectFit" />
+        </view>
+        <!-- 扫描光：斜向高光缓慢巡游，与首页 Hero 同源 -->
+        <view class="start-btn-sheen"></view>
       </view>
     </view>
 
@@ -200,6 +226,7 @@ import { onLoad } from '@dcloudio/uni-app'
 import { useInterviewStore } from '@/store/modules/interview'
 import { useUserStore } from '@/store/modules/user'
 import { getPositions } from '@/api/position'
+import { ICONS } from '@/utils/svg-icons'
 import LoadingOverlay from '@/components/loading-overlay/loading-overlay.vue'
 
 const interviewStore = useInterviewStore()
@@ -278,6 +305,10 @@ const displayedPositions = computed(() => {
   if (activeCategory.value === '全部') return positions.value
   return positions.value.filter(p => p.category === activeCategory.value)
 })
+
+/* 胶囊错落入场延迟：每颗递增 24ms，超过 12 颗后不再累加
+   （避免第 21 颗等半秒才出现，观感变拖沓） */
+const pillDelay = (i) => `${Math.min(i, 12) * 24}ms`
 
 const canStart = computed(() => !!form.value.position_name)
 
@@ -508,6 +539,15 @@ onUnmounted(() => {
   font-weight: 700;
   color: #1A1A1A;
 }
+/* 栏目编号：mono 小字极淡，期刊栏目感，不与标题抢重量（与首页同源） */
+.cfg-no {
+  font-family: $font-mono;
+  font-size: 20rpx;
+  font-weight: 600;
+  color: #C8C8C8;
+  letter-spacing: 1rpx;
+  margin-left: 2rpx;
+}
 /* 必选标记：岗位未选时提醒，选完即消失 */
 .cfg-tag {
   font-size: 18rpx;
@@ -546,25 +586,35 @@ onUnmounted(() => {
   background: #F5F5F5;
   font-size: 26rpx;
   color: #3D3D3D;
-  transition: background 0.28s cubic-bezier(0.4, 0, 0.2, 1), color 0.28s cubic-bezier(0.4, 0, 0.2, 1);
+  transition: background 0.28s cubic-bezier(0.4, 0, 0.2, 1), color 0.28s cubic-bezier(0.4, 0, 0.2, 1), transform 0.2s cubic-bezier(0.34, 1.4, 0.64, 1);
 }
+
+.type-tab:active { transform: scale(0.94); }
 
 .type-tab.active {
   background: #1A1A1A;
   color: #FFFFFF;
+  font-weight: 700;
+  /* 选中时做一次轻回弹，切换"发生了"的可感反馈 */
+  animation: chipPop 0.32s cubic-bezier(0.34, 1.4, 0.64, 1);
 }
 
 .position-selector {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: 18rpx 0;
+  padding: 20rpx 4rpx;
   border-bottom: 1rpx solid #EBEBEB;
+  transition: border-color $motion-fast $ease-out;
 }
+/* 展开时触发行底线加深，是「这一块正开着」的状态确认 */
+.position-selector:active { opacity: 0.6; }
 
 .position-text {
-  font-size: 30rpx;
+  font-size: 32rpx;
+  font-weight: 600;
   color: #1A1A1A;
+  letter-spacing: -0.5rpx;
 }
 
 .position-text.placeholder {
@@ -589,10 +639,12 @@ onUnmounted(() => {
 }
 
 .cat-tabs-wrap {
-  margin-bottom: 20rpx;
+  margin-bottom: 22rpx;
   background: #F5F5F5;
   border-radius: $radius-pill;
   padding: 6rpx;
+  /* 凹槽感：底条内嵌一道浅影，上面浮起的白块才立得住 */
+  box-shadow: inset 0 2rpx 6rpx rgba(26, 26, 26, 0.05);
 }
 
 .cat-tabs {
@@ -608,54 +660,111 @@ onUnmounted(() => {
 
 .cat-tab {
   display: inline-block;
-  padding: 12rpx 30rpx;
+  padding: 13rpx 32rpx;
   border-radius: $radius-pill;
   background: transparent;
   font-size: 25rpx;
-  color: #3D3D3D;
+  color: #6E6E6E;
+  transition: background 0.24s ease, color 0.24s ease, box-shadow 0.24s ease;
 }
 
 .cat-tab.active {
   background: #FFFFFF;
   color: #1A1A1A;
   font-weight: 700;
+  /* 浮起：软投影让白块从灰底上「抬」起来，不再是一块贴纸 */
+  box-shadow: 0 2rpx 8rpx rgba(26, 26, 26, 0.10), 0 1rpx 2rpx rgba(26, 26, 26, 0.06);
+}
+
+.tab-press { opacity: 0.68; }
+
+/* 分组微表头：标签 + 规则线 + mono 计数 */
+.grid-head {
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+  margin-bottom: 18rpx;
 }
 
 .grid-label {
-  display: block;
-  font-size: 20rpx;
-  color: #888888;
-  letter-spacing: 0;
-  margin-bottom: 14rpx;
+  flex-shrink: 0;
+  font-size: 22rpx;
+  font-weight: $weight-semibold;
+  color: #1A1A1A;
+  letter-spacing: 1rpx;
+}
+
+.grid-rule {
+  flex: 1;
+  height: 1rpx;
+  background: linear-gradient(90deg, rgba(26, 26, 26, 0.14), rgba(26, 26, 26, 0.02));
+}
+
+.grid-count {
+  flex-shrink: 0;
+  font-family: $font-mono;
+  font-size: 22rpx;
+  font-weight: $weight-bold;
+  color: #C8C8C8;
+  font-variant-numeric: tabular-nums;
 }
 
 .position-grid {
   display: flex;
   flex-wrap: wrap;
-  gap: 12rpx;
+  gap: 14rpx;
 }
 
-.position-pill {
-  padding: 14rpx 28rpx;
-  border-radius: $radius-pill;
+/* 岗位方格：等宽锁定两列，排成规整阵列 */
+.position-tile {
+  flex: 0 0 calc((100% - 14rpx) / 2);
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 10rpx;
+  min-height: 96rpx;
+  padding: 14rpx 20rpx;
+  border-radius: 24rpx;
   background: #FFFFFF;
-  font-size: 25rpx;
-  color: #3D3D3D;
-  border: 1rpx solid #EBEBEB;
-  transition: background 0.28s cubic-bezier(0.4, 0, 0.2, 1), color 0.28s cubic-bezier(0.4, 0, 0.2, 1), border-color 0.28s cubic-bezier(0.4, 0, 0.2, 1);
+  border: 1rpx solid #E8E8E8;
+  /* 顶部内亮边 + 极浅落影：让方格有「实体卡片」的厚度 */
+  box-shadow: inset 0 1rpx 0 rgba(255, 255, 255, 0.9), 0 1rpx 2rpx rgba(26, 26, 26, 0.03);
+  /* backwards：延迟期间保持首帧（隐形），演完不残留 transform，
+     hover 缩放才不会被动画的 fill 覆盖 */
+  animation: tileIn 0.34s cubic-bezier(0.16, 1, 0.3, 1) backwards;
+  transition: background 0.24s ease, border-color 0.24s ease, box-shadow 0.24s ease;
 }
 
-.position-pill.active {
-  background: #1A1A1A;
-  color: #FFFFFF;
-  border-color: #1A1A1A;
-  font-weight: 700;
+@keyframes tileIn {
+  from { opacity: 0; transform: translateY(10rpx); }
+  to { opacity: 1; transform: translateY(0); }
 }
+
+.tile-name {
+  flex: 1;
+  min-width: 0;
+  font-size: 26rpx;
+  font-weight: 600;
+  color: #1A1A1A;
+  line-height: 1.25;
+}
+
+.tile-press {
+  transform: scale(0.96);
+  opacity: 0.92;
+}
+
+.position-tile.active {
+  background: linear-gradient(180deg, #333333, #161616);
+  border-color: transparent;
+  box-shadow: inset 0 0 0 1rpx rgba(255, 255, 255, 0.14), inset 0 2rpx 0 rgba(255, 255, 255, 0.18), 0 4rpx 12rpx rgba(26, 26, 26, 0.22);
+}
+.position-tile.active .tile-name { color: #FFFFFF; }
 
 .empty-cat {
   font-size: 24rpx;
-  color: #C8C8C8;
-  padding: 16rpx 0;
+  color: #A6A6A6;
+  padding: 24rpx 0;
 }
 
 .reload-row {
@@ -686,11 +795,13 @@ onUnmounted(() => {
 
 .difficulty-option {
   flex: 1;
-  padding: 24rpx 20rpx;
+  padding: 26rpx 20rpx;
   border: 1rpx solid $border-glass;
-  border-radius: $radius-pill;
+  border-radius: $radius-lg;
   text-align: center;
   background: $bg-card;
+  position: relative;
+  overflow: hidden;
   /* 选中态切换动画：材质渐变、描边、落影、文字色一起过渡；
      transform 用带回弹的曲线，按下/选中都有"键"的手感 */
   transition:
@@ -702,6 +813,17 @@ onUnmounted(() => {
 
 .difficulty-option:active {
   transform: scale(0.96);
+}
+
+/* 未选中卡的顶部一条极淡的发丝高光，让白卡有"受光面"的暗示 */
+.difficulty-option::before {
+  content: '';
+  position: absolute;
+  top: 0; left: 20%; right: 20%;
+  height: 1rpx;
+  background: linear-gradient(90deg, transparent, rgba(26, 26, 26, 0.10), transparent);
+  opacity: 1;
+  transition: opacity 0.32s $ease-out;
 }
 
 .difficulty-option.active {
@@ -716,6 +838,8 @@ onUnmounted(() => {
   /* 切到哪颗，哪颗做一次回弹 pop —— 切换"发生了"的可感反馈 */
   animation: chipPop 0.36s cubic-bezier(0.34, 1.56, 0.64, 1);
 }
+/* 选中后隐藏顶部发丝，黑卡自身已有内亮边 */
+.difficulty-option.active::before { opacity: 0; }
 
 @keyframes chipPop {
   0%   { transform: scale(0.93); }
@@ -756,8 +880,8 @@ onUnmounted(() => {
 
 .step-btn {
   transition: opacity $motion-fast $ease-out, transform $motion-fast $ease-out, background-color $motion-fast $ease-out;
-  width: 60rpx;
-  height: 60rpx;
+  width: 64rpx;
+  height: 64rpx;
   border-radius: 50%;
   background: #F5F5F5;
   display: flex;
@@ -771,13 +895,16 @@ onUnmounted(() => {
 
 .step-btn:active {
   background: #EBEBEB;
+  transform: scale(0.88);
 }
 
 .step-value {
-  min-width: 100rpx;
+  min-width: 104rpx;
   text-align: center;
+  /* mono 字体巨数字 + tabular-nums：数字跳动时宽度不抖，仪表感 */
+  font-family: $font-mono;
   font-size: 56rpx;
-  font-weight: 900;
+  font-weight: $weight-heavy;
   color: #1A1A1A;
   font-variant-numeric: tabular-nums;
   letter-spacing: -2rpx;
@@ -788,24 +915,47 @@ onUnmounted(() => {
   bottom: 0;
   left: 0;
   right: 0;
-  padding: 20rpx 48rpx calc(28rpx + env(safe-area-inset-bottom));
-  background: rgba(255, 255, 255, 0.9);
+  padding: 18rpx 48rpx calc(28rpx + env(safe-area-inset-bottom));
+  background: rgba(255, 255, 255, 0.94);
   border-top: 1rpx solid #EBEBEB;
+  /* 底栏不模糊（小程序 backdrop-filter 支持不稳），靠高不透明度 + 顶线分区 */
 }
 
+/* 预计用时：mono 数字 + tabular-nums，轮次加减时数字宽度不抖 */
 .estimate {
-  text-align: center;
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 8rpx;
+  margin-bottom: 16rpx;
+}
+.estimate-label {
   font-size: 24rpx;
   color: #888888;
-  margin-bottom: 16rpx;
+  font-weight: 500;
+}
+.estimate-num {
+  font-family: $font-mono;
+  font-size: 30rpx;
+  font-weight: $weight-bold;
+  color: #1A1A1A;
+  font-variant-numeric: tabular-nums;
+}
+.estimate-unit {
+  font-size: 22rpx;
+  color: #888888;
+  font-weight: 500;
 }
 
 /* 开始按钮：黑材质，与首页 Hero CTA 同源语言 */
 .start-btn {
+  position: relative;
+  overflow: hidden;
   height: 96rpx;
   display: flex;
   align-items: center;
   justify-content: center;
+  gap: 14rpx;
   background: linear-gradient(180deg, #333333 0%, #161616 100%);
   box-shadow:
     inset 0 0 0 1rpx rgba(255, 255, 255, 0.13),
@@ -813,13 +963,52 @@ onUnmounted(() => {
     0 16rpx 40rpx rgba(26, 26, 26, 0.30);
   color: #FFFFFF;
   border-radius: $radius-btn;
-  font-size: 32rpx;
-  font-weight: 700;
-  letter-spacing: 0;
-  transition: opacity $motion-fast $ease-out, transform $motion-fast $ease-out;
+  transition: opacity $motion-fast $ease-out, transform $motion-fast $ease-out, box-shadow $motion-fast $ease-out;
 }
 
 .start-btn:active { opacity: 0.88; transform: scale(0.985); }
+.start-btn-text { font-size: 32rpx; font-weight: 700; letter-spacing: 0; position: relative; z-index: 2; }
+/* 黑按钮内的白色箭头圆点：与首页 Hero CTA 完全同形 */
+.start-btn-arrow {
+  width: 44rpx;
+  height: 44rpx;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.14);
+  box-shadow: inset 0 0 0 1rpx rgba(255, 255, 255, 0.22);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  position: relative;
+  z-index: 2;
+  transition: transform $motion-fast $ease-out;
+}
+.start-btn:active .start-btn-arrow { transform: translateX(4rpx); }
+.start-btn-arrow-icon { width: 22rpx; height: 22rpx; transform: rotate(45deg); }
+
+/* 扫描光：斜向高光 6 秒一轮缓慢巡游，与首页 Hero 同源。
+   按钮禁用时不扫（不可用时不应有"活着"的暗示） */
+.start-btn-sheen {
+  position: absolute;
+  top: -80%;
+  left: -20%;
+  width: 120rpx;
+  height: 260%;
+  background: linear-gradient(90deg,
+    rgba(255, 255, 255, 0) 0%,
+    rgba(255, 255, 255, 0.10) 45%,
+    rgba(255, 255, 255, 0.16) 50%,
+    rgba(255, 255, 255, 0.10) 55%,
+    rgba(255, 255, 255, 0) 100%);
+  transform: rotate(20deg) translateX(-80rpx);
+  animation: btnSheen 6s $ease-out infinite;
+  pointer-events: none;
+  z-index: 1;
+}
+@keyframes btnSheen {
+  0% { transform: rotate(20deg) translateX(-80rpx); }
+  55%, 100% { transform: rotate(20deg) translateX(760rpx); }
+}
 
 .start-btn.disabled {
   background: #EBEBEB;
@@ -827,6 +1016,8 @@ onUnmounted(() => {
   color: #1A1A1A;
   opacity: 0.6;
 }
+.start-btn.disabled .start-btn-sheen { display: none; }
+.start-btn.disabled .start-btn-arrow { background: rgba(26, 26, 26, 0.06); box-shadow: inset 0 0 0 1rpx rgba(26, 26, 26, 0.10); }
 
 /* ===== 面试官音色：触发行 + 内联展开 ===== */
 .voice-picker {
@@ -896,11 +1087,20 @@ onUnmounted(() => {
   margin-top: 4rpx;
 }
 
+/* 选中标记：实心圆点 + 同心描边环，是"单选"的清晰语言（比孤零零一个点更明确） */
 .voice-check {
-  width: 18rpx;
-  height: 18rpx;
+  position: relative;
+  width: 20rpx;
+  height: 20rpx;
   border-radius: 50%;
   background: #1A1A1A;
   flex-shrink: 0;
+}
+.voice-check::before {
+  content: '';
+  position: absolute;
+  top: -6rpx; left: -6rpx; right: -6rpx; bottom: -6rpx;
+  border-radius: 50%;
+  border: 1rpx solid rgba(26, 26, 26, 0.25);
 }
 </style>

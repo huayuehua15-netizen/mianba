@@ -47,15 +47,11 @@
      *   3) 语音输入为「原生录音 + 服务端百炼 ASR」，不再依赖微信同声传译插件，无需开通插件。
      */
     "__usePrivacyCheck__": true,
-    "requiredPrivateInfos": [],
-    "permission": {
-      "scope.record": {
-        "desc": "语音作答需要使用麦克风录音"
-      }
-    }
-    /* 插件声明已移除：微信同声传译插件仅对企业主体开放，个人主体添加会报
-     * 「类目/主体不符合」。语音输入已改为「原生录音 + 服务端百炼 ASR」，
-     * 不再依赖该插件。若未来升级企业主体，取消下述注释即可恢复插件方案：
+    "requiredPrivateInfos": []
+    /* 权限说明：app.json 的 permission 字段仅接受 scope.userLocation 等位置类授权，
+     * 写 scope.record 会报「无效的 app.json permission」。录音授权由运行时
+     * wx.authorize({ scope: "scope.record" }) 在首次使用录音时弹出（getRecorderManager 前置调用），
+     * 无需也不能在此声明。若未来升级企业主体，取消下述注释即可恢复插件方案：
      * "plugins": { "WechatSI": { "version": "0.3.5", "provider": "wx069ba97219f66d99" } }
      */
   },

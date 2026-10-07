@@ -105,6 +105,7 @@
     "usingComponents": {
       "calendar-heatmap": "/components/calendar-heatmap/calendar-heatmap",
       "confirm-sheet": "/components/confirm-sheet/confirm-sheet",
+      "day-detail-sheet": "/components/day-detail-sheet/day-detail-sheet",
       "echart": "/components/echart/echart",
       "empty-state": "/components/empty-state/empty-state",
       "interview-card": "/components/interview-card/interview-card",

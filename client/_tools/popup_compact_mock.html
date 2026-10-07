@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="UTF-8">
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body { background:#3a3a3e; font-family:-apple-system,'PingFang SC','Microsoft YaHei',sans-serif; padding:20px; display:flex; gap:20px; }
+  .phone { width:375px; height:700px; background:#FFFFFF; position:relative; overflow:hidden; border-radius:20px; }
+  .dim { position:absolute; inset:0; background:linear-gradient(180deg, rgba(26,26,26,0.32), rgba(26,26,26,0.50)); }
+  .ghost { position:absolute; left:24px; right:24px; top:36px; height:120px; background:#FAFAFA; border:1px solid #F0F0F0; border-radius:12px; }
+  .sheet { position:absolute; left:0; right:0; bottom:0; background:#fff; border-radius:28px 28px 0 0; box-shadow:0 -6px 24px rgba(26,26,26,0.14); padding:0 16px calc(16px + 4px); }
+.band { margin:0 -16px; padding:0 16px 7px; background:#FAFAFA; border-bottom:1px solid rgba(26,26,26,0.06); border-radius:28px 28px 0 0; }
+  .grip { height:20px; display:flex; align-items:center; justify-content:center; }
+  .grip i { width:40px; height:3px; border-radius:99px; background:#DCDCDC; }
+  .head { display:flex; align-items:flex-start; justify-content:space-between; padding:0 0 7px; }
+  .dw { display:flex; align-items:baseline; min-width:0; }
+  .date { font-size:22px; font-weight:800; color:#1A1A1A; letter-spacing:-0.5px; line-height:1.1; }
+  .meta { display:flex; align-items:center; margin-left:8px; }
+  .meta .wk { font-family:Consolas,monospace; font-size:12px; color:#888; }
+  .meta .sep { width:1px; height:9px; background:#DCDCDC; margin:0 7px; }
+  .meta .rel { font-size:12px; color:#888; }
+  .close { width:36px; height:36px; flex-shrink:0; display:flex; align-items:center; justify-content:center; margin-right:-3px; }
+  .close i { width:28px; height:28px; border-radius:50%; background:#F5F5F5; color:#3D3D3D; font-size:16px; font-style:normal; display:flex; align-items:center; justify-content:center; }
+  .stats { display:flex; align-items:stretch; margin-top:9px; padding:8px 0 7px; }
+  .st { flex:1; min-width:0; display:flex; flex-direction:column; align-items:center; }
+  .sl { display:flex; align-items:baseline; height:20px; }
+  .sl b { font:700 18px Consolas,monospace; color:#1A1A1A; }
+  .sl u { font-size:10px; color:#888; text-decoration:none; margin-left:2px; }
+  .st > span { margin-top:4px; font-size:9px; color:#888; letter-spacing:1px; }
+  .vdiv { width:1px; background:rgba(26,26,26,0.08); margin:2px 0; }
+  .list { margin-top:11px; }
+  .lh { display:flex; align-items:center; margin-bottom:2px; }
+  .lh span { font-size:11px; font-weight:600; color:#888; letter-spacing:1px; }
+  .lh i { flex:1; height:1px; background:#EBEBEB; margin-left:8px; }
+  .sw { position:relative; }
+  .fade { position:absolute; left:0; right:0; height:18px; z-index:2; pointer-events:none; }
+  .rows { display:flex; flex-direction:column; }
+  .row { display:flex; align-items:center; min-height:42px; }
+  .rail { width:14px; align-self:stretch; position:relative; }
+  .rail::before { content:''; position:absolute; left:50%; top:0; bottom:0; width:1px; background:#EBEBEB; }
+  .rows .row:first-child .rail::before { top:50%; }
+  .rows .row:last-child .rail::before { bottom:50%; }
+  .node { position:absolute; left:50%; top:50%; width:7px; height:7px; margin:-3.5px; border-radius:50%; background:#fff; border:1.5px solid #1A1A1A; box-shadow:0 0 0 2px #fff; z-index:1; }
+  .row:first-of-type .node { width:9px; height:9px; margin:-4.5px; }
+  .t { width:54px; margin-left:9px; font:700 14px Consolas,monospace; color:#1A1A1A; letter-spacing:-0.25px; }
+  .pos { flex:1; margin-left:8px; font-size:13px; color:#3D3D3D; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .chip { flex-shrink:0; margin-left:7px; background:#F5F5F5; border-radius:99px; padding:3px 7px; font:600 11px Consolas,monospace; color:#3D3D3D; }
+  .arr { width:6px; height:6px; border-top:1px solid #C8C8C8; border-right:1px solid #C8C8C8; transform:rotate(45deg); margin-left:5px; flex-shrink:0; }
+  .fade.b { bottom:0; background:linear-gradient(0deg,#fff,rgba(255,255,255,0)); }
+  .fade.t { top:0; background:linear-gradient(180deg,#fff,rgba(255,255,255,0)); }
+  .tag { color:#fff; font:700 12px Consolas,monospace; margin-bottom:8px; }
+</style>
+</head>
+<body>
+  <div>
+    <div class="tag">紧凑弹窗 · 4 场</div>
+    <div class="phone">
+      <div class="ghost"></div>
+      <div class="dim"></div>
+      <div class="sheet">
+        <div class="band">
+        <div class="grip"><i></i></div>
+        <div class="head">
+          <div class="dw">
+            <span class="date">9月20日</span>
+            <div class="meta"><span class="wk">周日</span><span class="sep"></span><span class="rel">10 天前</span></div>
+          </div>
+          <div class="close"><i>×</i></div>
+        </div>
+        </div>
+        <div class="stats">
+          <div class="st"><div class="sl"><b>4</b><u>场</u></div><span>练习场次</span></div>
+          <div class="vdiv"></div>
+          <div class="st"><div class="sl"><b>65</b><u>分钟</u></div><span>累计时长</span></div>
+          <div class="vdiv"></div>
+          <div class="st"><div class="sl"><b style="font-size:12px;line-height:20px">00:28 – 18:23</b></div><span>首末时刻</span></div>
+        </div>
+        <div class="list">
+          <div class="lh"><span>练习明细</span><i></i></div>
+          <div class="sw">
+            <div class="rows">
+              <div class="row"><div class="rail"><div class="node"></div></div><div class="t">00:28</div><div class="pos">Java开发</div><div class="chip">不足 1 分钟</div><div class="arr"></div></div>
+              <div class="row"><div class="rail"><div class="node"></div></div><div class="t">00:42</div><div class="pos">Java开发</div><div class="chip">不足 1 分钟</div><div class="arr"></div></div>
+              <div class="row"><div class="rail"><div class="node"></div></div><div class="t">13:24</div><div class="pos">Java开发</div><div class="chip">不足 1 分钟</div><div class="arr"></div></div>
+              <div class="row"><div class="rail"><div class="node"></div></div><div class="t">18:23</div><div class="pos">数据分析</div><div class="chip">25 分钟</div></div>
+            </div>
+            <div class="fade t"></div><div class="fade b"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div>
+    <div class="tag">对照 · 1 场（无跨度）</div>
+    <div class="phone">
+      <div class="ghost"></div>
+      <div class="dim"></div>
+      <div class="sheet">
+        <div class="band">
+        <div class="grip"><i></i></div>
+        <div class="head">
+          <div class="dw">
+            <span class="date">9月27日</span>
+            <div class="meta"><span class="wk">周六</span><span class="sep"></span><span class="rel">3 天前</span></div>
+          </div>
+          <div class="close"><i>×</i></div>
+        </div>
+        </div>
+        <div class="stats">
+          <div class="st"><div class="sl"><b>1</b><u>场</u></div><span>练习场次</span></div>
+          <div class="vdiv"></div>
+          <div class="st"><div class="sl"><b>25</b><u>分钟</u></div><span>累计时长</span></div>
+          <div class="vdiv"></div>
+          <div class="st"><div class="sl"><b style="font-size:12px;line-height:20px">14:00</b></div><span>开始时刻</span></div>
+        </div>
+        <div class="list">
+          <div class="lh"><span>练习明细</span><i></i></div>
+          <div class="rows">
+            <div class="row"><div class="rail"><div class="node"></div></div><div class="t">14:00</div><div class="pos">产品经理 · 字节跳动</div><div class="chip">25 分钟</div></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

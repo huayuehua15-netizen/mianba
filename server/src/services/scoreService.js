@@ -24,7 +24,8 @@ const WEIGHTS = {
 //   2) dimension_scores.*.score 若不是有限数，CastError 同理。
 //   3) grade 不是 ['S','A','B','C','D'] 之一，ValidationError 抛出。
 // 防御层：
-//   A) calcDimensionAverages 过滤 ai_parse_failed=true 的轮次（避免兜底分污染统计）；
+//   A) scoredRounds 过滤掉「AI 兜底分」轮次（score_fallback），避免占位分污染统计；
+//      报告生成时会先尝试对这些轮次补评（rescoreRounds），补评成功即恢复计分。
 //   B) 生成报告时 safeTotalScore / safeDimensionScores / safeGrade 三重 Number.isFinite 兜底；
 //   C) CastError/ValidationError 捕获后再查一次 DB，避免"前端报 400 但其实报告已生成"。
 // 后人改动 score 计算时务必保持 B/C 不变——这是踩过的坑。
@@ -106,8 +107,56 @@ const _generateReport = async (interview_id, user_id) => {
 
   const rounds = await InterviewRound.find({ interview_id }).sort({ round_number: 1 })
 
-  // 收集各轮评分（自我介绍轮不计分）
-  const scoredRounds = rounds.filter(r => r.round_score && r.question_type !== '自我介绍')
+  // ===== 兜底分处理（三层）=====
+  // AI 调用失败的轮次会写入固定 6/10 的占位分（见 aiService.buildFallbackAnswerResult），
+  // 那是「没评上分」而不是「评了 6 分」。若直接计入加权平均，报告分数会被静默拉向 6 分。
+  //
+  //  1) 先尝试补评：报告生成时 AI 往往已恢复，把这些轮次补回真实分数（最优路径）
+  //  2) 补评成功的轮次清掉 score_fallback，恢复正常计分
+  //  3) 补评仍失败的轮次排除在统计之外，并记入 unscored_rounds 让口径对用户可见
+  const fallbackRounds = rounds.filter(r =>
+    r.score_fallback && r.question_type !== '自我介绍' && String(r.user_answer || '').trim()
+  )
+  if (fallbackRounds.length > 0) {
+    const recovered = await aiService.rescoreRounds({
+      position_name: interview.position_name,
+      difficulty: interview.difficulty,
+      rounds: fallbackRounds.map(r => ({
+        round_number: r.round_number,
+        question: r.question,
+        answer: r.user_answer
+      }))
+    })
+    if (recovered) {
+      for (const r of fallbackRounds) {
+        const score = recovered[r.round_number]
+        if (!score) continue
+        r.round_score = score
+        r.score_fallback = false
+        try {
+          // 回写 DB：让历史详情、下次重新生成报告都拿到补评后的分数
+          await InterviewRound.updateOne(
+            { _id: r._id },
+            { round_score: score, score_fallback: false }
+          )
+        } catch (e) {
+          logger.warn(`补评分数回写失败（不影响本次报告）: round=${r.round_number}, ${e.message}`)
+        }
+      }
+      logger.info(`兜底轮次补评成功: interview=${interview_id}, 补评 ${Object.keys(recovered).length} 轮`)
+    } else {
+      logger.warn(`兜底轮次补评未成功，这些轮次不计入统计: interview=${interview_id}, 共 ${fallbackRounds.length} 轮`)
+    }
+  }
+
+  // 收集各轮评分：自我介绍轮不计分；兜底且未补评成功的轮次同样不计分
+  const scoredRounds = rounds.filter(r =>
+    r.round_score && r.question_type !== '自我介绍' && !r.score_fallback
+  )
+  // 被排除的轮次数（有作答、却没有任何真实评分）
+  const unscoredRounds = rounds.filter(r =>
+    r.question_type !== '自我介绍' && (!r.round_score || r.score_fallback) && String(r.user_answer || '').trim()
+  ).length
   const round_scores = scoredRounds.map(r => ({
     round_number: r.round_number,
     question: r.question,
@@ -153,6 +202,10 @@ const _generateReport = async (interview_id, user_id) => {
     total_score = Math.min(100, Math.max(0, Math.round(weightedSum)))
   }
 
+  /* 降级判定：一轮都没评上分，但确实是答过题的 —— 说明是我们的评分服务不可用，
+     不是用户答得差。此时 0 分是「无数据」而非「低能力」，前端要区别展示。 */
+  const scoringDegraded = scoredRounds.length === 0 && unscoredRounds > 0
+
   const grade = resolveGrade(total_score)
 
   // 组装 dimension_scores：{ score, comment }（文档 §5.2.5）
@@ -169,8 +222,9 @@ const _generateReport = async (interview_id, user_id) => {
   // 保存报告（并发防重：若唯一索引冲突，说明另一请求已生成，直接返回已有报告）
   // 修复 P1-2：落库前强校验 total_score 为 0-100 的有限数，dimension_scores 各维度也在 0-10 范围内，
   // 否则会被 mongoose CastError/ValidationError 拒掉并抛 400（历史"结束面试 400"事故的真因之一）。
-  // 关键：total_score 必须为有限数——若 scoredRounds 全是 ai_parse_failed=true 的脏数据，
-  // dimensionAverages 会全为 0，weightedSum=0，总分=0 是合法值（说明"无评分可用"）。
+  // 关键：total_score 必须为有限数——若 scoredRounds 为空（全是兜底分或被排除的脏数据），
+  // dimensionAverages 会全为 0，weightedSum=0，总分=0 是合法值（说明"无评分可用"，
+  // 此时 scoring_degraded=true，前端展示为「—」而不是 0 分）。
   // 但如果计算链上出现 NaN/undefined（譬如有人未来误改了维度名），必须显式兜底为 0，
   // 而不能让 mongoose 报"score: Cast to Number failed for value NaN"。
   const safeTotalScore = Number.isFinite(total_score)
@@ -196,7 +250,9 @@ const _generateReport = async (interview_id, user_id) => {
       weaknesses: aiReport.weaknesses || [],
       suggestions: aiReport.suggestions || [],
       round_comments: aiReport.round_comments || [],
-      next_recommendation: aiReport.next_recommendation
+      next_recommendation: aiReport.next_recommendation,
+      scoring_degraded: scoringDegraded,
+      unscored_rounds: unscoredRounds
     })
   } catch (err) {
     if (err && err.code === 11000) {

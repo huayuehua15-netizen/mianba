@@ -76,8 +76,15 @@ const difficultyLabel = (d) => ({ easy: '简单', medium: '中等', hard: '困�
 exports.startInterview = async (req, res) => {
   try {
     const params = pickParams(req)
-    const position = (params.position || params.position_name || '').trim()
-    const interview_type = params.interview_type || '校招'
+    const rawPosition = (params.position || params.position_name || '').trim()
+    // 岗位名会拼进 AI prompt 并入库，必须与 interviewController.create 同等净化：
+    // 截断限长防 prompt 污染、内容安全检测防违规文案。
+    // 此前本入口直接调 createInterview，绕过了控制器层的这两道校验（另一条漏网入口）
+    const position = rawPosition.slice(0, 50)
+    // interview_type 有 schema enum 约束，非法值会让 Interview.create 抛 ValidationError。
+    // difficulty 与 rounds 都已校验，这里原先漏了，等于把外部传入的任意字符串直接写库
+    const INTERVIEW_TYPES = ['专升本', '考研复试', '校招', '社招', '自定义']
+    const interview_type = INTERVIEW_TYPES.includes(params.interview_type) ? params.interview_type : '校招'
     const difficulty = ['easy', 'medium', 'hard'].includes(params.difficulty) ? params.difficulty : 'medium'
     const rounds = Math.min(15, Math.max(3, Number(params.rounds || params.total_rounds) || 8))
 
@@ -89,6 +96,8 @@ exports.startInterview = async (req, res) => {
         reply: '请告诉我你想面试的岗位，例如「帮我模拟一场 Java 开发的面试」。也可以点击卡片自己选择岗位。'
       })
     }
+
+    await contentSecurity.checkText(position, { scene: 'position_name' })
 
     const { user } = await resolveUser(req)
 
@@ -137,7 +146,8 @@ exports.startInterview = async (req, res) => {
 exports.quickPractice = async (req, res) => {
   try {
     const params = pickParams(req)
-    const position = (params.position || params.position_name || '').trim()
+    // 与 startInterview 一致：座位名限长，避免超长文本进 prompt
+    const position = (params.position || params.position_name || '').trim().slice(0, 50)
     const topic = (params.topic || params.question_type || '').trim()
     const difficulty = ['easy', 'medium', 'hard'].includes(params.difficulty) ? params.difficulty : 'medium'
 
@@ -148,9 +158,15 @@ exports.quickPractice = async (req, res) => {
     if (position) {
       const matched = await Position.findOne({ name: position, is_active: true })
       if (matched) {
-        const query = { position_id: matched._id }
-        if (topic) query.question_type = topic
-        let pool = await PositionQuestion.find(query).select('question question_type')
+        const baseQuery = { position_id: matched._id }
+        if (topic) baseQuery.question_type = topic
+        // 难度必须参与查询：否则用户要「困难」也会抽到简单题，
+        // 难度参数在题库路径上形同虚设（AI 生成路径才用它）
+        let pool = await PositionQuestion.find({ ...baseQuery, difficulty }).select('question question_type')
+        if (pool.length === 0) {
+          // 逐级放宽：去掉难度 → 去掉题型，保证有题可出
+          pool = await PositionQuestion.find(baseQuery).select('question question_type')
+        }
         if (pool.length === 0) {
           pool = await PositionQuestion.find({ position_id: matched._id }).select('question question_type')
         }

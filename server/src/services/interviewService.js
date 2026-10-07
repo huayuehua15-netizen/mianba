@@ -2,6 +2,7 @@ const Interview = require('../models/Interview')
 const InterviewRound = require('../models/InterviewRound')
 const ScoreReport = require('../models/ScoreReport')
 const Position = require('../models/Position')
+const PositionQuestion = require('../models/PositionQuestion')
 const aiService = require('./aiService')
 const scoreService = require('./scoreService')
 const ttsService = require('./ttsService')
@@ -9,6 +10,68 @@ const config = require('../config')
 const logger = require('../utils/logger')
 const contentSecurity = require('../utils/contentSecurity')
 const { NotFoundError, ForbiddenError, BadRequestError } = require('../utils/errors')
+
+/**
+ * 从岗位题库抽一道题作为 AI 出题参考。
+ *
+ * 为什么需要它：正式面试原本完全由 AI 即兴出题，题库（每岗位 20+ 道
+ * 由人工审校的高频题）只在「快速练习」里用。后果是出题质量全看模型
+ * 当次发挥——重复出题、偏离岗位、难度漂移都发生过。这里把题库当作
+ * AI 的「出题参考样本」注入上下文：AI 仍负责组织开场白和措辞，但
+ * 问题的考察点由题库锚定，质量稳定可预期。
+ *
+ * @param {string} position_id    岗位 id（可能为空：自定义岗位）
+ * @param {string} position_name  岗位名（日志兜底用）
+ * @param {Array}  usedQuestions  本场已用过的题目（去重，避免重复问同一道）
+ * @param {string} excludeType    要排除的题型（如本轮已是专业知识，下一题换类型）
+ * @param {string} difficulty     用户所选难度（easy/medium/hard），按难度筛题
+ * @returns {Object|null} { question, question_type, difficulty } 或 null（题库为空/无可用题）
+ */
+const pickQuestionFromBank = async (position_id, position_name, usedQuestions = [], excludeType = '', difficulty = '') => {
+  if (!position_id) return null
+  try {
+    const pool = await PositionQuestion.find({ position_id })
+      .select('question question_type difficulty')
+      .lean()
+    if (!pool || pool.length === 0) return null
+
+    // 1) 去重：本场已问过的题不再问（题库题面与 AI 转述后可能不完全相同，
+    //    这里按题面前 24 字做粗匹配，足以挡住「同一道题反复问」）
+    const usedPrefix = new Set((usedQuestions || []).map(q => String(q || '').slice(0, 24)))
+    let fresh = pool.filter(q => !usedPrefix.has(String(q.question || '').slice(0, 24)))
+
+    // 2) 难度匹配：用户选了难度，抽到的参考题就必须是这个难度，
+    //    否则「简单」也能抽到 hard 题，AI 照着出就成了难题——难度选择形同虚设。
+    //    逐级放宽：先要求难度完全一致，无题可出时才退回全量池。
+    if (difficulty) {
+      const matched = fresh.filter(q => q.difficulty === difficulty)
+      if (matched.length > 0) fresh = matched
+      else {
+        // 该岗位在这个难度上确实没题（如「计算机科学与技术」hard 题为 0）：
+        // 不硬凑，记一条日志让这种题库缺口可见，再退回不筛难度的池子
+        const fallbackPool = pool.filter(q => q.difficulty === difficulty)
+        if (fallbackPool.length === 0) {
+          logger.info(`题库缺少 ${difficulty} 难度题目，本次跳过难度筛选: position=${position_name}`)
+        }
+        // 若连"已用过的题"里也没有该难度，fresh 保持去重后的结果
+      }
+    }
+
+    // 3) 题型多样性：优先排除与当前轮同类型的题（避免连续多道专业知识）
+    if (excludeType) {
+      const diverse = fresh.filter(q => q.question_type !== excludeType)
+      if (diverse.length > 0) fresh = diverse
+    }
+
+    // 4) 若去重后没有可用题（题库小、题目都用过），回退到全量池（可重复，好过无题可问）
+    const source = fresh.length > 0 ? fresh : pool
+    const picked = source[Math.floor(Math.random() * source.length)]
+    return picked || null
+  } catch (e) {
+    logger.warn(`岗位题库取题失败（不影响面试流程）: position=${position_name}, ${e.message}`)
+    return null
+  }
+}
 
 /**
  * 创建面试会话
@@ -54,12 +117,17 @@ exports.createInterview = async (params) => {
   })
 
   // 生成第一题
+  // 首题通常固定为「自我介绍」，但人设/难度/开场白仍由 AI 组织。
+  // 若题库里有更贴合岗位的开场题（如升学类的「为什么报考本专业」），
+  // 作为参考样本传给 AI，AI 可选择采用或改写——出题方向由题库锚定。
+  const firstSample = await pickQuestionFromBank(position_id, position_name, [], '', difficulty)
   const firstQuestion = await aiService.generateFirstQuestion({
     position_name,
     interview_type,
     difficulty,
     total_rounds,
-    interviewer_persona
+    interviewer_persona,
+    question_sample: firstSample ? firstSample.question : ''
   })
 
   // 首题 TTS 预合成：create 返回后客户端还要走跳转+渲染（~2s），尽量让语音先就绪
@@ -80,8 +148,12 @@ exports.createInterview = async (params) => {
     interview_id: interview._id,
     user_id,
     tts_voice,
+    position_id: position_id || null,  // 题库选题用：后续轮次据它抽题
     current_round: 1,
     rounds: [{ question: firstQuestion.content, question_type: firstQuestion.question_type }],
+    // 已问过的题（题面前缀去重用），首题计入
+    used_questions: [firstQuestion.content],
+    asked_types: [firstQuestion.question_type],
     custom_questions: cleanCustomQuestions,
     history_summary: ''
   })
@@ -122,6 +194,7 @@ exports.processAnswer = async (params) => {
     session = {
       interview_id,
       user_id,
+      position_id: interview.position_id || null,
       current_round: rounds.length,
       rounds: rounds.map(r => ({
         question: r.question,
@@ -130,6 +203,9 @@ exports.processAnswer = async (params) => {
         follow_up_count: r.follow_up_count || 0,
         follow_ups: r.follow_ups || []
       })),
+      // 恢复路径同样重建已问题目/题型，保证题库去重与题型轮换在会话丢失后仍生效
+      used_questions: rounds.map(r => [r.question, ...(r.follow_ups || []).map(f => f.question)].filter(Boolean)).flat(),
+      asked_types: [...new Set(rounds.map(r => r.question_type).filter(Boolean))],
       custom_questions: [],
       history_summary: ''
     }
@@ -166,7 +242,20 @@ exports.processAnswer = async (params) => {
     answerQuestionType = '追问'
   }
 
-  // 调用AI处理回答
+  // 生成下一题时从岗位题库抽一道作参考：AI 仍组织措辞，但考察点由题库锚定，
+  // 避免即兴出题的重复/偏题/难度漂移。已问过的题会被去重，且必须匹配用户所选难度。
+  const askedTypes = Array.isArray(session.asked_types) ? session.asked_types : []
+  const usedQuestions = Array.isArray(session.used_questions) ? session.used_questions : []
+  // 排除当前题的类型，让相邻轮次题型有变化（专业知识/项目经历/情景题/HR问题 轮换）
+  const nextSample = await pickQuestionFromBank(
+    session.position_id || interview.position_id,
+    interview.position_name,
+    usedQuestions,
+    answerQuestionType,
+    interview.difficulty
+  )
+
+  // 调用AI处理回答（传入历史题型与题库样本，约束出题方向）
   const aiResult = await aiService.processAnswer({
     interview_id,
     current_round: round_number,
@@ -180,7 +269,9 @@ exports.processAnswer = async (params) => {
     user_answer: answer,
     answer_duration,
     follow_up_count: currentRoundData.follow_up_count || 0,
-    history_summary: session.history_summary
+    history_summary: session.history_summary,
+    asked_types: askedTypes,
+    question_sample: nextSample ? nextSample.question : ''
   })
 
   // AI 输出内容安全检测：命中风险则替换为安全文案（不中断面试）
@@ -209,6 +300,8 @@ exports.processAnswer = async (params) => {
     )
   } else {
     // 更新当前轮次（主回答）
+    // score_fallback：AI 失败时 aiResult 带 fallback 标记，其 round_score 是固定 6/10 占位分。
+    // 必须把这一事实落库，否则报告会把这些占位分当成真实评价计入总分
     await InterviewRound.findOneAndUpdate(
       { interview_id, round_number },
       {
@@ -216,7 +309,8 @@ exports.processAnswer = async (params) => {
         answer_duration_seconds: answer_duration,
         ai_feedback: aiResult.content,
         round_score: aiResult.round_score,
-        round_comment: aiResult.round_comment
+        round_comment: aiResult.round_comment,
+        score_fallback: !!aiResult.fallback
       }
     )
     currentRoundData.user_answer = answer
@@ -311,6 +405,16 @@ exports.processAnswer = async (params) => {
   // 更新历史摘要（简化：保留最近3轮问答）
   const recentRounds = session.rounds.slice(-3)
   session.history_summary = recentRounds.map(r => `Q:${r.question}\nA:${r.user_answer || '(未回答)'}`).join('\n---\n')
+
+  // 登记本场已问过的题与题型：供下一轮选题去重与题型轮换。
+  // 追问也计入（避免下一题与追问考察点撞车）
+  if (aiResult.feedback_type !== 'ending' && aiResult.content) {
+    session.used_questions = Array.isArray(session.used_questions) ? session.used_questions : []
+    session.asked_types = Array.isArray(session.asked_types) ? session.asked_types : []
+    if (!session.used_questions.includes(aiResult.content)) session.used_questions.push(aiResult.content)
+    const qType = aiResult.question_type
+    if (qType && !session.asked_types.includes(qType)) session.asked_types.push(qType)
+  }
 
   // 保存会话
   await aiService.sessionManager.saveSession(interview_id, session)

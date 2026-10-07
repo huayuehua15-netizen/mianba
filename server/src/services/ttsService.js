@@ -108,10 +108,27 @@ const splitSegments = (text) => {
   return segs
 }
 
-// 单段合成（非流式，完整文件）；429 为百炼短窗频次限流，退避重试
+// 单段合成（非流式，完整文件）。
+// 可重试错误有两类，都必须重试，否则阿里云一次瞬时抖动就直接让整条播报失败：
+//   - 429：百炼短窗频次限流（退避递增）
+//   - 瞬时网络错误 / 5xx：超时(ECONNABORTED/ETIMEDOUT)、连接重置、网关错误等
+//     ← 2026-09-19 实修：此前这类错误「立即 throw 不重试」，表现为面试中
+//        「前几句播报正常，突然 toast 提示 timeout of 30000ms exceeded」。
+//        单次抖动重试通常即恢复。
+// 单次超时收到 20s（常态 58 字 ≈ 4.1s，留 5 倍余量）：超时往往意味着对端
+// 已无响应，与其干等 30s 不如早点进入重试。
+const isTransientError = (e) => {
+  if (!e) return false
+  if (e.response && e.response.status >= 500) return true
+  if (e.response) return false
+  const code = e.code || ''
+  if (['ECONNABORTED', 'ETIMEDOUT', 'ECONNRESET', 'ENETUNREACH', 'EAI_AGAIN'].includes(code)) return true
+  return /timeout|network|socket hang up/i.test(e.message || '')
+}
+
 const synthesizeSegment = async (segText, voice) => {
   let lastErr = null
-  for (let attempt = 0; attempt < 4; attempt++) {
+  for (let attempt = 0; attempt < 3; attempt++) {
     try {
       const res = await axios.post(
         `${config.tts.baseUrl}/services/audio/tts/SpeechSynthesizer`,
@@ -121,7 +138,7 @@ const synthesizeSegment = async (segText, voice) => {
         },
         {
           headers: { Authorization: `Bearer ${config.tts.apiKey}`, 'Content-Type': 'application/json' },
-          timeout: 30000
+          timeout: 20000
         }
       )
       const audio = res.data?.output?.audio
@@ -139,10 +156,15 @@ const synthesizeSegment = async (segText, voice) => {
     } catch (e) {
       lastErr = e
       const is429 = e.response?.status === 429 || String(e.response?.data?.message || '').includes('rate limit')
-      if (is429 && attempt < 3) {
-        await new Promise((r) => setTimeout(r, 1200 * (attempt + 1)))
+      const retryable = is429 || isTransientError(e)
+      if (retryable && attempt < 2) {
+        // 429 按官方建议退避递增；瞬时错误短等即可（自愈型故障）
+        const delay = is429 ? 1200 * (attempt + 1) : 600 * (attempt + 1)
+        logger.warn(`TTS 段合成第 ${attempt + 1} 次失败（${is429 ? '限流' : '瞬时'}），${delay}ms 后重试：${(e.message || '').slice(0, 120)}`)
+        await new Promise((r) => setTimeout(r, delay))
         continue
       }
+      // 响应缺 URL（TTS_BAD_RESPONSE）等不可重试错误，直接抛出
       throw e
     }
   }
@@ -196,15 +218,24 @@ const startJob = (text, voice, owner = null) => {
   // 各段并行合成（125 字 → 3 段并行 ≈ 最慢段 4~5s 完成）
   Promise.allSettled(segments.map((seg, i) => synthesizeSegment(seg, useVoice).then((r) => { job.urls[i] = r.url })))
     .then((results) => {
-      const failed = results.find((r) => r.status === 'rejected')
-      if (failed) {
-        job.error = failed.reason?.message || '分段合成失败'
-        logger.warn(`TTS job ${id} 失败: ${job.error}`)
+      // 部分成功也交付：单段失败（哪怕只是首段）不应让整条播报作废——
+      // 客户端按序播放，缺的段会自然跳过。只有「一段都没成」才算整组失败。
+      const okCount = results.filter((r) => r.status === 'fulfilled').length
+      if (okCount === 0) {
+        const first = results.find((r) => r.status === 'rejected')
+        job.error = first?.reason?.message || '分段合成失败'
+        logger.warn(`TTS job ${id} 全部段失败: ${job.error}`)
       } else {
-        resultCache.set(hash, { urls: job.urls.slice(), expiresAt: Date.now() + 23 * 3600 * 1000 })
-        if (resultCache.size > 300) {
-          const now = Date.now()
-          for (const [k, v] of resultCache) if (v.expiresAt <= now) resultCache.delete(k)
+        if (okCount < segments.length) {
+          logger.warn(`TTS job ${id} 部分段失败（${segments.length - okCount}/${segments.length}），交付已就绪段`)
+        }
+        // 仅在全部成功时缓存：部分成功的成果里带 null，缓存了反而让重试永远补不上缺的段
+        if (okCount === segments.length) {
+          resultCache.set(hash, { urls: job.urls.slice(), expiresAt: Date.now() + 23 * 3600 * 1000 })
+          if (resultCache.size > 300) {
+            const now = Date.now()
+            for (const [k, v] of resultCache) if (v.expiresAt <= now) resultCache.delete(k)
+          }
         }
       }
       job.done = true

@@ -60,7 +60,9 @@
         class="round-block"
       >
         <!-- AI提问 -->
-        <view class="q-bubble">
+        <!-- 首题（idx===0 且页面刚进入）已在打字机逐字揭示，不再叠加位移淡入，
+             否则从配置页跳进来会「闪一下」；后续新题才播入场动画 -->
+        <view class="q-bubble" :class="{ 'no-anim': idx === 0 && isFirstQuestionTyping }">
           <view class="q-avatar">
             <image class="q-avatar-img" src="/static/ip_mianba_smile.png" mode="aspectFit" />
           </view>
@@ -72,6 +74,8 @@
             </view>
             <view class="q-content" :class="'fs-' + fontSize">
               <text>{{ typedText('r' + (idx + 1), round.question) }}</text>
+              <!-- 打字光标：题面逐字揭示时跟在字尾，「面试官正在说话」的呼吸感 -->
+              <text v-if="isTyping('r' + (idx + 1))" class="q-caret">▍</text>
             </view>
             <view class="q-actions" v-if="showAudio">
               <view class="tts-pill" :class="{ playing: playingTag === 'q' + idx, paused: audioPaused }" hover-class="hover-press" @click="playQuestion(round.question, 'q' + idx)">
@@ -105,6 +109,7 @@
               </view>
               <view class="q-content" :class="'fs-' + fontSize">
                 <text>{{ typedText(`r${idx + 1}-fu${fIdx + 1}`, fu.question) }}</text>
+                <text v-if="isTyping(`r${idx + 1}-fu${fIdx + 1}`)" class="q-caret">▍</text>
               </view>
               <view class="q-actions" v-if="showAudio">
                 <view class="tts-pill" :class="{ playing: playingTag === 'q' + idx + '-fu' + fIdx, paused: audioPaused }" hover-class="hover-press" @click="playQuestion(fu.question, 'q' + idx + '-fu' + fIdx)">
@@ -132,6 +137,7 @@
             </view>
             <view class="q-content" :class="'fs-' + fontSize">
               <text>{{ typedText(`r${idx + 1}-end`, round.endingRemark) }}</text>
+              <text v-if="isTyping(`r${idx + 1}-end`)" class="q-caret">▍</text>
             </view>
           </view>
         </view>
@@ -274,8 +280,11 @@ const loadVoiceEnabled = () => {
    1) 「结束」按钮钻到微信胶囊按钮下面
    2) 顶栏 padding 双倍、对话区顶边算错（消息钻进顶栏底下）
    这里用 getMenuButtonBoundingClientRect 实测，异常时回退安全默认值 */
-const navMetrics = ref({ statusBar: 44, capsuleGap: 96 })
-const initNavMetrics = () => {
+/* 几何必须在首帧就是真实值：初始化在模块级同步执行，而不是丢到 onMounted。
+   否则首帧用假几何渲染、onMounted 后再跳到真几何，整页内容会跟着跳一下
+   —— 就是从配置页进来时那一下「闪烁」的主要来源。 */
+const measureNavMetrics = () => {
+  const def = { statusBar: 44, capsuleGap: 96 }
   try {
     const win = typeof uni.getWindowInfo === 'function' ? uni.getWindowInfo() : uni.getSystemInfoSync()
     const statusBar = win.statusBarHeight || 44
@@ -286,9 +295,11 @@ const initNavMetrics = () => {
       if (rect && rect.width > 0) capsuleGap = win.windowWidth - rect.left + 14
     } catch (e) { /* 部分环境无胶囊 API，保留兜底值 */ }
     // #endif
-    navMetrics.value = { statusBar, capsuleGap }
-  } catch (e) { /* 系统信息获取失败，保留兜底值 */ }
+    return { statusBar, capsuleGap }
+  } catch (e) { return def }
 }
+const navMetrics = ref(measureNavMetrics())
+const initNavMetrics = () => { navMetrics.value = measureNavMetrics() }
 const topBarStyle = computed(() => ({ paddingTop: navMetrics.value.statusBar + 'px' }))
 const navBarStyle = computed(() => ({ paddingRight: navMetrics.value.capsuleGap + 'px' }))
 
@@ -323,6 +334,9 @@ watch(() => interviewStore.isLoading, (v) => { if (v) scrollToBottom() })
 const typedMap = reactive({})
 let typingTimer = null
 let typingKey = null
+/* 当前正在逐字揭示的气泡 key（响应式）。
+   typingKey 是普通变量、模板读不到；光标的 v-if 需要响应式驱动，另存一份。 */
+const typingKeyReactive = ref('')
 let typingScrollAcc = 0
 const TYPE_INTERVAL = 32       // 每 32ms 推进一次：≈31 字/秒，接近真人语速
 const TYPE_CHARS_PER_TICK = 1  // 每拍 1 字（中文）；长文本由下面提速因子加速
@@ -330,6 +344,7 @@ const TYPE_CHARS_PER_TICK = 1  // 每拍 1 字（中文）；长文本由下面�
 const clearTypingTimer = () => {
   if (typingTimer) { clearInterval(typingTimer); typingTimer = null }
   typingKey = null
+  typingKeyReactive.value = ''
 }
 
 // 立即展示全部未完成的打字内容（发回答/结束面试/页面销毁时调用）
@@ -345,6 +360,16 @@ const typedText = (key, full) => {
   return Object.prototype.hasOwnProperty.call(typedMap, key) ? typedMap[key] : full
 }
 
+// 某条气泡是否正在逐字揭示（打字光标的显隐依据）
+const isTyping = (key) => typingKeyReactive.value === key
+
+/* 首题是否正在打字：此时气泡内容正逐字揭示，本身就是最强的「内容在出现」反馈，
+   再叠加 msgIn 位移+淡入会闪一下（从配置页跳进来的第一眼）。
+   后续新题不在此列，照常播入场动画 */
+const isFirstQuestionTyping = computed(() =>
+  Object.prototype.hasOwnProperty.call(typedMap, 'r1')
+)
+
 // 预估一段文本的打字总时长（ms）：用于结束语场景，让遮罩等打字演完再盖上
 const typingDurationOf = (text) => {
   if (!text) return 0
@@ -357,6 +382,7 @@ const startTyping = (key, text) => {
   // 上一条没演完又来新的：旧的直接跳到全文，避免两条同时逐字、画面混乱
   flushTyping()
   typingKey = key
+  typingKeyReactive.value = key
   typedMap[key] = ''
   // 长文本提速：超过 60 字按比例加快，否则结束语/长题目要演十几秒
   const speedup = text.length > 60 ? Math.ceil(text.length / 60) : 1
@@ -526,6 +552,8 @@ const submitAnswer = async (answer) => {
   // 用户已开始作答：上一条若还在逐字，立即展示全文——不能让打字机卡着新对话
   flushTyping()
   const duration = timer.value
+  // 记录提交时的轮次：失败自愈后据它判断这条回答是否已被服务端记录
+  const submittedRound = interviewStore.currentRound
   resetTimer()
   try {
     const result = await interviewStore.submitAnswer(answer, duration)
@@ -558,9 +586,34 @@ const submitAnswer = async (answer) => {
       }, typingMs)
     }
   } catch (e) {
+    const msg = e?.message || ''
+    /* 轮次失步自愈：SSE 在「服务端已推进轮次」与「客户端收到 complete 帧」之间断开时，
+       客户端仍停在旧轮次，此后每次提交都会被服务端以「轮次不匹配」拒绝，
+       用户会陷入永远提交不上的死循环（只能退出重进）。
+       这里用服务端状态重建会话，把用户捞回来 */
+    if (/轮次不匹配|轮次不存在|会话(进度)?异常/.test(msg)) {
+      const id = interviewStore.currentInterview?.interview_id
+      if (id) {
+        const ok = await resumeFromServer(id)
+        if (ok) {
+          if (interviewStore.currentRound > submittedRound) {
+            // 服务端已推进：这条回答其实已被记录，别让用户白白重打一遍
+            inputText.value = ''
+            recognizedText.value = ''
+            uni.showToast({ title: '回答已记录，进度已同步', icon: 'none' })
+          } else {
+            // 服务端未收到：把回答还给用户
+            inputText.value = answer
+            uni.showToast({ title: '进度已同步，请重新提交', icon: 'none' })
+          }
+          if (interviewStore.config?.timer_enabled) startTimer()
+          return
+        }
+      }
+    }
     // 失败时把输入内容还给用户，并恢复计时，避免「打了一半的字」随失败一起消失
     inputText.value = answer
-    uni.showToast({ title: e.message || '网络错误，请重试', icon: 'none' })
+    uni.showToast({ title: msg || '网络错误，请重试', icon: 'none' })
     if (interviewStore.config?.timer_enabled) startTimer()
   }
 }
@@ -698,9 +751,13 @@ const saveProgress = () => {
   }
 }
 
-/* 从服务端按 id 重建会话（AI Skill 入口 / 历史详情「继续这场面试」）：
-   本地无对应进度时靠这条通路恢复，否则会落在空白会话页无法继续 */
+/* 从服务端按 id 重建会话（AI Skill 入口 / 历史详情「继续这场面试」/ 轮次失步自愈）：
+   本地无对应进度时靠这条通路恢复，否则会落在空白会话页无法继续。
+   返回 true 表示重建成功，调用方（提交失败自愈）据此决定后续提示 */
 const resumeFromServer = async (id) => {
+  // resetInterview 会把 answerMode 打回默认 text；用户在会话中途切过语音的话，
+  // 同步一次进度就被悄悄改回文字模式——这里先存后恢复
+  const prevAnswerMode = interviewStore.answerMode
   try {
     // 恢复前先清掉旧 store 状态：万一中途抛错或 server 数据不完整，
     // 不会留下「currentInterview 是旧的 / rounds 是新的」这种半初始化态
@@ -710,7 +767,7 @@ const resumeFromServer = async (id) => {
     if (detail.status !== 'in_progress') {
       // 已结束的面试不进会话页，直接带去看报告
       uni.redirectTo({ url: `/pages/report/index?id=${id}` })
-      return
+      return false
     }
     const serverRounds = (detail.rounds || []).map((r) => ({
       roundNumber: r.round_number,
@@ -743,8 +800,12 @@ const resumeFromServer = async (id) => {
       interviewStore.followUpIndex = -1
     }
     interviewStore.interviewEnded = false
+    // 恢复用户中途切过的作答模式（语音/文字）
+    if (prevAnswerMode) interviewStore.answerMode = prevAnswerMode
+    return true
   } catch (e) {
     uni.showToast({ title: e?.message || '恢复面试失败，请重试', icon: 'none' })
+    return false
   }
 }
 
@@ -836,12 +897,13 @@ onUnmounted(() => {
 
 <style lang="scss" scoped>
 /* ============================================================
-   v12「非对称语法」视觉重做（保留 v11/v10 全部交互逻辑）
-   设计原则（参考 ChatGPT iOS + Linear）：
+   v14「纸面与墨」视觉升级（保留 v12/v13 全部交互逻辑）
+   设计原则（参考 ChatGPT iOS + Linear + iOS 26 浮动输入条）：
    - 画布：白。Linear 的「画布即留白」，对话区不靠色块分层
-   - 非对称：AI 提问无气泡（编辑式排版），用户作答是黑材质实体泡
-   - 分层：发丝边 + 表面阶梯（白 → 浅灰 → 黑），不用投影堆叠
-   - 头像：56rpx 描边小圆，是发言人标记而非头像卡
+   - 非对称：AI 提问无气泡（编辑式排版 + 墨色竖线引文），用户作答是墨材质实体泡
+   - 字：中文微开字距(+0.4rpx) + 宽行距(1.72)，长题干读起来像印在纸上
+   - 光标：题面逐字揭示时带呼吸光标，是「面试官正在说话」的呼吸感
+   - 输入：从「凹陷槽」改为「浮岛胶囊」——通体柔影 + 聚焦抬升
    - 数字：mono + tabular-nums，轮次读数是本页唯一需精确读取的信息
    ============================================================ */
 
@@ -854,7 +916,9 @@ onUnmounted(() => {
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  background: transparent;
+  /* 必须给白底：页面进入动画期间根节点若透明，会透过它看到底层页面残影（闪一下）。
+     顶栏/对话区虽是白，但它们高度由布局决定，转场瞬间盖不满 */
+  background: #FFFFFF;
 }
 
 /* ===== 顶栏 ===== */
@@ -949,6 +1013,7 @@ onUnmounted(() => {
   color: $text-3;
   margin-top: 4rpx;
   line-height: 1.2;
+  letter-spacing: 1rpx;
   max-width: calc(100% - 480rpx);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -966,7 +1031,8 @@ onUnmounted(() => {
 }
 .progress-bar {
   flex: 1;
-  height: 10rpx;
+  /* v14：轨道收到 6rpx，是「精密仪器刻度」而不是「进度条控件」 */
+  height: 6rpx;
   background: $bg-fill;
   border-radius: $radius-pill;
   overflow: hidden;
@@ -1049,11 +1115,12 @@ onUnmounted(() => {
   min-height: 0;
   height: 0;
   box-sizing: border-box;
-  padding: 18rpx 24rpx 18rpx;
+  /* 顶/底留白加大：消息不贴顶栏与输入托盘，呼吸感是「纸面」气质的底座 */
+  padding: 24rpx 24rpx 36rpx;
   overflow: hidden;
   background: #FFFFFF;
 }
-.round-block { margin-bottom: 32rpx; }
+.round-block { margin-bottom: 40rpx; }
 
 .empty-state {
   display: flex;
@@ -1065,20 +1132,27 @@ onUnmounted(() => {
 .empty-title { font-size: 34rpx; font-weight: $weight-semibold; color: $text-1; margin-bottom: 14rpx; }
 .empty-tip { font-size: 26rpx; color: $text-3; }
 
-/* ===== 提问：无气泡，编辑式排版 ===== */
+/* ===== 提问：无气泡，编辑式排版（v14「纸面与墨」）=====
+   非对称语法保留（ChatGPT iOS 的 model 侧无 bubble），但把「裸文字」
+   升级为「专栏式引文」：头像 + 一条上深下浅渐隐的墨色竖线，把整段
+   提问拢成一份「正在宣读的题面」。竖线 3rpx，只做存在感提示，
+   不与文字争夺注意。 */
 .q-bubble {
   display: flex;
   align-items: flex-start;
-  margin-bottom: 18rpx;
-  animation: slideUpFade 0.4s cubic-bezier(0.16, 1, 0.3, 1) both;
+  margin-bottom: 20rpx;
+  animation: msgIn 0.44s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
-/* 头像：缩小到 56rpx 纯色描边圆，是「发言人标记」而非「头像卡」
+/* 首题正在打字时禁用入场动画：打字机已在逐字揭示，
+   叠加位移+淡入会让从配置页进来的第一眼闪一下 */
+.q-bubble.no-anim { animation: none; }
+/* 头像：56rpx 描边小圆，是「发言人标记」而非「头像卡」
    （ChatGPT 用 24pt 小黑点，同一思路：存在感让位给文字） */
 .q-avatar {
   width: 56rpx;
   height: 56rpx;
   flex-shrink: 0;
-  margin-right: 18rpx;
+  margin-right: 16rpx;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1086,41 +1160,71 @@ onUnmounted(() => {
   background: #FFFFFF;
   border: 1rpx solid $border-glass;
   border-radius: 50%;
+  box-shadow: inset 0 1rpx 3rpx rgba(26, 26, 26, 0.05);
 }
 .q-avatar-img { width: 100%; height: 100%; display: block; }
-.q-body { flex: 1; min-width: 0; max-width: 92%; }
+
+/* 提问主体：左侧墨色竖线把「这一整轮发言」拢成一段引文 */
+.q-body {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  max-width: 92%;
+  padding-left: 22rpx;
+}
+.q-body::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 6rpx;
+  bottom: 6rpx;
+  width: 3rpx;
+  border-radius: 3rpx;
+  background: linear-gradient(180deg, rgba(26, 26, 26, 0.58) 0%, rgba(26, 26, 26, 0.20) 100%);
+}
 
 /* meta 行：名字+类型+追问 三档字阶 */
 .q-meta {
   display: flex;
-  align-items: baseline;
-  gap: 12rpx;
+  align-items: center;
+  gap: 10rpx;
   flex-wrap: wrap;
-  margin-bottom: 8rpx;
+  margin-bottom: 10rpx;
 }
 .q-name {
-  font-size: 24rpx;
+  font-size: 23rpx;
   font-weight: $weight-semibold;
-  color: $text-3;
-  letter-spacing: 0.5rpx;
+  color: $text-2;
+  letter-spacing: 1rpx;
 }
-/* 题型/追问：浅灰填充小标记，mono 字体带一点「档案标签」感 */
+/* 题型/追问：描边与填充两种小标签，带一点「档案标签」的精密感
+   （Linear 的 badge 语言：浅描边/浅填充 + 1rpx 字距） */
 .q-type {
-  font-size: 20rpx;
+  font-size: 19rpx;
   color: $text-3;
-  letter-spacing: 0.5rpx;
+  letter-spacing: 1rpx;
+  line-height: 1.5;
+  padding: 3rpx 14rpx;
+  border: 1rpx solid $border-glass;
+  border-radius: $radius-pill;
 }
 .q-follow-up {
-  font-size: 20rpx;
-  color: $accent-deep;
+  font-size: 19rpx;
+  color: $ink;
   font-weight: $weight-semibold;
-  letter-spacing: 0.5rpx;
+  letter-spacing: 1rpx;
+  line-height: 1.5;
+  padding: 3rpx 14rpx;
+  background: rgba(26, 26, 26, 0.05);
+  border-radius: $radius-pill;
 }
 
 /* 提问正文：没有气泡，就是排版良好的文字本身。
-   去掉白底/描边/投影后，阅读节奏完全由字阶和间距承担——
-   这正是 ChatGPT iOS「model 侧无 bubble」的做法，长题干读起来最省力。
-   题干是本页字号最大的文字（30rpx），用户回答反而是 28rpx：
+   阅读节奏完全由字阶与间距承担——这正是 ChatGPT iOS「model 侧无 bubble」
+   的做法，长题干读起来最省力。
+   中文微开字距(+0.4rpx) + 宽行距(1.72)：Linear 式的排版纪律，
+   但中文是全宽方块字、正字距比负字距更松弛耐读。
+   题干是本页字号最大的文字（30rpx），用户回答小一档（28rpx）：
    「问题大、回答小」的层级暗示——你的任务是把题答好。 */
 .q-content {
   position: relative;
@@ -1128,30 +1232,47 @@ onUnmounted(() => {
   color: $text-1;
   line-height: 1.72;
   font-weight: $weight-medium;
-  letter-spacing: 0.2rpx;
-  padding: 4rpx 0 2rpx;
+  letter-spacing: 0.4rpx;
+  padding: 2rpx 0 2rpx;
   word-break: break-word;
   white-space: pre-wrap;
   display: block;
 }
 
-.q-content.fs-small { font-size: 27rpx; line-height: 1.62; }
-.q-content.fs-medium { font-size: 30rpx; line-height: 1.7; }
-.q-content.fs-large { font-size: 35rpx; line-height: 1.78; }
-.a-content.fs-small { font-size: 27rpx; line-height: 1.62; }
-.a-content.fs-medium { font-size: 30rpx; line-height: 1.7; }
-.a-content.fs-large { font-size: 35rpx; line-height: 1.78; }
+/* 打字光标：题面逐字揭示时跟在字尾，是「面试官正在说话」的呼吸感来源。
+   glyph 用 ▍ 细竖块；font-size 用 em，随 fs- 字号档等比缩放；
+   blink 走 1s 慢呼吸（不是硬闪烁），长时间盯着也不刺眼 */
+.q-caret {
+  color: $ink;
+  font-size: 0.8em;
+  line-height: 1;
+  margin-left: 3rpx;
+  opacity: 0.9;
+  animation: caretBreathe 1s ease-in-out infinite;
+}
+@keyframes caretBreathe {
+  0%, 42%   { opacity: 0.9; }
+  62%, 100% { opacity: 0.12; }
+}
 
-/* "播报"动作：浅灰填充小胶囊，是题干下方的一个「动作」而非装饰物。
-   空闲态足够安静；播放时变黑材质，成为页面里第二个深色实体（第一个是用户回答） */
-.q-actions { margin-top: 16rpx; display: flex; gap: 12rpx; flex-wrap: wrap; }
+.q-content.fs-small  { font-size: 27rpx; line-height: 1.66; }
+.q-content.fs-medium { font-size: 30rpx; line-height: 1.72; }
+.q-content.fs-large  { font-size: 35rpx; line-height: 1.80; }
+.a-content.fs-small  { font-size: 27rpx; line-height: 1.66; }
+.a-content.fs-medium { font-size: 30rpx; line-height: 1.72; }
+.a-content.fs-large  { font-size: 35rpx; line-height: 1.80; }
+
+/* "播报"动作：描边小胶囊（与 meta 标签同语言），是题干下方的一个
+   「动作」而非装饰物。空闲态足够安静；播放时变黑材质，
+   成为页面里第二个深色实体（第一个是用户回答） */
+.q-actions { margin-top: 18rpx; display: flex; gap: 12rpx; flex-wrap: wrap; }
 .tts-pill {
   display: inline-flex;
   align-items: center;
   gap: 8rpx;
   padding: 10rpx 22rpx;
-  background: $bg-fill;
-  border: 1rpx solid transparent;
+  background: #FFFFFF;
+  border: 1rpx solid $border-glass;
   border-radius: $radius-pill;
   transition:
     background 0.28s cubic-bezier(0.4, 0, 0.2, 1),
@@ -1160,16 +1281,17 @@ onUnmounted(() => {
 }
 .tts-pill-icon { width: 26rpx; height: 26rpx; flex-shrink: 0; }
 .tts-pill-text {
-  font-size: 23rpx;
+  font-size: 22rpx;
   font-weight: 600;
   color: #3D3D3D;
   line-height: 1.3;
+  letter-spacing: 0.5rpx;
   transition: color 0.28s cubic-bezier(0.4, 0, 0.2, 1);
 }
 /* 播放中：黑材质（与首页主按钮同语言），视觉锚点一眼可寻 */
 .tts-pill.playing {
   border-color: transparent;
-  background: linear-gradient(180deg, #333333 0%, #161616 100%);
+  background: linear-gradient(155deg, #3A3A3A 0%, #161616 100%);
   box-shadow:
     inset 0 0 0 1rpx rgba(255, 255, 255, 0.13),
     inset 0 2rpx 0 rgba(255, 255, 255, 0.30),
@@ -1180,75 +1302,104 @@ onUnmounted(() => {
 /* 暂停态：白底但描边加深，与"可继续"语义区分 */
 .tts-pill.paused { border-color: rgba(26, 26, 26, 0.12); }
 
-/* ===== 回答气泡（右对齐、黑材质，页面唯一的深色实体）=====
-   非对称语法的另一半：AI 侧无容器，用户侧是实体。白画布上这颗黑泡
-   是整页的视觉重心，也是「我的作答」的存在感来源。
+/* ===== 回答气泡（右对齐、墨材质，页面唯一的深色实体）=====
+   非对称语法的另一半：AI 侧是「纸面引文」，用户侧是「墨锭」实体。
+   v14 升级：斜向墨渐变（155°，左上偏亮 → 右下近黑）+ 更宽的内边距，
+   圆角不对称收尾（右下角 6rpx，指向发送者），
+   柔影压低、加一层贴地弥散，立体但不浮夸。
    字号比题干小一档（28 vs 30）：问题是主角，作答是对问题的回应。 */
+
 .a-bubble {
   display: flex;
   flex-direction: column;
   align-items: flex-end;
-  margin-bottom: 18rpx;
-  animation: slideUpFade 0.4s cubic-bezier(0.16, 1, 0.3, 1) both;
+  margin-bottom: 20rpx;
+  animation: msgIn 0.44s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 .a-content {
-  background: linear-gradient(180deg, #333333 0%, #161616 100%);
+  background: linear-gradient(155deg, #3A3A3A 0%, #1B1B1B 52%, #121212 100%);
   color: #FFFFFF;
   border-radius: $radius-md $radius-md 6rpx $radius-md;
-  padding: 20rpx 26rpx;
+  padding: 22rpx 28rpx;
   max-width: 82%;
   font-size: 28rpx;
-  line-height: 1.68;
+  line-height: 1.72;
   font-weight: $weight-medium;
+  letter-spacing: 0.4rpx;
   box-sizing: border-box;
   word-break: break-word;
   white-space: pre-wrap;
   box-shadow:
     inset 0 0 0 1rpx rgba(255, 255, 255, 0.13),
-    inset 0 2rpx 0 rgba(255, 255, 255, 0.30),
-    0 12rpx 28rpx rgba(26, 26, 26, 0.22);
+    inset 0 2rpx 0 rgba(255, 255, 255, 0.28),
+    0 10rpx 24rpx rgba(26, 26, 26, 0.18),
+    0 2rpx 4rpx rgba(26, 26, 26, 0.12);
 }
-.a-meta { margin-top: 10rpx; font-size: 20rpx; color: $text-3; margin-right: 8rpx; }
+/* 答题计时：mono 数字，与泡体拉开距离，是「这张泡」的注脚而非内容 */
+.a-meta {
+  margin-top: 10rpx;
+  margin-right: 8rpx;
+  font-size: 20rpx;
+  color: $text-3;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.5rpx;
+}
 
-@keyframes slideUpFade {
-  0%   { opacity: 0; transform: translateY(20rpx); }
-  100% { opacity: 1; transform: translateY(0); }
+/* v14 入场：位移更克制(14rpx)、缓动更柔（cubic-bezier(0.22,1,0.36,1)），
+   弹性收尾不夸张——「内容稳稳落定」比「飞入」更符合纸面气质 */
+@keyframes msgIn {
+  0%   { opacity: 0; transform: translateY(14rpx) scale(0.985); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+/* 播报胶囊激活时的一次回弹（@keyframes 在 scoped 下不跨页复用，本页内自留一份） */
+@keyframes chipPop {
+  0%   { transform: scale(0.93); }
+  55%  { transform: scale(1.03); }
+  100% { transform: scale(1); }
 }
 
 /* ===== 思考中：去卡片，就是一行小点 + 文字 =====
    上一版是灰画布上的白卡，现在画布变白，白卡等于隐形卡；
-   且提问侧已经全面去气泡，思考态理应跟上同一语法。 */
+   且提问侧已经全面去气泡，思考态理应跟上同一语法。
+   v14：与提问文字左对齐（躲过头像与竖线引文），圆点改为更柔的
+   「呼吸波浪」——正弦式渐亮渐缩，不再是生硬的弹跳 */
 .thinking-bubble {
   display: flex;
   align-items: center;
   padding: 6rpx 0;
-  margin: 0 0 32rpx 74rpx;
+  margin: 0 0 32rpx 94rpx;
   width: fit-content;
-  max-width: calc(100% - 74rpx);
+  max-width: calc(100% - 94rpx);
   box-sizing: border-box;
-  animation: slideUpFade 0.4s cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: msgIn 0.4s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
-.thinking-dots { display: flex; gap: 8rpx; margin-right: 16rpx; }
+.thinking-dots { display: flex; gap: 10rpx; margin-right: 16rpx; }
 .dot {
-  width: 12rpx;
-  height: 12rpx;
+  width: 11rpx;
+  height: 11rpx;
   border-radius: 50%;
   background: $ink;
-  animation: bounce 1.4s infinite ease-in-out both;
+  animation: dotWave 1.4s infinite ease-in-out both;
 }
-.dot:nth-child(1) { animation-delay: -0.32s; }
-.dot:nth-child(2) { animation-delay: -0.16s; }
-@keyframes bounce {
-  0%, 80%, 100% { transform: scale(0); opacity: 0.5; }
-  40% { transform: scale(1); opacity: 1; }
+.dot:nth-child(1) { animation-delay: -0.4s; }
+.dot:nth-child(2) { animation-delay: -0.2s; }
+.dot:nth-child(3) { animation-delay: 0s; }
+@keyframes dotWave {
+  0%, 60%, 100% { transform: scale(0.5); opacity: 0.3; }
+  30%           { transform: scale(1);  opacity: 1; }
 }
-.thinking-text { font-size: 26rpx; color: $text-3; }
+.thinking-text {
+  font-size: 25rpx;
+  color: $text-3;
+  letter-spacing: 1rpx;
+}
 
 /* ===== AI 免责声明 ===== */
 .ai-disclaimer {
   display: flex;
   justify-content: center;
-  padding: 16rpx 40rpx 4rpx;
+  padding: 16rpx 40rpx 8rpx;
   text-align: center;
 }
 .ai-disclaimer text {
@@ -1256,10 +1407,14 @@ onUnmounted(() => {
   /* 白画布上回到 $text-4：它本就是「存在但不抢戏」的注脚 */
   color: $text-4;
   line-height: 1.5;
-  letter-spacing: 0.5rpx;
+  letter-spacing: 1rpx;
 }
 
-/* ===== 输入区域：托盘 ===== */
+/* ===== 输入区域：浮岛输入栏（v14）=====
+   参考方向：iOS 26 浮动聊天条 / Telegram 输入岛——输入栏不再「贴死」底边，
+   而是从托盘上「浮」起来的一颗全圆角白色胶囊：通体柔影 + 顶沿高光，
+   与白托盘之间靠投影分层（不靠描边生硬切分）。
+   托盘只保留白底与一条发丝顶线，把视觉重量全部让给胶囊。 */
 .input-area {
   position: relative;
   z-index: 10;
@@ -1267,8 +1422,8 @@ onUnmounted(() => {
   box-sizing: border-box;
   background: #FFFFFF;
   border-top: 1rpx solid $border-glass;
-  padding: 18rpx 24rpx 0;
-  padding-bottom: calc(18rpx + env(safe-area-inset-bottom));
+  padding: 16rpx 24rpx;
+  padding-bottom: calc(16rpx + env(safe-area-inset-bottom));
   display: flex;
   flex-direction: column;
   align-items: stretch;
@@ -1284,6 +1439,7 @@ onUnmounted(() => {
   margin: 0 auto 14rpx;
   padding: 8rpx 24rpx;
   background: $bg-fill;
+  border: 1rpx solid rgba(26, 26, 26, 0.05);
   border-radius: $radius-pill;
   box-shadow: inset 0 1rpx 3rpx rgba(26, 26, 26, 0.06);
 }
@@ -1304,48 +1460,47 @@ onUnmounted(() => {
   letter-spacing: 1rpx;
 }
 
-/* ===== 输入栏：凹陷字段 + 凸起按键（v13 材质版）=====
-   质感来自「凿」与「凸」的对比，而不是堆投影：
-   - composer 是被托盘「凿」下去的字段：浅灰底 + 顶沿内凹阴影 + 底沿内亮边，
-     像铣出来的输入槽，手指落点天然被凹槽引导
-   - 模式钮/发送键是「凸」在字段之上的按键：白底渐变 + 顶亮边 + 贴地投影
-   - 聚焦时字段点亮（升白 + 描边加深），像槽底被照亮
-   这是实体键盘/计算器按键的语言，纯黑体系里最出质感的一套。 */
+/* ===== 输入栏：浮岛胶囊 =====
+   质感来自「受光面 + 贴地柔影」，而不是堆投影：
+   - 白色胶囊体带极浅明度渐变（受光在顶），不是死白的塑料片
+   - 顶沿 1rpx 内亮边（光自上而下），底部近实远虚两层柔影托起整颗岛
+   - 聚焦时不靠描边变黑，而是整颗岛「抬起来」：阴影加深、扩散更广，
+     像键盘升起时的那一格触觉反馈（outline 在小程序不可靠，用阴影分层替代） */
 .composer {
   display: flex;
   align-items: flex-end;
-  gap: 8rpx;
+  gap: 10rpx;
   min-height: 96rpx;
-  padding: 10rpx 10rpx 10rpx 12rpx;
-  background: $bg-fill;
-  border: 1rpx solid rgba(26, 26, 26, 0.05);
+  padding: 10rpx 10rpx 10rpx 14rpx;
+  background: linear-gradient(180deg, #FFFFFF 0%, #FCFCFC 100%);
+  border: 1rpx solid rgba(26, 26, 26, 0.07);
   /* 48rpx = 单行(96rpx)的一半高 → 单行仍是胶囊观感；多行时退化为圆角矩形 */
-  border-radius: $radius-xl;
+  border-radius: 48rpx;
   box-sizing: border-box;
-  /* 内凹字段：顶沿压阴影 + 底沿受光，两头一出就是「槽」 */
   box-shadow:
-    inset 0 2rpx 4rpx rgba(26, 26, 26, 0.07),
-    inset 0 -1rpx 0 rgba(255, 255, 255, 0.9);
-  transition: border-color 0.2s ease, box-shadow 0.2s ease, background 0.2s ease;
+    inset 0 1rpx 0 rgba(255, 255, 255, 1),
+    0 2rpx 8rpx rgba(26, 26, 26, 0.05),
+    0 14rpx 36rpx rgba(26, 26, 26, 0.07);
+  transition: border-color 0.24s ease, box-shadow 0.28s ease;
 }
 .composer.focused {
-  /* 聚焦：槽底点亮，描边加深，内凹收浅——「灯打开了」 */
-  background: #FCFCFC;
+  /* 聚焦：岛屿抬升，阴影加深扩散，描边轻微加深——「灯打开了」 */
   border-color: rgba(26, 26, 26, 0.16);
   box-shadow:
-    inset 0 1rpx 3rpx rgba(26, 26, 26, 0.05),
-    inset 0 -1rpx 0 rgba(255, 255, 255, 1),
-    0 1rpx 8rpx rgba(26, 26, 26, 0.05);
+    inset 0 1rpx 0 rgba(255, 255, 255, 1),
+    0 2rpx 12rpx rgba(26, 26, 26, 0.07),
+    0 22rpx 52rpx rgba(26, 26, 26, 0.11);
 }
 
-/* 模式切换：凸起的白键圆钮（与发送键同语言），在凹陷字段上清晰可辨 */
+/* 模式切换：凸起的白键圆钮（与发送键同语言）。
+   v14 胶囊体变白，按键描边相应加深一档，才「浮」得出来 */
 .mode-btn {
   width: 64rpx;
   height: 64rpx;
   /* 底对齐下补偿：64+6=70，中心距底 38rpx，与文本块(76rpx)中心齐平 */
   margin-bottom: 6rpx;
   background: linear-gradient(180deg, #FFFFFF 0%, #F4F4F4 100%);
-  border: 1rpx solid rgba(26, 26, 26, 0.08);
+  border: 1rpx solid rgba(26, 26, 26, 0.10);
   border-radius: 50%;
   box-shadow:
     inset 0 1rpx 0 rgba(255, 255, 255, 1),
@@ -1360,7 +1515,7 @@ onUnmounted(() => {
 }
 .mode-btn:active {
   transform: scale(0.94);
-  /* 按下：凸键压回槽里，高光收掉 */
+  /* 按下：凸键压回岛面，高光收掉 */
   box-shadow: inset 0 1rpx 3rpx rgba(26, 26, 26, 0.08);
 }
 .mode-btn.disabled {
@@ -1376,7 +1531,7 @@ onUnmounted(() => {
 .input-wrapper {
   flex: 1;
   min-width: 0;
-  padding: 0 8rpx;
+  padding: 0 6rpx;
   box-sizing: border-box;
 }
 /* 文本域：单行 18+40+18=76rpx（与发送键等高），随内容增高，超 5 行后内部滚动 */
@@ -1390,6 +1545,7 @@ onUnmounted(() => {
   font-size: 29rpx;
   color: $text-1;
   font-weight: $weight-medium;
+  letter-spacing: 0.4rpx;
   background: transparent;
   border: none;
   box-sizing: border-box;
@@ -1413,13 +1569,13 @@ onUnmounted(() => {
   width: 100%;
 }
 
-/* 发送键：凸起的圆键。未激活=白键灰箭头（还不能发），激活=黑材质白箭头。
-   未激活态必须与模式钮同语言（白键），否则在凹陷字段里一颗灰圆像坏的 */
+/* 发送键：凸起的圆键。未激活=白键灰箭头（还不能发），激活=墨材质白箭头。
+   未激活态必须与模式钮同语言（白键），否则在白岛上像一颗坏掉的灰圆 */
 .send-btn {
   width: 76rpx;
   height: 76rpx;
   background: linear-gradient(180deg, #FFFFFF 0%, #F2F2F2 100%);
-  border: 1rpx solid rgba(26, 26, 26, 0.08);
+  border: 1rpx solid rgba(26, 26, 26, 0.10);
   border-radius: 50%;
   flex-shrink: 0;
   display: flex;
@@ -1439,9 +1595,9 @@ onUnmounted(() => {
   display: block;
 }
 .send-btn.active {
-  /* 输入栏里唯一的主行动：黑材质圆钮（与首页主按钮同一语言） */
-  background: linear-gradient(180deg, #333333 0%, #161616 100%);
-  border-color: transparent;
+  /* 输入栏里唯一的主行动：墨材质圆钮（斜向受光，与回答气泡同一种「墨」） */
+  background: linear-gradient(155deg, #3A3A3A 0%, #161616 100%);
+  border-color: rgba(0, 0, 0, 0.45);
   box-shadow:
     inset 0 0 0 1rpx rgba(255, 255, 255, 0.13),
     inset 0 2rpx 0 rgba(255, 255, 255, 0.30),
@@ -1454,19 +1610,24 @@ onUnmounted(() => {
   opacity: 0.55;
 }
 
-/* ===== 识别预览：浅灰填充面板（与 composer 同表面阶梯） ===== */
+/* ===== 识别预览：浮岛下方的「校样纸」 =====
+   与胶囊同语言的白底描边卡（不再是与底托同色的灰填充），
+   「发送」做成墨色胶囊——预览的确认动作与全站主按钮同一语言 */
 .recognized-preview {
-  background: $bg-fill;
+  background: #FFFFFF;
+  border: 1rpx solid $border-glass;
   border-radius: $radius-md;
   padding: 22rpx 26rpx;
-  margin-top: 16rpx;
+  margin-top: 14rpx;
+  box-shadow: 0 8rpx 24rpx rgba(26, 26, 26, 0.06);
 }
 .recognized-text {
   font-size: 28rpx;
   color: $text-1;
   display: block;
   margin-bottom: 16rpx;
-  line-height: 1.6;
+  line-height: 1.68;
+  letter-spacing: 0.4rpx;
 }
 .recognized-actions { display: flex; justify-content: flex-end; gap: 16rpx; }
 .recognized-btn {
@@ -1476,10 +1637,10 @@ onUnmounted(() => {
   transition: all 0.2s ease;
 }
 .recognized-btn.primary {
-  color: $accent-deep;
+  color: #FFFFFF;
   font-weight: $weight-semibold;
-  padding: 6rpx 12rpx;
-  background: $bg-fill;
+  padding: 10rpx 28rpx;
+  background: $ink;
   border-radius: $radius-pill;
 }
 

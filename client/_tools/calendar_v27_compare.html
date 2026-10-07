@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="UTF-8">
+<title>练习日历 v27 候选渲染对比（坐标纸）</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { background: #3a3a3e; font-family: -apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif; padding: 24px; display: flex; gap: 24px; flex-wrap: wrap; }
+  .phone { width: 375px; background: #F2F2F0; border-radius: 24px; padding: 24px 20px 40px; overflow: hidden; }
+  .tag { color: #fff; font: 700 13px/1.4 Consolas, monospace; margin-bottom: 10px; }
+  .mono { font-family: 'SF Mono', Consolas, monospace; }
+
+  .sec-head { display:flex; align-items:center; gap:7px; margin: 0 0 10px; }
+  .sec-idx { font: 700 10px Consolas, monospace; color:#C8C8C8; }
+  .sec-title { font-size: 16px; font-weight: 800; color:#1A1A1A; letter-spacing:-0.25px; }
+  .sec-line { flex:1; height:1px; background:#EBEBEB; }
+
+  /* ===== 纸面卡 ===== */
+  .card-paper {
+    position: relative; background:#FFFFFF; border:1px solid #EBEBEB; border-radius: 20px;
+    padding: 14px; box-shadow: 0 4px 16px rgba(26,26,26,0.05);
+  }
+  .stats { display:flex; align-items:stretch; }
+  .stat { flex:1; text-align:center; }
+  .stat b { font: 800 23px/1 Consolas, monospace; color:#1A1A1A; letter-spacing:-0.5px; }
+  .stat i { font-style: normal; font-size: 10px; color: #888; margin-left: 2px; }
+  .stat span { display:block; margin-top:5px; font-size:10px; color:#999; letter-spacing:1px; }
+  .vdiv { width:1px; background:#EBEBEB; margin: 4px 0; }
+
+  /* ===== 网格 ===== */
+  .grid-wrap { display:flex; margin-top: 14px; }
+  .wd-col { width:16px; flex-shrink:0; display:flex; flex-direction:column; }
+  .wd-col i { height: 24px; font-style: normal; font-size:10px; line-height:24px; color:#B8B8B8; text-align:center; }
+  .grid { flex:1; display:flex; flex-direction:column; }
+  .grid-row { display:flex; gap:4px; }
+  .grid-row + .grid-row { margin-top:4px; }
+  .cell { flex:1; height:20px; border-radius:4px; position:relative; transition: transform .2s cubic-bezier(.34,1.3,.64,1), box-shadow .2s, background .2s; }
+  /* A：空砖 = 细线勾出的空格（坐标纸空格） */
+  .pa .cell { border:1px solid rgba(26,26,26,0.09); }
+  /* B：空砖 = 极浅墨面 */
+  .pb .cell { background: rgba(26,26,26,0.045); }
+  .cell.l1 { background: rgba(26,26,26,0.16); }
+  .cell.l2 { background: rgba(26,26,26,0.36); }
+  .cell.l3 { background: rgba(26,26,26,0.60); }
+  .cell.l4 { background:#1A1A1A; box-shadow: 0 1px 3px rgba(26,26,26,0.28); }
+  .pa .cell.l1, .pa .cell.l2, .pa .cell.l3, .pa .cell.l4 { border-color: transparent; }
+  .cell.today::after { content:""; position:absolute; inset:-1px; border-radius:5px; box-shadow: inset 0 0 0 1.5px rgba(26,26,26,0.75); pointer-events:none; }
+  .cell.sel { transform: scale(1.16); z-index:3; background:#1A1A1A; border-color:transparent !important;
+    box-shadow: 0 0 0 2px #1A1A1A, 0 3px 10px rgba(26,26,26,0.30);
+    display:flex; align-items:center; justify-content:center; }
+  .cell.sel b { font: 700 10px Consolas, monospace; color:#fff; line-height:1; }
+  .bubble {
+    position:absolute; z-index:4; transform: translateX(-50%);
+    background:#fff; border:1px solid #E3E3E3; border-radius:7px; padding:3px 9px;
+    font: 700 11px Consolas, monospace; color:#1A1A1A; white-space:nowrap;
+    box-shadow: 0 2px 10px rgba(26,26,26,0.14);
+  }
+  .bubble::after { content:''; position:absolute; left:50%; bottom:-3.5px; width:6px; height:6px; margin-left:-3px;
+    background:#fff; border-right:1px solid #E3E3E3; border-bottom:1px solid #E3E3E3; transform: rotate(45deg); }
+  .bubble.below::after { bottom:auto; top:-3.5px; transform: rotate(225deg); }
+
+  .month-row { display:flex; gap:4px; margin-bottom:5px; }
+  .month-row i { flex:1; font: 600 10px Consolas, monospace; font-style:normal; color:#999; }
+
+  .foot { display:flex; align-items:center; margin-top:12px; padding-left:16px; }
+  .legend { display:flex; align-items:center; gap:5px; }
+  .legend em { font-style:normal; font-size:10px; color:#999; }
+  .lg { width:8px; height:8px; border-radius:2px; background: rgba(26,26,26,0.16); }
+  .lg.l2 { background: rgba(26,26,26,0.36); } .lg.l3 { background: rgba(26,26,26,0.60); }
+  .lg.l4 { background:#1A1A1A; }
+  .today-tag { margin-left:auto; display:flex; align-items:center; gap:4px; font: 600 10px Consolas, monospace; color:#888; }
+  .dot { width:5px; height:5px; border-radius:50%; background:#1A1A1A; }
+  .readout { margin-top:9px; padding-left:16px; display:flex; align-items:center; }
+  .readout u { width:1px; height:9px; background: rgba(26,26,26,0.55); margin-right:7px; }
+  .readout span { font: 600 10.5px Consolas, monospace; color:#3D3D3D; letter-spacing:0.5px; }
+
+  /* ===== 打印读数抽屉（浅色） ===== */
+  .sheet {
+    position:relative; border-radius: 24px 24px 0 0; background:#fff;
+    box-shadow: 0 -6px 24px rgba(26,26,26,0.16);
+    padding: 6px 18px 24px; margin-top: 20px;
+  }
+  .grip { width:44px; height:4px; border-radius:99px; background:#DCDCDC; margin: 4px auto 12px; }
+  .sh-head { display:flex; justify-content:space-between; align-items:flex-start; }
+  .sh-date { font-size:26px; font-weight:800; color:#1A1A1A; letter-spacing:-0.75px; line-height:1.1; }
+  .sh-meta { display:flex; align-items:center; margin-top:5px; font-size:12px; }
+  .sh-meta .wk { color:#888; }
+  .sh-meta .sep { width:1px; height:9px; background:#DCDCDC; margin:0 7px; }
+  .sh-meta .rel { color:#1A1A1A; display:flex; align-items:center; gap:5px; }
+  .sh-meta .rel::before { content:''; width:5px; height:5px; border-radius:50%; background:#1A1A1A; }
+  .sh-close { width:30px; height:30px; border-radius:50%; background:#F5F5F5; color:#3D3D3D; font-size:17px; display:flex; align-items:center; justify-content:center; margin-top:2px; }
+
+  .clock { margin-top: 18px; }
+  .plot { position:relative; height: 50px; }
+  .axis { position:absolute; left:0; right:0; bottom:16px; height:1px; background:#E4E4E4; }
+  .tk { position:absolute; bottom:13px; width:1px; height:6px; background:#C8C8C8; }
+  .tkl { position:absolute; bottom:1px; font: 500 9px Consolas, monospace; color:#888; transform:translateX(-50%); }
+  .tkl.s { transform:none; } .tkl.e { transform:translateX(-100%); }
+  .blip { position:absolute; bottom:17px; width:5px; border-radius:2.5px 2.5px 1px 1px; transform:translateX(-50%); }
+  .blip.t1 { background:#CFCFCF; } .blip.t2 { background:#9A9A9A; } .blip.t3 { background:#4A4A4A; }
+  .cap { display:flex; align-items:center; margin-top:10px; }
+  .cap span { font: 500 11px Consolas, monospace; color:#888; }
+  .cap i { flex:1; height:1px; background:#EBEBEB; margin:0 8px; }
+
+  .gauge { display:flex; margin-top:16px; }
+  .gauge .num { flex:1; text-align:center; }
+  .gauge b { font: 800 30px/1 Consolas, monospace; color:#1A1A1A; letter-spacing:-0.5px; }
+  .gauge i { font-style:normal; font-size:11px; color:#888; margin-left:3px; }
+  .gauge p { margin-top:5px; font-size:10px; color:#999; letter-spacing:1px; }
+  .gauge .vd { width:1px; background:#EBEBEB; margin:4px 0; }
+
+  .list-head { display:flex; align-items:center; margin-top:18px; margin-bottom:2px; }
+  .list-head span { font-size:11px; font-weight:600; color:#888; letter-spacing:1px; }
+  .list-head i { flex:1; height:1px; background:#EBEBEB; margin-left:8px; }
+  .rows { display:flex; flex-direction:column; }
+  .row { display:flex; align-items:center; min-height:48px; }
+  .rail { width:14px; align-self:stretch; position:relative; }
+  .rail::before { content:''; position:absolute; left:50%; top:0; bottom:0; width:1px; background:#EBEBEB; }
+  .rows .row:first-child .rail::before { top:50%; }
+  .rows .row:last-child .rail::before { bottom:50%; }
+  .node { position:absolute; left:50%; top:50%; width:7px; height:7px; margin:-3.5px; border-radius:50%; background:#1A1A1A; box-shadow:0 0 0 2px #fff; z-index:1; }
+  .row:first-of-type .node { width:9px; height:9px; margin:-4.5px; }
+  .t { width:54px; margin-left:9px; font: 700 15px Consolas, monospace; color:#1A1A1A; letter-spacing:-0.25px; }
+  .pos { flex:1; margin-left:8px; font-size:13.5px; color:#3D3D3D; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .chip { flex-shrink:0; margin-left:7px; background:#F5F5F5; border-radius:99px; padding:3px 7px; font: 600 12px Consolas, monospace; color:#3D3D3D; }
+  .arr { width:6px; height:6px; border-top:1px solid #C8C8C8; border-right:1px solid #C8C8C8; transform:rotate(45deg); margin-left:5px; flex-shrink:0; }
+</style>
+</head>
+<body>
+
+<!-- ============ A：坐标纸 · 空格用细线勾出 ============ -->
+<div class="phone">
+  <div class="tag">A · 坐标纸（空格=细线勾格）+ 打印读数抽屉</div>
+  <div class="sec-head"><span class="sec-idx">03</span><span class="sec-title">练习日历 · 近90天</span><div class="sec-line"></div></div>
+  <div class="card-paper pa">
+    <div class="stats">
+      <div class="stat"><b>14</b><span>练习天数</span></div><div class="vdiv"></div>
+      <div class="stat"><b>19</b><span>总场次</span></div><div class="vdiv"></div>
+      <div class="stat"><b>6</b><span>最长连击</span></div>
+    </div>
+    <div class="grid-wrap">
+      <div class="wd-col"><i>一</i><i>二</i><i>三</i><i>四</i><i>五</i><i>六</i><i>日</i></div>
+      <div style="flex:1; position:relative;">
+        <div class="month-row"><i>7月</i><i></i><i></i><i>8月</i><i></i><i></i><i></i><i>9月</i><i></i><i></i><i></i><i></i></div>
+        <div class="grid" id="gridA" style="position:relative;"></div>
+      </div>
+    </div>
+    <div class="foot">
+      <div class="legend"><em>少</em><div class="lg"></div><div class="lg l2"></div><div class="lg l3"></div><div class="lg l4"></div><em>多</em></div>
+    </div>
+    <div class="readout"><u></u><span>9月28日 · 3 场练习</span></div>
+  </div>
+
+  <div class="sheet">
+    <div class="grip"></div>
+    <div class="sh-head">
+      <div>
+        <div class="sh-date">9月28日</div>
+        <div class="sh-meta"><span class="wk">周日</span><span class="sep"></span><span class="rel">今天</span></div>
+      </div>
+      <div class="sh-close">×</div>
+    </div>
+    <div class="clock">
+      <div class="plot">
+        <div class="axis"></div>
+        <div class="tk" style="left:0%"></div><span class="tkl s" style="left:0%">00</span>
+        <div class="tk" style="left:25%"></div><span class="tkl" style="left:25%">06</span>
+        <div class="tk" style="left:50%"></div><span class="tkl" style="left:50%">12</span>
+        <div class="tk" style="left:75%"></div><span class="tkl" style="left:75%">18</span>
+        <div class="tk" style="left:100%"></div><span class="tkl e" style="left:100%">24</span>
+        <div class="blip t3" style="left:40%; height:17px;"></div>
+        <div class="blip t3" style="left:63%; height:22px;"></div>
+        <div class="blip t1" style="left:80%; height:9px;"></div>
+      </div>
+      <div class="cap"><span>首场 09:30</span><i></i><span>末场 20:45</span></div>
+    </div>
+    <div class="gauge">
+      <div class="num"><b>3</b><i>场</i><p>练习场次</p></div>
+      <div class="vd"></div>
+      <div class="num"><b>65</b><i>分钟</i><p>累计时长</p></div>
+    </div>
+    <div class="list-head"><span>练习明细</span><i></i></div>
+    <div class="rows">
+      <div class="row"><div class="rail"><div class="node"></div></div><div class="t">09:30</div><div class="pos">产品经理 · 字节跳动</div><div class="chip">30 分钟</div><div class="arr"></div></div>
+      <div class="row"><div class="rail"><div class="node"></div></div><div class="t">14:20</div><div class="pos">前端开发 · 腾讯</div><div class="chip">25 分钟</div><div class="arr"></div></div>
+      <div class="row"><div class="rail"><div class="node"></div></div><div class="t">20:45</div><div class="pos">数据分析 · 美团</div><div class="chip">10 分钟</div></div>
+    </div>
+  </div>
+</div>
+
+<!-- ============ B：坐标纸 · 空格用极浅墨面 ============ -->
+<div class="phone">
+  <div class="tag">B · 坐标纸（空格=极浅墨面）</div>
+  <div class="sec-head"><span class="sec-idx">03</span><span class="sec-title">练习日历 · 近90天</span><div class="sec-line"></div></div>
+  <div class="card-paper pb">
+    <div class="stats">
+      <div class="stat"><b>14</b><span>练习天数</span></div><div class="vdiv"></div>
+      <div class="stat"><b>19</b><span>总场次</span></div><div class="vdiv"></div>
+      <div class="stat"><b>6</b><span>最长连击</span></div>
+    </div>
+    <div class="grid-wrap">
+      <div class="wd-col"><i>一</i><i>二</i><i>三</i><i>四</i><i>五</i><i>六</i><i>日</i></div>
+      <div style="flex:1; position:relative;">
+        <div class="month-row"><i>7月</i><i></i><i></i><i>8月</i><i></i><i></i><i></i><i>9月</i><i></i><i></i><i></i><i></i></div>
+        <div class="grid" id="gridB" style="position:relative;"></div>
+      </div>
+    </div>
+    <div class="foot">
+      <div class="legend"><em>少</em><div class="lg"></div><div class="lg l2"></div><div class="lg l3"></div><div class="lg l4"></div><em>多</em></div>
+    </div>
+    <div class="readout"><u></u><span>9月28日 · 3 场练习</span></div>
+  </div>
+
+  <div class="sheet">
+    <div class="grip"></div>
+    <div class="sh-head">
+      <div>
+        <div class="sh-date">9月28日</div>
+        <div class="sh-meta"><span class="wk">周日</span><span class="sep"></span><span class="rel">今天</span></div>
+      </div>
+      <div class="sh-close">×</div>
+    </div>
+    <div class="clock">
+      <div class="plot">
+        <div class="axis"></div>
+        <div class="tk" style="left:0%"></div><span class="tkl s" style="left:0%">00</span>
+        <div class="tk" style="left:25%"></div><span class="tkl" style="left:25%">06</span>
+        <div class="tk" style="left:50%"></div><span class="tkl" style="left:50%">12</span>
+        <div class="tk" style="left:75%"></div><span class="tkl" style="left:75%">18</span>
+        <div class="tk" style="left:100%"></div><span class="tkl e" style="left:100%">24</span>
+        <div class="blip t3" style="left:40%; height:17px;"></div>
+        <div class="blip t3" style="left:63%; height:22px;"></div>
+        <div class="blip t1" style="left:80%; height:9px;"></div>
+      </div>
+      <div class="cap"><span>首场 09:30</span><i></i><span>末场 20:45</span></div>
+    </div>
+    <div class="gauge">
+      <div class="num"><b>3</b><i>场</i><p>练习场次</p></div>
+      <div class="vd"></div>
+      <div class="num"><b>65</b><i>分钟</i><p>累计时长</p></div>
+    </div>
+    <div class="list-head"><span>练习明细</span><i></i></div>
+    <div class="rows">
+      <div class="row"><div class="rail"><div class="node"></div></div><div class="t">09:30</div><div class="pos">产品经理 · 字节跳动</div><div class="chip">30 分钟</div><div class="arr"></div></div>
+      <div class="row"><div class="rail"><div class="node"></div></div><div class="t">14:20</div><div class="pos">前端开发 · 腾讯</div><div class="chip">25 分钟</div><div class="arr"></div></div>
+      <div class="row"><div class="rail"><div class="node"></div></div><div class="t">20:45</div><div class="pos">数据分析 · 美团</div><div class="chip">10 分钟</div></div>
+    </div>
+  </div>
+</div>
+
+<script>
+  const data = {
+    'r0c1':1,'r2c1':2,'r5c1':1,
+    'r0c2':1,'r3c2':3,'r6c2':1,
+    'r1c3':2,'r4c3':1,
+    'r2c4':1,'r5c4':2,
+    'r0c5':1,'r3c5':4,
+    'r1c6':2,'r4c6':1,
+    'r2c7':1,'r6c7':2,
+    'r0c8':3,'r4c8':1,
+    'r1c9':1,'r5c9':2,
+    'r3c10':1,
+    'r2c11':2,'r5c11':3
+  };
+  function build(id){
+    const g = document.getElementById(id);
+    for (let r=0; r<7; r++){
+      const row = document.createElement('div'); row.className='grid-row';
+      for (let c=0; c<12; c++){
+        const cell = document.createElement('div'); cell.className='cell';
+        const lv = data['r'+r+'c'+c];
+        if (lv) cell.classList.add('l'+Math.min(lv,4));
+        if (r===0&&c===8) { cell.classList.add('sel'); cell.innerHTML = '<b>3</b>'; }
+        if (r===3&&c===5) cell.classList.add('today');
+        row.appendChild(cell);
+      }
+      g.appendChild(row);
+    }
+  }
+  build('gridA'); build('gridB');
+</script>
+</body>
+</html>

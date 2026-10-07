@@ -28,6 +28,13 @@ const scoreReportSchema = new mongoose.Schema({
   suggestions: [{ type: String }],
   round_comments: [roundCommentSchema],
   next_recommendation: { type: String },
+  /* 评分降级标记：没有任何一轮拿到过真实评分（AI 全程不可用）时为 true。
+     此时 total_score 的 0 分并非「用户答得差」，而是「我们没能评分」——
+     前端据此显示「—」而不是「0 分 D 级」，避免把服务故障说成用户的能力问题。 */
+  scoring_degraded: { type: Boolean, default: false },
+  /* 被排除在统计之外的轮次数（AI 兜底且补评失败）：
+     报告里据此说明「N 轮未能评分」，让分数口径对用户可见 */
+  unscored_rounds: { type: Number, default: 0 },
   generated_at: { type: Date, default: Date.now }
 })
 

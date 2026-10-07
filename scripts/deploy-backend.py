@@ -1,0 +1,135 @@
+# -*- coding: utf-8 -*-
+"""把后端代码部署到线上：上传改动文件 → 语法检查 → 同步进容器 → 重启 → 健康检查。
+
+用法:
+    python scripts/deploy-backend.py                 # 部署 FILES 列表里的全部文件
+    python scripts/deploy-backend.py services/scoreService.js   # 只部署指定文件（相对 server/src）
+
+凭据来自 scripts/.deploy.env（见 deploy_config.py）。
+
+原理与注意:
+  宿主 /opt/mianba-ai/src 是代码来源，容器内 /app/src 是一次性 COPY 进去的，
+  **容器没有挂载宿主目录** —— 所以必须 docker cp，改宿主文件不会自动生效。
+  本脚本会自动完成「宿主 → 容器」的同步，不要只改宿主就以为部署完了。
+"""
+import sys
+import os
+import time
+
+sys.stdout.reconfigure(encoding="utf-8")
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from deploy_config import CFG, connect, api_get
+
+# 默认部署清单：项目后端源码（相对 server/src）
+DEFAULT_FILES = [
+    "app.js",
+    "prompts/difficultyMeta.js",
+    "prompts/rescoreRounds.js",
+    "prompts/systemPrompt.js",
+    "prompts/firstQuestion.js",
+    "prompts/answerHandler.js",
+    "prompts/scoreReport.js",
+    "services/interviewService.js",
+    "services/aiService.js",
+    "services/scoreService.js",
+    "services/ttsService.js",
+    "controllers/aiSkillController.js",
+    "controllers/interviewController.js",
+    "controllers/positionController.js",
+    "models/InterviewRound.js",
+    "models/ScoreReport.js",
+]
+
+BACKEND_DIR = CFG["DEPLOY_BACKEND_DIR"]
+CONTAINER = CFG["DEPLOY_APP_CONTAINER"]
+LOCAL_SRC = CFG["LOCAL_SERVER_SRC"]
+
+# 命令行给了文件就只部署这些，否则部署默认清单
+FILES = sys.argv[1:] if len(sys.argv) > 1 else DEFAULT_FILES
+
+# 只部署本地真实存在的文件（清单里可能有尚未创建的新文件）
+FILES = [f for f in FILES if os.path.exists(os.path.join(LOCAL_SRC, f.replace("/", os.sep)))]
+if not FILES:
+    print("✗ 没有可部署的文件")
+    sys.exit(1)
+
+ssh, run = connect()
+ts = time.strftime("%Y%m%d_%H%M%S")
+
+try:
+    # ============ 1. 备份线上现有文件（回滚用） ============
+    print("=== 1. 备份线上现有文件 ===")
+    run(f"mkdir -p {BACKEND_DIR}/backup/{ts}")
+    for f in FILES:
+        sub = os.path.dirname(f)
+        if sub:
+            run(f"mkdir -p {BACKEND_DIR}/backup/{ts}/{sub}")
+        # 线上可能还没有这个文件（新增文件），cp 失败忽略即可
+        run(f"test -f {BACKEND_DIR}/src/{f} && cp {BACKEND_DIR}/src/{f} {BACKEND_DIR}/backup/{ts}/{f} || true")
+    print(f"  已备份到 {BACKEND_DIR}/backup/{ts}/")
+
+    # ============ 2. 上传 ============
+    print("\n=== 2. 上传新文件 ===")
+    sftp = ssh.open_sftp()
+    for f in FILES:
+        local = os.path.join(LOCAL_SRC, f.replace("/", os.sep))
+        remote_dir = os.path.dirname(f"{BACKEND_DIR}/src/{f}")
+        try:
+            sftp.stat(remote_dir)
+        except IOError:
+            run(f"mkdir -p {remote_dir}")
+        sftp.put(local, f"{BACKEND_DIR}/src/{f}")
+        print(f"  {f}: {os.path.getsize(local)} bytes")
+    sftp.close()
+
+    # ============ 3. 容器内语法检查（防传错文件把服务搞挂） ============
+    print("\n=== 3. 容器内语法检查 ===")
+    all_ok = True
+    for f in FILES:
+        base = os.path.basename(f)
+        run(f"docker cp {BACKEND_DIR}/src/{f} {CONTAINER}:/tmp/_chk_{base}")
+        out, err = run(f"docker exec {CONTAINER} node --check /tmp/_chk_{base}")
+        ok = "SyntaxError" not in err and "Error" not in err
+        all_ok = all_ok and ok
+        print(f"  {f}: {'OK' if ok else 'FAIL ' + err[:120]}")
+        run(f"docker exec {CONTAINER} rm -f /tmp/_chk_{base}")
+
+    if not all_ok:
+        print(f"\n✗ 存在语法错误，已中止。线上仍是旧版本，未被污染。")
+        print(f"  如需回滚: cp {BACKEND_DIR}/backup/{ts}/<file> {BACKEND_DIR}/src/<file>")
+        sys.exit(1)
+
+    # ============ 4. 同步进容器 ============
+    print("\n=== 4. 同步进容器 ===")
+    for f in FILES:
+        sub = os.path.dirname(f)
+        if sub:
+            run(f"docker exec {CONTAINER} mkdir -p /app/src/{sub}")
+        run(f"docker cp {BACKEND_DIR}/src/{f} {CONTAINER}:/app/src/{f}")
+    print(f"  已同步 {len(FILES)} 个文件")
+
+    # ============ 5. 重启 ============
+    print("\n=== 5. 重启后端 ===")
+    run(f"docker restart {CONTAINER}", timeout=90)
+    time.sleep(8)
+    out, _ = run(f"docker logs --tail 12 {CONTAINER} 2>&1")
+    print(out)
+
+    # ============ 6. 健康检查 ============
+    print("\n=== 6. 健康检查 ===")
+    ok = False
+    for i in range(6):
+        data = api_get("/positions")
+        if data and data.get("code") == 0:
+            print(f"  ✓ 接口正常，返回 {len(data.get('data', []))} 个岗位")
+            ok = True
+            break
+        print("  等待服务就绪...")
+        time.sleep(5)
+    if not ok:
+        print(f"  ⚠ 接口未就绪，请查日志: docker logs --tail 50 {CONTAINER}")
+        print(f"  回滚: cp {BACKEND_DIR}/backup/{ts}/<file> {BACKEND_DIR}/src/<file> && docker restart {CONTAINER}")
+
+    print("\n=== 部署完成 ===")
+finally:
+    ssh.close()

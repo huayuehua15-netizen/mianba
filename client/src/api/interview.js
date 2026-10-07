@@ -15,8 +15,33 @@ export const completeInterview = (id) => http.request({ url: `/interviews/${id}/
 // 获取面试列表
 export const getInterviewList = (params) => http.request({ url: '/interviews', data: params })
 
-// 获取面试详情
-export const getInterviewDetail = (id) => http.request({ url: `/interviews/${id}` })
+// ===== 面试详情：预取 + 消费 =====
+// 场景：统计页日历弹窗点明细行跳详情。点击瞬间先发请求，与「行内转圈节拍 +
+// 页面转场」并行跑，详情页 onLoad 消费时请求多半已回来 —— 首屏直接出内容。
+// 一次性缓存：消费即清，不会读到旧数据；无人消费时静默吞 rejection；
+// 预取失败时 getInterviewDetail 落回正常请求重发一次。
+let detailPrefetch = { id: '', promise: null }
+
+export const prefetchInterviewDetail = (id) => {
+  if (!id) return
+  if (detailPrefetch.id === id && detailPrefetch.promise) return
+  const promise = http.request({ url: `/interviews/${id}` })
+  promise.catch(() => {})
+  detailPrefetch = { id, promise }
+}
+
+export const getInterviewDetail = async (id) => {
+  if (detailPrefetch.id === id && detailPrefetch.promise) {
+    const { promise } = detailPrefetch
+    detailPrefetch = { id: '', promise: null }
+    try {
+      return await promise
+    } catch (e) {
+      // 预取失败（网络抖动等）：不把错误直接抛给详情页，走下方正常请求兜底
+    }
+  }
+  return http.request({ url: `/interviews/${id}` })
+}
 
 // 删除面试记录
 export const deleteInterview = (id) => http.request({ url: `/interviews/${id}`, method: 'DELETE' })

@@ -6,6 +6,7 @@ const systemPrompt = require('../prompts/systemPrompt')
 const firstQuestionPrompt = require('../prompts/firstQuestion')
 const answerHandlerPrompt = require('../prompts/answerHandler')
 const scoreReportPrompt = require('../prompts/scoreReport')
+const rescoreRoundsPrompt = require('../prompts/rescoreRounds')
 const { AIServiceError } = require('../utils/errors')
 
 // 主模型客户端
@@ -171,8 +172,8 @@ const buildFallbackAnswerResult = ({ current_round, total_rounds, position_name 
  * 生成面试第一题
  */
 const generateFirstQuestion = async (params) => {
-  const { position_name, interview_type, difficulty, total_rounds, interviewer_persona } = params
-  const prompt = firstQuestionPrompt({ position_name, interview_type, difficulty, total_rounds, interviewer_persona })
+  const { position_name, interview_type, difficulty, total_rounds, interviewer_persona, question_sample } = params
+  const prompt = firstQuestionPrompt({ position_name, interview_type, difficulty, total_rounds, interviewer_persona, question_sample })
   let content
   try {
     content = await callChat([{ role: 'user', content: prompt }], { temperature: 0.7 })
@@ -208,18 +209,21 @@ const processAnswer = async (params) => {
     interview_id, current_round, total_rounds,
     position_name, interview_type, difficulty, interviewer_persona,
     question, question_type, user_answer, answer_duration, follow_up_count,
-    history_summary
+    history_summary, asked_types, question_sample
   } = params
 
   const prompt = answerHandlerPrompt({
     current_round, total_rounds, position_name, interview_type, difficulty,
     interviewer_persona, question, question_type, user_answer, answer_duration,
-    follow_up_count, history_summary
+    follow_up_count, history_summary, asked_types, question_sample
   })
 
   const messages = [
     { role: 'system', content: systemPrompt({ interview_type, position_name, total_rounds, current_round, difficulty, interviewer_persona }) },
     ...(history_summary ? [{ role: 'assistant', content: `历史对话摘要：${history_summary}` }] : []),
+    // 已问过的题型清单：明确告诉模型「这些类型问过了，下一题换一个」，
+    // 否则它只能靠对话原文猜历史题型，容易连续出同类型题
+    ...(asked_types && asked_types.length ? [{ role: 'assistant', content: `本场已问过的题型：${asked_types.join('、')}。下一题请优先选择未问过或较少问到的类型。` }] : []),
     { role: 'user', content: prompt }
   ]
 
@@ -309,6 +313,62 @@ const generateScoreReport = async (params) => {
       fallback: true
     }
   }
+}
+
+/**
+ * 补评：为「AI 调用失败时写入兜底分」的轮次重新打分。
+ *
+ * 与其它函数不同，本函数失败时返回 null 而不是造一个兜底结果——
+ * 调用方（报告生成）要据此决定「保持这些轮次不计分」，
+ * 若这里也返回兜底分，就等于把 6 分的假数据又灌回统计里。
+ *
+ * @returns {Object|null} { [round_number]: {五维分数} } 或 null（失败/无有效数据）
+ */
+const rescoreRounds = async (params) => {
+  const { position_name, difficulty, rounds } = params
+  if (!Array.isArray(rounds) || rounds.length === 0) return null
+  if (!config.ai.apiKey) return null
+
+  const prompt = rescoreRoundsPrompt({ position_name, difficulty, rounds })
+  let content
+  try {
+    // temperature 调低：补评是「还原既有标准」，不需要发散
+    content = await callChat([{ role: 'user', content: prompt }], { temperature: 0.2, maxTokens: 1200 })
+  } catch (e) {
+    logger.warn(`补评 AI 调用失败，这些轮次将不计入统计: ${e.message}`)
+    return null
+  }
+
+  let parsed
+  try {
+    parsed = await parseAIJson(content, '请严格按照JSON格式输出，只包含 scores 数组。')
+  } catch (e) {
+    logger.warn(`补评结果解析失败，这些轮次将不计入统计: ${e.message}`)
+    return null
+  }
+
+  const list = Array.isArray(parsed?.scores) ? parsed.scores : null
+  if (!list || list.length === 0) return null
+
+  const dims = ['expression_logic', 'professional_depth', 'adaptability', 'fluency', 'structure_completeness']
+  const validRoundNumbers = new Set(rounds.map(r => Number(r.round_number)))
+  const result = {}
+
+  for (const item of list) {
+    const rn = Number(item?.round_number)
+    // 只接受本次请求过的轮次，且五维都必须能转成有限数——半个分数比没有分更糟
+    if (!validRoundNumbers.has(rn)) continue
+    const score = {}
+    let ok = true
+    for (const d of dims) {
+      const v = Number(item[d])
+      if (!Number.isFinite(v)) { ok = false; break }
+      score[d] = Math.max(1, Math.min(10, Math.round(v)))
+    }
+    if (ok) result[rn] = score
+  }
+
+  return Object.keys(result).length > 0 ? result : null
 }
 
 /**
@@ -449,6 +509,7 @@ module.exports = {
   generateFirstQuestion,
   processAnswer,
   generateScoreReport,
+  rescoreRounds,
   quickReview,
   generatePracticeQuestion,
   buildFallbackAnswerResult,

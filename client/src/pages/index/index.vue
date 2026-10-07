@@ -29,38 +29,49 @@
          黑材质大卡（与统计页/我的页同源的语言）+ 右上声波呼吸 + 右下溢出的同心圆，
          让「开始面试」成为整页唯一的主角，而不是又一个扁平按钮。 -->
     <view class="hero anim-in d1" hover-class="hero-press" @click="goToConfig">
+      <!-- 胶片颗粒层：把 CSS 渐变的"塑料感"变成有呼吸的材质（不拦截点击） -->
+      <image class="hero-grain" src="/static/grain.png" mode="aspectFill" :style="{ opacity: grainOpacity }" />
+      <!-- 扫描光：斜向白色光带缓慢巡游，是"高级黑"的标志性细节 -->
+      <view class="hero-sheen"></view>
       <!-- 溢出卡片的同心圆：被 overflow 裁掉一半，是"溢出几何"式的装饰 -->
       <view class="hero-ring r1"></view>
       <view class="hero-ring r2"></view>
 
-      <view class="hero-top">
-        <text class="hero-eyebrow">AI 模拟面试</text>
-        <!-- 声波：7 根竖条错峰呼吸，是语音面试产品最贴切的视觉隐喻。
-             delay 在 script 里预算好，不写在模板里（WXML 表达式能力有限） -->
-        <view class="hero-wave">
-          <view
-            v-for="bar in waveBars"
-            :key="bar.i"
-            class="wave-bar"
-            :style="{ animationDelay: bar.delay }"
-          ></view>
+      <view class="hero-inner">
+        <view class="hero-top">
+          <text class="hero-eyebrow">AI 模拟面试</text>
+          <!-- 声波：音量曲线（中间高两边低）+ 错峰呼吸，是语音面试产品最贴切的视觉隐喻。
+               delay / height 在 script 里预算好，不写在模板里（WXML 表达式能力有限） -->
+          <view class="hero-wave">
+            <view
+              v-for="bar in waveBars"
+              :key="bar.i"
+              class="wave-bar"
+              :style="{ height: bar.h + 'rpx', animationDelay: bar.delay }"
+            ></view>
+          </view>
         </view>
-      </view>
 
-      <view class="hero-title">
-        <text class="hero-title-line">开始一场</text>
-        <text class="hero-title-line">模拟面试</text>
-      </view>
-      <text class="hero-sub">AI 面试官实时追问 · 语音/文字作答 · 五维评分报告</text>
+        <view class="hero-title">
+          <!-- 编辑式排版：小字轻量衬 + 巨字重量主角，负字距收紧才显精致 -->
+          <text class="hero-title-line sub">开始一场</text>
+          <text class="hero-title-line main">模拟面试</text>
+        </view>
+        <view class="hero-rule"></view>
+        <text class="hero-sub">AI 面试官实时追问 · 语音/文字作答 · 五维评分报告</text>
 
-      <view class="hero-cta">
-        <image class="hero-cta-icon" :src="ICONS.mic" mode="aspectFit" />
-        <text class="hero-cta-text">立即开始</text>
+        <view class="hero-cta">
+          <image class="hero-cta-icon" :src="ICONS.mic" mode="aspectFit" />
+          <text class="hero-cta-text">立即开始</text>
+          <view class="hero-cta-arrow">
+            <image class="hero-cta-arrow-icon" :src="ICONS['arrow-up']" mode="aspectFit" />
+          </view>
+        </view>
       </view>
     </view>
 
     <!-- 数据区：左右分栏，拒绝四格横排的平庸。
-         左侧平均分做绝对主角（巨数字 + 段位徽章 + 目标文案，把死数字变成方向感），
+         左侧平均分做绝对主角（巨数字 + 段位徽章 + 仪表刻度条，把死数字变成方向感），
          右侧三个配角指标竖排，靠一条竖细线与主角分区。段位口径与统计页一致。 -->
     <view class="metrics anim-in d2">
       <view class="metrics-main">
@@ -70,7 +81,15 @@
             <text class="grade-badge-text">{{ gradeText }}</text>
           </view>
         </view>
-        <text class="metric-hero-num">{{ avgDisplay }}</text>
+        <view class="metric-hero-row">
+          <text class="metric-hero-num">{{ avgDisplay }}</text>
+          <text class="metric-hero-unit" v-if="avgScore !== null">分</text>
+        </view>
+        <!-- 仪表刻度条：0-100 的位置游标，比静态数字多一层"仪表"的精密感。
+             无数据时轨道保留但游标隐藏，不显示假的 0 -->
+        <view class="meter">
+          <view class="meter-cursor" :style="{ left: meterPct }" v-if="avgScore !== null"></view>
+        </view>
         <text class="metric-tip">{{ gradeTip }}</text>
       </view>
       <view class="metrics-side">
@@ -118,6 +137,7 @@
         <view class="section-title-wrap">
           <view class="section-title-mark"></view>
           <text class="section-title">热门岗位</text>
+          <text class="section-title-no">01</text>
         </view>
         <text class="section-more" @click="goToPositions">岗位库 ›</text>
       </view>
@@ -129,11 +149,15 @@
             class="hot-card"
             @click="startFromHot(pos)"
           >
-            <!-- 编辑式序号：mono 大数字淡淡压在卡角（no 在 script 里预算） -->
+            <!-- 编辑式序号：描边大数字压在卡角（no 在 script 里预算），
+                 描边比实心填充更"期刊"，且不与卡面抢重量 -->
             <text class="hot-index">{{ pos.no }}</text>
             <text class="hot-cat">{{ pos.category || '岗位' }}</text>
             <text class="hot-name">{{ pos.name }}</text>
-            <text class="hot-go">去练习 ›</text>
+            <view class="hot-foot">
+              <text class="hot-go">去练习</text>
+              <view class="hot-go-line"></view>
+            </view>
           </view>
         </view>
       </scroll-view>
@@ -145,6 +169,7 @@
         <view class="section-title-wrap">
           <view class="section-title-mark"></view>
           <text class="section-title">最近面试</text>
+          <text class="section-title-no">02</text>
         </view>
         <text class="section-more" @click="goToHistory">查看全部 ›</text>
       </view>
@@ -238,8 +263,22 @@ const gradeTip = computed(() => {
   return `距 ${line.next} 级还差 ${need} 分`
 })
 
-// 声波柱的错峰延迟：在 JS 里算成字符串，模板只做绑定（WXML 表达式能力有限）
-const waveBars = [0, 1, 2, 3, 4, 5, 6].map((i) => ({ i, delay: (i * 0.12).toFixed(2) + 's' }))
+// 声波柱的错峰延迟 + 音量曲线高度：在 JS 里算成字符串，模板只做绑定（WXML 表达式能力有限）
+// 音量曲线：中间高两边低，比等高竖条更像真实声波，也是"语音产品"的视觉签名
+const waveBars = [0, 1, 2, 3, 4, 5, 6].map((i) => {
+  const dist = Math.abs(i - 3)          // 距中心的距离 0..3
+  const h = 42 - dist * 9               // 42 / 33 / 24 / 15，中间高两边低
+  return { i, delay: (i * 0.12).toFixed(2) + 's', h: Math.max(12, h) }
+})
+
+// 仪表刻度游标位置：平均分映射到 0-100% 的轨道位置（无数据时不渲染游标）
+const meterPct = computed(() => {
+  if (avgScore.value === null) return '0%'
+  return Math.min(100, Math.max(0, avgScore.value)).toFixed(1) + '%'
+})
+
+// 颗粒透明度：克制一点，只加"材质"不加亮度（0.5 会把黑卡提亮发灰）
+const grainOpacity = ref(0.35)
 
 const onAvatarError = () => {}
 
@@ -378,9 +417,13 @@ onPullDownRefresh(async () => {
 .header-settings:active { background: $bg-fill-strong; }
 .settings-icon { width: 36rpx; height: 36rpx; }
 
-/* ===== HERO 黑材质大卡 =====
+/* ===== HERO 黑材质大卡（Editorial Noir）=====
  * 与统计页 hero / 我的页段位卡同源的材质语言：
  * 纵向明度渐变 + 内亮边（受光面）+ 大落影（浮起来）。
+ * 本页加三层质感：
+ *   ① hero-grain 胶片颗粒——把渐变的"塑料感"变成有呼吸的材质
+ *   ② hero-sheen 扫描光——斜向高光缓慢巡游，是"高级黑"的标志性细节
+ *   ③ 编辑式字号对比——小字衬 + 巨字主角，杂志封面的层级感
  * 溢出的同心圆与声波让它"活着"，而不是一张死板的黑块。 */
 .hero {
   position: relative;
@@ -406,12 +449,53 @@ onPullDownRefresh(async () => {
     0 10rpx 28rpx rgba(26, 26, 26, 0.32);
 }
 
+/* 胶片颗粒层：铺满卡片、不拦截点击（pointer-events），
+ * 透明度由 JS 控制方便低端机降级。
+ * 不用 mix-blend-mode（小程序 image 组件支持不稳定，会整块变白）——
+ * 颗粒图本身就是"白点 + 透明"，以低透明度叠在黑卡上天然就是提亮的颗粒效果。 */
+.hero-grain {
+  position: absolute;
+  top: 0; left: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 1;
+}
+
+/* 扫描光：一道斜向白色光带，从左下到右上缓慢巡游。
+ * 用绝对定位 + transform 动画（GPU 友好），不触发重排 */
+.hero-sheen {
+  position: absolute;
+  top: -60%;
+  left: -30%;
+  width: 180rpx;
+  height: 220%;
+  pointer-events: none;
+  z-index: 2;
+  background: linear-gradient(90deg,
+    rgba(255, 255, 255, 0) 0%,
+    rgba(255, 255, 255, 0.10) 45%,
+    rgba(255, 255, 255, 0.16) 50%,
+    rgba(255, 255, 255, 0.10) 55%,
+    rgba(255, 255, 255, 0) 100%);
+  transform: rotate(20deg) translateX(-120rpx);
+  animation: heroSheen 8s $ease-out infinite;
+}
+@keyframes heroSheen {
+  0% { transform: rotate(20deg) translateX(-120rpx); }
+  55%, 100% { transform: rotate(20deg) translateX(900rpx); }
+}
+
+/* 内容层置于颗粒与扫描光之上，避免文字被颗粒压暗 */
+.hero-inner { position: relative; z-index: 3; width: 100%; }
+
 /* 溢出卡片边缘的同心圆，被 overflow 裁切，是"溢出几何"装饰 */
 .hero-ring {
   position: absolute;
   border-radius: 50%;
   border: 1rpx solid rgba(255, 255, 255, 0.10);
   pointer-events: none;
+  z-index: 1;
 }
 .hero-ring.r1 { width: 440rpx; height: 440rpx; right: -150rpx; bottom: -210rpx; }
 .hero-ring.r2 { width: 680rpx; height: 680rpx; right: -280rpx; bottom: -340rpx; border-color: rgba(255, 255, 255, 0.05); }
@@ -429,11 +513,10 @@ onPullDownRefresh(async () => {
   color: rgba(255, 255, 255, 0.55);
   letter-spacing: 3rpx;
 }
-/* 声波：7 根竖条从底部错峰呼吸，GPU 友好的 transform 缩放 */
-.hero-wave { display: flex; align-items: flex-end; gap: 6rpx; height: 40rpx; }
+/* 声波：音量曲线（中间高两边低）+ 从底部错峰呼吸，GPU 友好的 transform 缩放 */
+.hero-wave { display: flex; align-items: flex-end; gap: 6rpx; height: 42rpx; }
 .wave-bar {
   width: 4rpx;
-  height: 40rpx;
   border-radius: 4rpx;
   background: rgba(255, 255, 255, 0.85);
   transform-origin: center bottom;
@@ -444,37 +527,75 @@ onPullDownRefresh(async () => {
   50% { transform: scaleY(1); opacity: 1; }
 }
 
-.hero-title { margin-top: 28rpx; display: flex; flex-direction: column; position: relative; }
+/* 编辑式标题：两行字号字重对比——
+ * 「开始一场」轻量小字做衬，「模拟面试」重量巨字做主角，是杂志封面的层级语言 */
+.hero-title { margin-top: 26rpx; display: flex; flex-direction: column; position: relative; }
 .hero-title-line {
   font-family: $font-display;
-  font-size: 56rpx;
-  font-weight: 800;
   color: #FFFFFF;
-  line-height: 1.1;
-  letter-spacing: -1.5rpx;
+  line-height: 1.08;
+}
+.hero-title-line.sub {
+  font-size: 32rpx;
+  font-weight: 500;
+  color: rgba(255, 255, 255, 0.62);
+  letter-spacing: 0;
+}
+.hero-title-line.main {
+  font-size: 64rpx;
+  font-weight: 900;
+  letter-spacing: -2rpx;
+  margin-top: 6rpx;
+}
+/* 标题下的短规则线：编辑式"句号"，比直接接正文更有节奏 */
+.hero-rule {
+  width: 56rpx;
+  height: 4rpx;
+  border-radius: 2rpx;
+  background: rgba(255, 255, 255, 0.28);
+  margin-top: 24rpx;
 }
 .hero-sub {
   display: block;
-  margin-top: 20rpx;
+  margin-top: 18rpx;
   font-size: 24rpx;
   color: rgba(255, 255, 255, 0.55);
   font-weight: 500;
   line-height: 1.5;
   position: relative;
 }
-/* 白色胶囊 CTA：黑卡上唯一的高对比实体，"可以按"的暗示明确 */
+/* 白色胶囊 CTA：黑卡上唯一的高对比实体，"可以按"的暗示明确。
+ * 按下时光斑左移（配合整卡 scale），箭头跟随右探，是"活的按钮" */
 .hero-cta {
   display: inline-flex;
   align-items: center;
   gap: 14rpx;
-  margin-top: 38rpx;
-  padding: 19rpx 38rpx;
+  margin-top: 34rpx;
+  padding: 19rpx 22rpx 19rpx 38rpx;
   border-radius: $radius-pill;
   background: #FFFFFF;
   position: relative;
+  overflow: hidden;
+  transition: transform $motion-fast $ease-out, box-shadow $motion-fast $ease-out;
 }
+.hero-cta:active { transform: scale(0.97); box-shadow: 0 6rpx 18rpx rgba(0, 0, 0, 0.28); }
 .hero-cta-icon { width: 30rpx; height: 30rpx; }
 .hero-cta-text { font-size: 30rpx; font-weight: 700; color: #1A1A1A; }
+/* CTA 箭头小圆点：黑底白箭头，与主按钮的"实心黑"语言呼应，
+ * 按下时箭头右探 4rpx，给出方向性反馈 */
+.hero-cta-arrow {
+  width: 44rpx;
+  height: 44rpx;
+  border-radius: 50%;
+  background: #1A1A1A;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  transition: transform $motion-fast $ease-out;
+}
+.hero-cta:active .hero-cta-arrow { transform: translateX(4rpx); }
+.hero-cta-arrow-icon { width: 22rpx; height: 22rpx; transform: rotate(45deg); }
 
 /* ===== 数据区：左右分栏，主次分明 =====
  * 左侧平均分是主角：64rpx 巨数字 + 黑底段位徽章 + 目标文案。
@@ -506,15 +627,43 @@ onPullDownRefresh(async () => {
   color: #FFFFFF;
   line-height: 1;
 }
+.metric-hero-row { display: flex; align-items: baseline; gap: 8rpx; margin-top: 16rpx; }
 .metric-hero-num {
-  font-family: $font-display;
-  font-size: 64rpx;
-  font-weight: 900;
+  font-family: $font-mono;
+  font-size: 72rpx;
+  font-weight: $weight-heavy;
   color: #1A1A1A;
   line-height: 1;
-  letter-spacing: -2rpx;
+  letter-spacing: -3rpx;
   font-variant-numeric: tabular-nums;
-  margin-top: 16rpx;
+}
+.metric-hero-unit {
+  font-size: 22rpx;
+  font-weight: 500;
+  color: #888888;
+}
+/* 仪表刻度条：凹槽轨道 + 白色游标。轨道用更深的灰，游标用纯黑，
+ * 是"精密仪表"的语言，把一个死数字变成一个有位置的读数 */
+.meter {
+  position: relative;
+  width: 240rpx;
+  height: 6rpx;
+  border-radius: 4rpx;
+  background: #EBEBEB;
+  margin-top: 24rpx;
+  overflow: visible;
+}
+.meter-cursor {
+  position: absolute;
+  top: 50%;
+  width: 18rpx;
+  height: 18rpx;
+  border-radius: 50%;
+  background: #1A1A1A;
+  border: 3rpx solid #FFFFFF;
+  box-shadow: 0 2rpx 8rpx rgba(26, 26, 26, 0.25);
+  transform: translate(-50%, -50%);
+  transition: left 0.8s $ease-out;
 }
 .metric-tip {
   display: block;
@@ -604,8 +753,10 @@ onPullDownRefresh(async () => {
   transition: opacity $motion-fast $ease-out, transform $motion-fast $ease-out;
 }
 .sub-action:active { opacity: 0.6; transform: scale(0.985); }
-/* 黑材质图标块：与 Hero 大黑卡同源语言（渐变 + 受光面内亮边 + 小落影），尺度缩小不抢戏 */
+/* 黑材质图标块：与 Hero 大黑卡同源语言（渐变 + 受光面内亮边 + 小落影），尺度缩小不抢戏。
+ * 外层一圈缓慢呼吸的阴影：静态页面上的"活气"，幅度极小不抢戏 */
 .sub-icon {
+  position: relative;
   width: 64rpx;
   height: 64rpx;
   border-radius: $radius-md;
@@ -618,6 +769,11 @@ onPullDownRefresh(async () => {
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
+  animation: iconGlow 3.6s $ease-out infinite;
+}
+@keyframes iconGlow {
+  0%, 100% { box-shadow: inset 0 0 0 1rpx rgba(255,255,255,0.13), inset 0 2rpx 0 rgba(255,255,255,0.30), 0 6rpx 16rpx rgba(26, 26, 26, 0.16); }
+  50%      { box-shadow: inset 0 0 0 1rpx rgba(255,255,255,0.13), inset 0 2rpx 0 rgba(255,255,255,0.30), 0 10rpx 26rpx rgba(26, 26, 26, 0.26); }
 }
 .sub-icon-img { width: 32rpx; height: 32rpx; }
 .sub-text { flex: 1; display: flex; flex-direction: column; gap: 4rpx; min-width: 0; }
@@ -631,6 +787,15 @@ onPullDownRefresh(async () => {
 /* 标题左侧小竖条：编辑式眉标，是"刊物栏目"的质感来源 */
 .section-title-mark { width: 8rpx; height: 28rpx; border-radius: 4rpx; background: #1A1A1A; flex-shrink: 0; }
 .section-title { font-size: 32rpx; font-weight: 800; color: #1A1A1A; letter-spacing: -0.5rpx; }
+/* 栏目编号：mono 小字、极淡，是"期刊栏目"的质感，不与标题抢重量 */
+.section-title-no {
+  font-family: $font-mono;
+  font-size: 20rpx;
+  font-weight: 600;
+  color: #C8C8C8;
+  letter-spacing: 1rpx;
+  margin-left: 2rpx;
+}
 .section-more { font-size: 24rpx; color: #888888; }
 
 /* ===== 热门岗位横滑 ===== */
@@ -650,17 +815,20 @@ onPullDownRefresh(async () => {
   flex-direction: column;
 }
 .hot-card:active { opacity: 0.6; }
-/* 编辑式序号：mono 大数字淡淡压在右上角，是"期刊感"的来源 */
+/* 编辑式序号：描边大数字压在右上角，描边比实心更"期刊"，且不与卡面抢重量。
+   -webkit-text-stroke 在小程序 iOS 稳定、部分 Android 版本不渲染描边——
+   所以保留一个极淡的填充色作兜底：有描边时描边为主、填充近乎不可见；
+   无描边时退回淡灰填充，序号仍在，不会"消失"。 */
 .hot-index {
   position: absolute;
   top: 18rpx;
   right: 20rpx;
   font-family: $font-mono;
-  font-size: 56rpx;
+  font-size: 64rpx;
   font-weight: 900;
-  color: #1A1A1A;
-  opacity: 0.08;
   line-height: 1;
+  color: rgba(26, 26, 26, 0.10);
+  -webkit-text-stroke: 2rpx rgba(26, 26, 26, 0.22);
 }
 .hot-cat {
   align-self: flex-start;
@@ -672,7 +840,15 @@ onPullDownRefresh(async () => {
   font-weight: 500;
 }
 .hot-name { font-size: 30rpx; font-weight: 700; color: #1A1A1A; margin-top: 16rpx; line-height: 1.3; }
-.hot-go { font-size: 22rpx; color: #888888; margin-top: 16rpx; }
+/* 底部 CTA：文字 + 自适应短横线，比"去练习 ›"更克制、更编辑 */
+.hot-foot {
+  display: flex;
+  align-items: center;
+  gap: 10rpx;
+  margin-top: 18rpx;
+}
+.hot-go { font-size: 22rpx; color: #1A1A1A; font-weight: 600; }
+.hot-go-line { width: 20rpx; height: 2rpx; background: #1A1A1A; border-radius: 1rpx; }
 
 /* ===== 加载失败重试 ===== */
 .load-error {

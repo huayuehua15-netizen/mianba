@@ -13,6 +13,8 @@ unpackage/
 .env
 .env.local
 .env.*.local
+# 部署凭据（服务器 SSH）——真实文件绝不入库，模板见 scripts/.deploy.env.example
+scripts/.deploy.env
 
 # IDE
 .vscode/
@@ -45,3 +47,11 @@ _design_backup/
 client/_design_backup/
 .workbuddy/
 client/probe*.txt
+
+# 本地工作产物（预览/临时部署，与 _design_backup 同类不入库）
+_preview/
+_tmp_deploy/
+
+# Python 缓存
+__pycache__/
+*.pyc
