@@ -9,6 +9,14 @@ module.exports = {
     secret: process.env.JWT_SECRET || 'dev_secret',
     expiresIn: process.env.JWT_EXPIRES_IN || '7d'
   },
+  // 反向代理信任设置（express 的 trust proxy）。默认关闭 = 不信任任何代理头。
+  // 为什么需要：app.js 的全局限流按 req.ip 计数，若有 nginx/relay 前置而没开
+  // trust proxy，所有用户会共用代理那一个 IP 的配额（express-rate-limit 还会打
+  // ERR_ERL_UNEXPECTED_X_FORWARDED_FOR 警告）。反之，在**没有**代理的部署上
+  // 打开它会让客户端能伪造 X-Forwarded-For 绕开限流 —— 所以必须显式配置，
+  // 不做「自动信任」。取值：留空/0/false=关闭；1/true=信任一层代理；也支持
+  // 'loopback' 等 express 原生写法。
+  trustProxy: process.env.TRUST_PROXY || '',
   wx: {
     appid: process.env.WX_APPID || '',
     secret: process.env.WX_SECRET || '',

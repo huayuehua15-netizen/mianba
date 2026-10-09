@@ -7,7 +7,7 @@ const logger = require('../utils/logger')
 const { success, error } = require('../utils/response')
 
 // 语音识别按次计费：per-user 15 次/分钟（每次录音 ≤60s，正常语速用不满）
-const asrLimiter = createUserRateLimiter(15, 60 * 1000)
+const asrLimiter = createUserRateLimiter(15, 60 * 1000, 'asr')
 
 // POST /api/v1/asr  { audio: <base64 或 dataURL>, mime?: 'audio/mp3' }
 // 返回 { text }；未识别到内容时 text 为空串

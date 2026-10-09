@@ -21,6 +21,29 @@ const TOKEN_URL = 'https://api.weixin.qq.com/cgi-bin/token'
 // 内存级 token 缓存（Redis 不可用时的兜底）
 let memoryToken = { value: '', expireAt: 0 }
 
+/* 带超时的 fetch。
+ * 为什么必须自己加：Node 的 fetch（undici）默认 headersTimeout 是 300 秒 ——
+ * 上游「连得上但不回数据」时（微信接口抖动、网络半开），await fetch() 会一直挂着。
+ * 而 checkText 被串在面试关键路径上（创建面试 / 每轮提交回答 / TTS / 快速练习），
+ * 一挂就是几分钟：用户看到「面试官思考中」转不停，SSE 也一直不结束。
+ * 这与本文件头声明的「检测服务不可用时降级放行，不阻塞主流程」直接矛盾，
+ * 实测用「只接受连接不响应」的服务复现（3 秒内不返回）。
+ * 超时后按网络异常处理 → 走 catch 里的降级放行，主流程照常继续。 */
+const FETCH_TIMEOUT_MS = 3000
+/* 单次检测的文本上限。业务侧真实入库/合成的文本都远小于它
+   （回答 ≤5000 字、TTS ≤600 字、自定义题目 ≤500 字、岗位名 ≤50 字），
+   因此截断不会漏检「实际会被使用的内容」，但能挡住「超长文本放大上游调用」。 */
+const MAX_CHECK_CHARS = 5000
+const fetchWithTimeout = async (url, options = {}) => {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS)
+  try {
+    return await fetch(url, { ...options, signal: controller.signal })
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 /**
  * 本地敏感词表（最小可用集，可按运营需要扩充）
  * 说明：仅做粗筛，真正的合规判定依赖微信云端接口
@@ -55,7 +78,7 @@ const getAccessToken = async () => {
 
   // 3. 远程获取
   const url = `${TOKEN_URL}?grant_type=client_credential&appid=${appid}&secret=${secret}`
-  const resp = await fetch(url)
+  const resp = await fetchWithTimeout(url)
   const data = await resp.json()
 
   if (!data.access_token) {
@@ -99,7 +122,10 @@ const localCheck = (text) => {
  */
 const checkText = async (text, options = {}) => {
   const { scene = 'unknown', throwOnRisk = true } = options
-  const content = (text || '').trim()
+  // 非字符串入参防御（P1 修复）：此前 `(text || '').trim()` 对数字/对象/数组会抛
+  // TypeError（`0`、`{}` 都会走到 .trim 上），而调用方（如 updateProfile 的 nickname）
+  // 允许任意 JSON 类型传入 → 直接 500，且本地敏感词链路被短路。
+  const content = typeof text === 'string' ? text.trim() : ''
   if (!content) return { pass: true }
 
   // 1) 本地粗筛
@@ -121,14 +147,27 @@ const checkText = async (text, options = {}) => {
     const token = await getAccessToken()
     if (!token) return { pass: true, degraded: true }
 
-    // msg_sec_check 单次限制 500 字符，超长分片检测
+    /* msg_sec_check 单次限制 500 字符，超长分片检测。
+       上限保护（P0 修复，2026-10-08）：旧实现分片数 = ceil(len/500) **无任何上限**，
+       而调用方普遍是「先检测、后截断」（如 routes/tts.js 先 checkText 全文，
+       ttsService.startJob 里才 slice(0,600)），加上 app.js 的 body 上限 3MB，
+       单个认证请求最多可放大出 ~2000 次串行上游调用（每次最长 3s）。
+       ttsLimiter 是 20 次/分钟 → 一个用户一分钟能放大出数万次上游调用，
+       足以打爆微信 access_token 配额并把 event loop 拖满。
+       现在：只检测前 MAX_CHECK_CHARS 字符，并对分片数封顶。
+       业务侧真正入库/合成的文本本就远小于此（回答限 5000 字、TTS 截 600 字、
+       题目限 500 字），因此不会漏检实际会被使用的内容。 */
+    const checked = content.slice(0, MAX_CHECK_CHARS)
+    if (content.length > MAX_CHECK_CHARS) {
+      logger.warn(`内容安全检测文本超长，已截断检测[${scene}]: ${content.length} → ${MAX_CHECK_CHARS}`)
+    }
     const chunks = []
-    for (let i = 0; i < content.length; i += 500) {
-      chunks.push(content.slice(i, i + 500))
+    for (let i = 0; i < checked.length; i += 500) {
+      chunks.push(checked.slice(i, i + 500))
     }
 
     for (const chunk of chunks) {
-      const resp = await fetch(MSG_SEC_CHECK_URL + token, {
+      const resp = await fetchWithTimeout(MSG_SEC_CHECK_URL + token, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ content: chunk })

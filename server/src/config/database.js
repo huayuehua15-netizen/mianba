@@ -55,4 +55,61 @@ const reconnect = async () => {
   return connectDB()
 }
 
-module.exports = { connectDB, mongoose, isDBDegraded, reconnect }
+/* ===================== 降级自愈（P0 修复，2026-10-08） =====================
+ * 旧实现的致命缺陷：`degraded` 是纯进程内布尔量，除了 connectDB() 自己**没有任何
+ * 代码路径会把它重置回 false**，而 connectDB() 只在启动时被调用一次 —— 于是
+ * 「容器先于 Mongo 就绪」这种最常见的启动竞态会让服务**永久 503**，只能人工 restart
+ * （生产就是 docker run 手起容器，compose 里没有 depends_on: service_healthy 兜底）。
+ * `reconnect()` 虽然写好了「供降级后重试」，但全项目零调用点，是死代码。
+ *
+ * 这里补两条自愈路径，二者都只改内存标记、不做任何业务写入：
+ *   ① 事件驱动：mongoose 连接状态变化时同步 degraded（运行期掉线/恢复都能跟上）
+ *   ② 兜底轮询：仍在降级时按固定间隔重试重连（覆盖 ① 收不到事件的情况，
+ *      例如启动期首次连接就超时——那种情况压根没有连接对象可以监听事件）
+ * 轮询用 unref() 不阻止进程退出；成功连上后自动停止（下一轮看到 dbConnection 直接返回）。
+ */
+const RECONNECT_INTERVAL_MS = 5000
+let reconnectTimer = null
+
+const scheduleReconnect = () => {
+  if (reconnectTimer) return
+  reconnectTimer = setInterval(async () => {
+    if (dbConnection) {
+      clearInterval(reconnectTimer)
+      reconnectTimer = null
+      return
+    }
+    logger.warn('MongoDB 仍处于降级模式，正在尝试重连...')
+    try {
+      const conn = await reconnect()
+      if (conn) {
+        logger.info('MongoDB 重连成功，降级模式已解除')
+        clearInterval(reconnectTimer)
+        reconnectTimer = null
+      }
+    } catch (e) {
+      logger.warn(`MongoDB 重连失败，${RECONNECT_INTERVAL_MS / 1000}s 后重试: ${e.message}`)
+    }
+  }, RECONNECT_INTERVAL_MS)
+  if (reconnectTimer.unref) reconnectTimer.unref()
+}
+
+// 连接状态事件：运行期掉线 → 立即置降级并启动自愈；恢复 → 解除降级
+mongoose.connection.on('disconnected', () => {
+  degraded = true
+  dbConnection = null
+  logger.error('MongoDB 连接已断开，进入降级模式（将自动尝试重连）')
+  scheduleReconnect()
+})
+mongoose.connection.on('connected', () => {
+  degraded = false
+  dbConnection = mongoose.connection
+  logger.info('MongoDB 连接已建立')
+})
+mongoose.connection.on('error', (err) => {
+  degraded = true
+  logger.error(`MongoDB 连接错误: ${err.message}`)
+  scheduleReconnect()
+})
+
+module.exports = { connectDB, mongoose, isDBDegraded, reconnect, scheduleReconnect }

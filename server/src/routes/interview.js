@@ -10,10 +10,10 @@ router.use(authMiddleware)
 // 理由：AI 调用一次 30-60s，连点/被刷接口会让 N 路 SSE 并发抢同一 round 的锁，
 // 锁外抛 409 给用户不友好（前端还得判断 retry-after），按 user 维度封顶更稳。
 // 8 次/分钟 ≈ 一次面试 8 题，符合真实使用场景；被刷时整体用户级 429。
-const sseAnswerLimiter = createUserRateLimiter(8, 60 * 1000)
+const sseAnswerLimiter = createUserRateLimiter(8, 60 * 1000, 'interview.answer')
 // 创建面试会同步生成首题 + TTS 预合成（消耗 AI 与 TTS 额度），同样需要防刷。
 // 5 次/分钟：正常使用远达不到，被脚本循环创建时封顶
-const createLimiter = createUserRateLimiter(5, 60 * 1000)
+const createLimiter = createUserRateLimiter(5, 60 * 1000, 'interview.create')
 router.post('/:id/answer', sseAnswerLimiter, interviewController.submitAnswer)
 router.post('/:id/complete', sseAnswerLimiter, interviewController.complete)
 router.post('/', createLimiter, interviewController.create)
