@@ -9,6 +9,7 @@ const ttsService = require('./ttsService')
 const config = require('../config')
 const logger = require('../utils/logger')
 const contentSecurity = require('../utils/contentSecurity')
+const { withLock } = require('../utils/distributedLock')
 const { NotFoundError, ForbiddenError, BadRequestError } = require('../utils/errors')
 
 /**
@@ -166,16 +167,60 @@ exports.createInterview = async (params) => {
 }
 
 /**
+ * 作答前置校验（必须在控制器写 SSE 响应头【之前】调用）
+ *
+ * 为什么单独抽出来：SSE 一旦 flushHeaders()，HTTP 状态行就定死为 200，之后再抛
+ * 404/403/400 也改不回来了 —— 越权访问会被记成「HTTP 200 成功」，网关/WAF/监控
+ * 全部无法区分。把「面试存在 / 归属 / 状态」这三项校验前移，错误就能以正确的
+ * 状态码返回（JSON），只有真正开始推流之后才用 SSE 的 error 事件。
+ *
+ * @returns {Promise<Object>} 校验通过的 interview 文档（调用方可复用，避免重复查询）
+ */
+exports.assertCanAnswer = async (interview_id, user_id) => {
+  const interview = await Interview.findById(interview_id)
+  if (!interview) throw new NotFoundError('面试不存在')
+  if (interview.user_id.toString() !== user_id.toString()) throw new ForbiddenError('无权访问此面试')
+  if (interview.status === 'completed') throw new BadRequestError('该面试已结束，无法继续作答')
+  return interview
+}
+
+/**
  * 处理用户回答
+ *
+ * 并发防重（P1 修复，2026-10-08）：同一轮的两个并发提交（连点发送 / 断线重发）
+ * 会双双通过「轮次一致性」校验，因为 session.current_round 只在 next_question 分支
+ * 推进、而 saveSession 在整个 AI 调用（最坏 120s）之后才发生。后果：
+ *   ① 重复调用大模型 → 重复计费
+ *   ② 追问走的是非幂等 `$push` + `$inc` → follow_ups 出现两条相同 sub_round
+ *   ③ 两路都 push 同一轮进 session.rounds → 下标映射错位，之后取到错误的轮次
+ * 这里用分布式锁把「读 session → 调 AI → 写库 → 存 session」整段串行化，
+ * 与报告生成同一套机制（Redis 不可用时 withLock 自动降级放行，行为退化为原状）。
+ * 锁按「面试 + 轮次」粒度：不同轮次/不同面试互不阻塞。
+ *
  * @param {Object} params
  * @param {string} params.answer_role  'main'（主问题回答，默认）| 'follow_up'（追问回答）
  * @param {number} params.follow_up_index  answer_role='follow_up' 时的追问下标
  */
 exports.processAnswer = async (params) => {
+  const { interview_id, round_number } = params
+  return withLock(
+    `lock:answer:${String(interview_id)}:${round_number}`,
+    // TTL 覆盖最坏单次作答（callChat 60s + 备选模型 60s），并留裕量防死锁
+    180000,
+    () => _processAnswer(params),
+    { conflictMessage: '上一条回答还在处理中，请稍候再试' }
+  )
+}
+
+const _processAnswer = async (params) => {
   const {
     interview_id, user_id, round_number, answer, answer_mode, answer_duration,
-    answer_role = 'main', follow_up_index = -1, onChunk
+    answer_role = 'main', follow_up_index = -1, onChunk, isAborted
   } = params
+  // 客户端是否已断开（见 interviewController 的 res.on('close')）：
+  // 断开后仍需把答案与评分落库（用户可能只是网络抖动，重连后要能看到进度），
+  // 但**不再做 TTS 预合成等纯为「立刻送达」服务的昂贵副作用**。
+  const aborted = () => (typeof isAborted === 'function' ? isAborted() : false)
 
   // 获取面试信息
   const interview = await Interview.findById(interview_id)
@@ -325,8 +370,12 @@ exports.processAnswer = async (params) => {
   // TTS 预合成：新问题/追问文本一经确定立刻启动语音合成（fire-and-forget）。
   // 此刻文字还在 SSE 流式传往手机，等客户端渲染完文字，音频往往已就绪
   // → 播报与文字几乎同步（分句并行合成 ≈4.5s，被 AI 生成耗时完全覆盖）。
-  // 失败静默：预合成仅是加速，任何异常不得影响面试主流程
-  if (config.tts?.apiKey && aiResult.content && (aiResult.feedback_type === 'follow_up' || aiResult.feedback_type === 'next_question')) {
+  // 失败静默：预合成仅是加速，任何异常不得影响面试主流程。
+  // ⚠️ 客户端已断开时跳过：预合成的唯一目的是「让用户马上听到」，
+  //    人已经不在了，再合成 ≤8 段纯属白烧配额（线上 TTS 429 的主要来源之一）。
+  if (aborted()) {
+    logger.info(`客户端已断开，跳过 TTS 预合成: interview=${interview_id}, round=${round_number}`)
+  } else if (config.tts?.apiKey && aiResult.content && (aiResult.feedback_type === 'follow_up' || aiResult.feedback_type === 'next_question')) {
     ttsService.prefetch(aiResult.content, session.tts_voice)
   }
 

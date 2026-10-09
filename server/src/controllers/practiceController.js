@@ -12,7 +12,9 @@ const contentSecurity = require('../utils/contentSecurity')
 exports.quickAnswer = async (req, res, next) => {
   try {
     const { question, answer, position_name } = req.body
-    if (!question || !answer) {
+    // 类型校验（不只是真值判断）：数组/对象/数字也能通过 `!answer`，
+    // 随后进 prompt 与内容安全链路会产生无意义调用
+    if (typeof question !== 'string' || !question.trim() || typeof answer !== 'string' || !answer.trim()) {
       return res.status(400).json(error(CODES.BAD_REQUEST, '问题和回答不能为空'))
     }
 

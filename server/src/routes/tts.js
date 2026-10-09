@@ -7,7 +7,7 @@ const contentSecurity = require('../utils/contentSecurity')
 const { success, error } = require('../utils/response')
 
 // 播报按字符计费：per-user 20 次/分钟足够防刷
-const ttsLimiter = createUserRateLimiter(20, 60 * 1000)
+const ttsLimiter = createUserRateLimiter(20, 60 * 1000, 'tts')
 
 // GET /api/v1/tts/voices —— 音色列表（面试配置页选择用）
 router.get('/voices', authMiddleware, (req, res) => {
@@ -22,6 +22,11 @@ router.get('/voices', authMiddleware, (req, res) => {
 router.post('/', authMiddleware, ttsLimiter, async (req, res, next) => {
   try {
     const { text, voice } = req.body || {}
+    // 类型校验：非字符串（数组/对象/数字）在 checkText 里会被 String() 化后送检，
+    // 语义上既不是有效文本、也容易绕过「文本」这一前提。直接 400 更清晰。
+    if (typeof text !== 'string' || !text.trim()) {
+      return res.status(400).json(error('TTS_EMPTY_TEXT', '合成文本不能为空'))
+    }
     // 内容安全：text 由客户端传入，不过检的话该接口会被当成
     // 「任意文本 → 公开可访问语音」的合成通道，绕过全部内容安全链路
     await contentSecurity.checkText(text, { scene: 'tts' })

@@ -43,6 +43,17 @@ const calcStreak = (dateSet) => {
   return streak
 }
 
+/* 计分口径统一在 `utils/reportScoring.js`（全站唯一来源，含完整的决策来龙去脉）：
+ *   · 平均分/趋势：未作答按 **0 分** 计入（诚实 + 防止靠不答刷分）
+ *   · 五维雷达：只算真正评估过的（「没测过」不该说成「能力很低」）
+ *   · 勋章：各随其对应指标，保证与页面上挨着的数字一致
+ * 抽成模块的原因：userController 与 aiSkillController 都要用，
+ * 各写一份会出现「统计页 5.4 分、AI 播报念 65 分」的自相矛盾。 */
+const {
+  DIM_KEYS, hasDimensionData, countableReports, scoreOf,
+  averageScore: averageScoreOf, dimensionScores: dimensionScoresOf
+} = require('../utils/reportScoring')
+
 /**
  * 计算各勋章的【达成日期】与【当前进度】。
  *
@@ -62,11 +73,21 @@ const MEDAL_DEFS = [
   { id: 7, kind: 'interviews', target: 50 },
   { id: 8, kind: 'questions', target: 100 },
   { id: 9, kind: 'avg', target: 85 },
-  { id: 10, kind: 'balanced', target: 70 },
+  /* 五维均衡：⚠️ 量纲必须是 0-10（与 ScoreReport.dimension_scores.score 的
+     `min:0, max:10` 一致），不是 0-100。
+     历史 bug（2026-10-08 修复）：这里曾是 70，而 dimsNow 来自
+     `r.dimension_scores[k].score`（0-10 量纲）—— 于是
+     `DIM_KEYS.every(k => dimsNow[k] >= 70)` 恒为 false，**五维全满分的用户也解不开**，
+     进度条永远卡在 14.3%（minDim 最高 10 → 10/70）。前端文案
+     client/src/utils/medals.js 的「五项维度均 70+」是同一处错误的另一半，
+     已同步改为「均 7+」。 */
+  { id: 10, kind: 'balanced', target: 7 },
   { id: 11, kind: 'minutes', target: 60 }
 ]
 
 const calcMedalMeta = (interviews, reports) => {
+  /* 勋章口径与 getStats 同源，但**按勋章各自对应的指标取口径**（见下方 avgNow/dimsNow 注释）。 */
+  const validReports = countableReports(reports)
   // 面试按时间升序排，早数据可能缺 started_at，用 ObjectId 内置时间戳兜底
   // 修复：原比较器为 a.t - b.b（b.b 恒为 undefined → 返回 NaN → 排序结果不确定），
   // 会导致「第 N 场达成日期 / 答题量 / 时长」类勋章的达成日期算错。
@@ -77,8 +98,9 @@ const calcMedalMeta = (interviews, reports) => {
     .sort((a, b) => a.t - b.t)
 
   const reportTime = (r) => r.generated_at || (r._id && typeof r._id.getTimestamp === 'function' ? r._id.getTimestamp() : null)
-  const sortedReports = reports
-    .map(r => ({ t: reportTime(r), score: r.total_score || 0, dims: r.dimension_scores || {} }))
+  // score / dims 一律走 scoreOf（未作答按 0）；是否参与五维均衡另由 scored 标记决定
+  const sortedReports = validReports
+    .map(r => ({ t: reportTime(r), score: scoreOf(r), dims: r.dimension_scores || {}, scored: hasDimensionData(r) }))
     .filter(x => x.t)
     .sort((a, b) => a.t - b.t)
 
@@ -138,15 +160,21 @@ const calcMedalMeta = (interviews, reports) => {
   const scoreHits = {}
   let accScore = 0
   const accDims = { expression_logic: 0, professional_depth: 0, adaptability: 0, fluency: 0, structure_completeness: 0 }
-  const DIM_KEYS = Object.keys(accDims)
+  // 五维均衡只累计「真正评估过」的报告（与上面 dimsNow 的口径一致）：
+  // 若把未作答的 0 也累进前缀平均，达成日期会比实际晚，甚至永远达不成。
+  let dimAccCount = 0
+  // 复用模块级 DIM_KEYS（同一份五维清单，避免两处各写一遍而漂移）
   sortedReports.forEach((r, i) => {
     accScore += r.score
-    DIM_KEYS.forEach(k => { accDims[k] += (r.dims[k]?.score || 0) })
     const avgNow = accScore / (i + 1)
     const avgMedal = MEDAL_DEFS.find(m => m.kind === 'avg')
     if (avgMedal && avgNow >= avgMedal.target && !('avg' in scoreHits)) scoreHits.avg = toDateKey(r.t)
+
+    if (!r.scored) return   // 未作答：只参与平均分，不参与五维均衡
+    dimAccCount += 1
+    DIM_KEYS.forEach(k => { accDims[k] += (r.dims[k]?.score || 0) })
     const balMedal = MEDAL_DEFS.find(m => m.kind === 'balanced')
-    if (balMedal && DIM_KEYS.every(k => (accDims[k] / (i + 1)) >= balMedal.target) && !('balanced' in scoreHits)) {
+    if (balMedal && DIM_KEYS.every(k => (accDims[k] / dimAccCount) >= balMedal.target) && !('balanced' in scoreHits)) {
       scoreHits.balanced = toDateKey(r.t)
     }
   })
@@ -156,11 +184,19 @@ const calcMedalMeta = (interviews, reports) => {
   const streakNow = calcStreak(new Set(dayKeys))
   const totalQuestions = interviews.reduce((s, i) => s + (i.completed_rounds || 0), 0)
   const totalMinutes = interviews.reduce((s, i) => s + (i.duration_seconds || 0), 0) / 60
-  const avgNow = reports.length > 0 ? reports.reduce((s, r) => s + r.total_score, 0) / reports.length : 0
+  /* 勋章口径原则：**每枚勋章的进度必须与页面上挨着它的那个数字一致**。
+     · 「平均分 85+」挨着统计页的平均分 → 用 scoreOf（未作答按 0 参与），
+       否则用户看到「平均分 5.4」而勋章说「进度 90%」，会以为坏了。
+     · 「五维均衡」挨着雷达图 → 用雷达口径（只算真正评估过的），
+       否则雷达显示 6 而勋章显示 0.5，又是同一屏两个数字打架。
+     两类都不存在「靠不答来刷」的问题：平均分那枚已经堵住了。 */
+  const avgNow = validReports.length > 0 ? validReports.reduce((s, r) => s + scoreOf(r), 0) / validReports.length : 0
+  const dimNowReports = validReports.filter(hasDimensionData)
   const dimsNow = {}
   DIM_KEYS.forEach(k => {
-    const scores = reports.map(r => r.dimension_scores?.[k]?.score).filter(s => s != null)
-    dimsNow[k] = scores.length > 0 ? scores.reduce((a, b) => a + b, 0) / scores.length : 0
+    dimsNow[k] = dimNowReports.length > 0
+      ? dimNowReports.reduce((s, r) => s + (Number(r.dimension_scores?.[k]?.score) || 0), 0) / dimNowReports.length
+      : 0
   })
 
   const meta = {}
@@ -189,8 +225,8 @@ const calcMedalMeta = (interviews, reports) => {
         current = Math.round(avgNow * 10) / 10; unlocked = avgNow >= m.target; date = scoreHits.avg || null; break
       case 'balanced': {
         const minDim = DIM_KEYS.reduce((min, k) => Math.min(min, dimsNow[k]), Infinity)
-        current = reports.length > 0 ? Math.round(minDim * 10) / 10 : 0
-        unlocked = reports.length > 0 && DIM_KEYS.every(k => dimsNow[k] >= m.target)
+        current = validReports.length > 0 ? Math.round(minDim * 10) / 10 : 0
+        unlocked = validReports.length > 0 && DIM_KEYS.every(k => dimsNow[k] >= m.target)
         date = scoreHits.balanced || null; break
       }
     }
@@ -204,26 +240,33 @@ exports.getStats = async (req, res, next) => {
     const userId = req.userId
 
     const [interviews, reports] = await Promise.all([
-      Interview.find({ user_id: userId, status: 'completed' }),
-      ScoreReport.find({ user_id: userId })
+      /* .lean()（P2 性能修复，2026-10-08）：getStats 会把用户的**全部**面试与报告
+         一次性拉出来做聚合（无分页），返回完整 Mongoose 文档既慢又占内存。
+         安全前提已实测：fieldCrypto 的 post('find') 兜底 hook 作用于 query 的 result
+         （plain object 数组），**lean() 结果同样会被解密**，不会把密文返回给前端。
+         本函数只做只读聚合，不需要文档方法，故可安全 lean。 */
+      Interview.find({ user_id: userId, status: 'completed' }).lean(),
+      ScoreReport.find({ user_id: userId }).lean()
     ])
+
+    /* 统计口径统一在 utils/reportScoring.js（含完整决策来龙去脉），此处只做调用：
+       · 平均分：未作答的场次按 **0 分** 计入（诚实 + 防止靠不答刷分）
+       · 雷达：只统计真正评估过的（「没测过」不该说成「能力很低」）
+       两者口径**故意不同**，因为它们回答不同问题：
+         平均分 = 「我所有面试的平均表现」→ 缺勤算 0 合理
+         雷达   = 「在评估过的面试里，我的能力分布」→ 像体检报告，没做的项目写「未检测」而非 0
+       为避免用户困惑，额外返回 dimension_sample_size（雷达基于几次）与
+       scored_interview_count（平均分参与几场），前端据此标注与判断空态。 */
+    const scoreReports = countableReports(reports)
 
     const totalInterviews = interviews.length
     const totalPracticeMinutes = interviews.reduce((sum, i) => sum + (i.duration_seconds || 0), 0) / 60
     const totalQuestions = interviews.reduce((sum, i) => sum + (i.completed_rounds || 0), 0)
-    const averageScore = reports.length > 0
-      ? Math.round(reports.reduce((sum, r) => sum + r.total_score, 0) / reports.length * 10) / 10
-      : 0
+    const avgResult = averageScoreOf(reports)
+    const averageScore = avgResult.value
 
-    // 各维度平均分
-    const dimensionScores = {}
-    const dimensions = ['expression_logic', 'professional_depth', 'adaptability', 'fluency', 'structure_completeness']
-    dimensions.forEach(dim => {
-      const scores = reports.map(r => r.dimension_scores?.[dim]?.score).filter(s => s != null)
-      dimensionScores[dim] = scores.length > 0
-        ? Math.round(scores.reduce((a, b) => a + b, 0) / scores.length * 10) / 10
-        : 0
-    })
+    const dimResult = dimensionScoresOf(reports)
+    const dimensionScores = dimResult.scores
 
     // 分数趋势（按日期升序，同日取平均）：严格取近30天。
     // 趋势图的意义是看近期走势，不回退历史——把两个月前的孤点画进「趋势」
@@ -235,7 +278,9 @@ exports.getStats = async (req, res, next) => {
       return null
     }
     const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000)
-    const recentReports = reports.filter(r => {
+    // 趋势线与平均分同源：未作答的场次按 0 分落点（诚实反映「这场没答」），
+    // 但不沿用库里那些旧代码遗留的虚高 total_score（否则会造出不存在的峰）。
+    const recentReports = scoreReports.filter(r => {
       const t = reportTime(r)
       return t && t >= thirtyDaysAgo
     })
@@ -243,7 +288,7 @@ exports.getStats = async (req, res, next) => {
     recentReports.forEach(r => {
       const date = toDateKey(reportTime(r))
       const item = trendMap.get(date) || { sum: 0, count: 0 }
-      item.sum += r.total_score || 0
+      item.sum += scoreOf(r)
       item.count += 1
       trendMap.set(date, item)
     })
@@ -318,6 +363,11 @@ exports.getStats = async (req, res, next) => {
       total_questions_answered: totalQuestions,
       average_score: averageScore,
       dimension_scores: dimensionScores,
+      // 雷达图基于几次「真正评估过」的作答：前端据此标注「基于 N 次有效作答」，
+      // 避免用户以为雷达是拿全部场次（含未作答）平均出来的。
+      dimension_sample_size: dimResult.sampleSize,
+      // 参与平均分的总场次（含未作答的 0 分），供前端解释平均分口径
+      scored_interview_count: scoreReports.length,
       streak_days: streakDays,
       recent_trend: trend,
       heatmap,
@@ -402,7 +452,15 @@ exports.updateProfile = async (req, res, next) => {
           return res.status(400).json({ code: 400, message: '头像格式不支持，仅支持 PNG/JPEG/WebP/GIF', data: null })
         }
       }
-      update.avatar_url = avatar.slice(0, 500000) // 双重保险限制 base64 体积
+      /* ⚠️ 不能在这里 slice 截断（P1 修复，2026-10-08）：
+         上面的校验放行到 750000 字符，而这里原本又 `slice(0, 500000)` ——
+         于是 500000~750000 之间的头像会被**静默砍掉后半段**：base64 仍是合法编码
+         （500000 是 4 的倍数），于是能存进去、也能返回，但图片本身是残缺的
+         （渲染出来缺一半 / 解码报错）。这是「校验说可以、写入却破坏数据」的自相矛盾。
+         正确做法：既然校验已经把上限定在 750000，这里原样存即可；
+         真要限制体积应当在校验处直接拒绝（那才是对用户诚实的行为）。
+         500000 这个数字来自早期更小的限制，已与校验阈值脱节，故移除。 */
+      update.avatar_url = avatar
     }
     if (target_positions !== undefined) update.target_positions = target_positions
     if (education_stage !== undefined) update.education_stage = education_stage

@@ -2,6 +2,7 @@ const axios = require('axios')
 const crypto = require('crypto')
 const config = require('../config')
 const logger = require('../utils/logger')
+const { withRetry } = require('../utils/retry')
 
 /**
  * TTS 服务：阿里云百炼 CosyVoice 非实时合成（REST，仅北京区域）
@@ -25,10 +26,16 @@ const logger = require('../utils/logger')
 const resultCache = new Map()
 // 进行中的 job：hash -> job（去重：预合成与客户端请求命中同一 job，不重复计费）
 const jobs = new Map()
+/* job id -> job（轮询索引）：客户端每 500ms 用 GET /tts/job/:id 轮询，
+   jobs 的 key 是 hash 无法直接查，故另建 id 索引做 O(1)。
+   两个 Map 的生命周期必须一致（见 startJob 里的 TTL 清理）。 */
+const jobsById = new Map()
 const JOB_TTL_MS = 15 * 60 * 1000
 const MAX_TEXT_CHARS = 600
 const SEGMENT_MAX = 60
 const MAX_SEGMENTS = 8
+// 结果缓存上限：超过就按 expiresAt 最旧优先淘汰（见下方写入处的说明）
+const RESULT_CACHE_MAX = 300
 
 const isConfigured = () => !!config.tts.apiKey
 
@@ -117,58 +124,34 @@ const splitSegments = (text) => {
 //        单次抖动重试通常即恢复。
 // 单次超时收到 20s（常态 58 字 ≈ 4.1s，留 5 倍余量）：超时往往意味着对端
 // 已无响应，与其干等 30s 不如早点进入重试。
-const isTransientError = (e) => {
-  if (!e) return false
-  if (e.response && e.response.status >= 500) return true
-  if (e.response) return false
-  const code = e.code || ''
-  if (['ECONNABORTED', 'ETIMEDOUT', 'ECONNRESET', 'ENETUNREACH', 'EAI_AGAIN'].includes(code)) return true
-  return /timeout|network|socket hang up/i.test(e.message || '')
-}
-
+// 2026-10-08：重试判定与退避节奏抽到 utils/retry.js，与 asrService 共用一份实现。
 const synthesizeSegment = async (segText, voice) => {
-  let lastErr = null
-  for (let attempt = 0; attempt < 3; attempt++) {
-    try {
-      const res = await axios.post(
-        `${config.tts.baseUrl}/services/audio/tts/SpeechSynthesizer`,
-        {
-          model: config.tts.model,
-          input: { text: segText, voice, format: 'mp3', sample_rate: 24000, language_hints: ['zh'] }
-        },
-        {
-          headers: { Authorization: `Bearer ${config.tts.apiKey}`, 'Content-Type': 'application/json' },
-          timeout: 20000
-        }
-      )
-      const audio = res.data?.output?.audio
-      if (!audio?.url) {
-        logger.error(`TTS 响应异常: ${JSON.stringify(res.data?.output || res.data).slice(0, 300)}`)
-        const err = new Error('TTS 合成失败：响应缺少音频 URL')
-        err.code = 'TTS_BAD_RESPONSE'
-        throw err
+  return withRetry(async () => {
+    const res = await axios.post(
+      `${config.tts.baseUrl}/services/audio/tts/SpeechSynthesizer`,
+      {
+        model: config.tts.model,
+        input: { text: segText, voice, format: 'mp3', sample_rate: 24000, language_hints: ['zh'] }
+      },
+      {
+        headers: { Authorization: `Bearer ${config.tts.apiKey}`, 'Content-Type': 'application/json' },
+        timeout: 20000
       }
-      // 百炼返回 http:// OSS 地址，强制 https（真机对 http 媒体可能静默失败）
-      return {
-        url: audio.url.replace(/^http:\/\//i, 'https://'),
-        expiresAt: audio.expires_at ? audio.expires_at * 1000 : Date.now() + 23 * 3600 * 1000
-      }
-    } catch (e) {
-      lastErr = e
-      const is429 = e.response?.status === 429 || String(e.response?.data?.message || '').includes('rate limit')
-      const retryable = is429 || isTransientError(e)
-      if (retryable && attempt < 2) {
-        // 429 按官方建议退避递增；瞬时错误短等即可（自愈型故障）
-        const delay = is429 ? 1200 * (attempt + 1) : 600 * (attempt + 1)
-        logger.warn(`TTS 段合成第 ${attempt + 1} 次失败（${is429 ? '限流' : '瞬时'}），${delay}ms 后重试：${(e.message || '').slice(0, 120)}`)
-        await new Promise((r) => setTimeout(r, delay))
-        continue
-      }
-      // 响应缺 URL（TTS_BAD_RESPONSE）等不可重试错误，直接抛出
-      throw e
+    )
+    const audio = res.data?.output?.audio
+    if (!audio?.url) {
+      logger.error(`TTS 响应异常: ${JSON.stringify(res.data?.output || res.data).slice(0, 300)}`)
+      const err = new Error('TTS 合成失败：响应缺少音频 URL')
+      err.code = 'TTS_BAD_RESPONSE'
+      // 不可重试错误：withRetry 内部会立刻抛出（isTransientError 不认它）
+      throw err
     }
-  }
-  throw lastErr
+    // 百炼返回 http:// OSS 地址，强制 https（真机对 http 媒体可能静默失败）
+    return {
+      url: audio.url.replace(/^http:\/\//i, 'https://'),
+      expiresAt: audio.expires_at ? audio.expires_at * 1000 : Date.now() + 23 * 3600 * 1000
+    }
+  }, { label: 'TTS 段合成', maxAttempts: 3 })
 }
 
 /**
@@ -194,13 +177,36 @@ const startJob = (text, voice, owner = null) => {
   const hash = textHash(safeText, useVoice)
 
   // 命中已完成结果 → 直接返回
+  // 注：resultCache 的 key 是「文本 hash + 音色」，**不含用户**——这是刻意的：
+  // 同一段文本合成的音频内容完全相同（音频是文本的纯函数），共享缓存不泄露任何
+  // 用户信息，却能把重复播报的成本降到零（面试题在题库里是共享的，命中率很高）。
+  // 越权读他人音频需要「猜中完全相同的文本」才能命中，不构成实际攻击面。
   const hit = resultCache.get(hash)
   if (hit && hit.expiresAt > Date.now() + 60 * 1000) {
     return { job_id: null, done: true, urls: hit.urls, error: null }
   }
-  // 命中进行中的 job（预合成已启动）→ 复用，不重复计费
+  /* 命中进行中的 job（预合成已启动）→ 复用，不重复计费。
+     但**必须区分归属**（P1 修复，2026-10-08）：旧实现无条件复用，
+     导致「A 正在合成文本 X，B 请求同一段 X」时 B 拿到 **A 的 job_id**，
+     而轮询时归属校验（见 getJob）会因 owner 不匹配返回 null → B 永远 404，
+     客户端一直轮询到超时，且 B 的文本永远不会被合成。
+     题库题目是共享的 → 两个用户同时面试同一岗位就会撞上，不是理论问题。
+     规则：
+       · 服务端预合成（owner=null）：只要有人在合成即可复用（不关心归属）
+       · 同一用户：复用
+       · 无主任务被客户端认领：把 owner 改成该用户，此后只有他能轮询
+       · 他人任务：不复用，自建一个（宁可多合成一次，也不能给用户一个打不开的 id） */
   const running = jobs.get(hash)
-  if (running && !running.done) return { job_id: running.id, done: false, urls: [], error: null }
+  if (running && !running.done) {
+    if (owner === null || running.owner === owner) {
+      return { job_id: running.id, done: false, urls: [], error: null }
+    }
+    if (running.owner === null) {
+      running.owner = owner
+      return { job_id: running.id, done: false, urls: [], error: null }
+    }
+    // 落到这里：他人正在合成同一文本 → 不复用，继续往下走自建 job
+  }
 
   const segments = splitSegments(safeText)
   const id = crypto.randomUUID()
@@ -212,7 +218,17 @@ const startJob = (text, voice, owner = null) => {
     owner
   }
   jobs.set(hash, job)
-  const timer = setTimeout(() => jobs.delete(hash), JOB_TTL_MS)
+  // id → job 索引：供 GET /tts/job/:id 轮询 O(1) 命中（见 getJob 注释）
+  jobsById.set(id, job)
+  /* 两处索引必须一起释放，否则 jobsById 会泄漏。
+     注意 `jobs` 是按 hash 建的**单值**索引：上面「他人任务不复用、自建一个」的分支
+     会让同一 hash 先后存在两个 job，后写入者覆盖前者。因此删除前必须确认
+     当前存的还是自己——否则先建的那个 job 的定时器到期时，会把后建的（仍在被
+     轮询的）任务从索引里误删。jobsById 是按 id 建的，不存在这个别名问题。 */
+  const timer = setTimeout(() => {
+    if (jobs.get(hash) === job) jobs.delete(hash)
+    jobsById.delete(id)
+  }, JOB_TTL_MS)
   if (timer.unref) timer.unref()
 
   // 各段并行合成（125 字 → 3 段并行 ≈ 最慢段 4~5s 完成）
@@ -232,9 +248,15 @@ const startJob = (text, voice, owner = null) => {
         // 仅在全部成功时缓存：部分成功的成果里带 null，缓存了反而让重试永远补不上缺的段
         if (okCount === segments.length) {
           resultCache.set(hash, { urls: job.urls.slice(), expiresAt: Date.now() + 23 * 3600 * 1000 })
-          if (resultCache.size > 300) {
-            const now = Date.now()
-            for (const [k, v] of resultCache) if (v.expiresAt <= now) resultCache.delete(k)
+          /* 上限保护（P1 修复）：旧实现在 size > 300 时才清理，而清理条件
+             `v.expiresAt <= now` 在那一刻**永远为假**——刚写入的条目 TTL 是 23 小时，
+             于是这段清理等于空转，Map 只增不减，随「唯一文本」线性增长。
+             容器是长生命周期的，日积月累就是稳定的内存泄漏（每条还挂着 8 个音频 URL）。
+             改为：超过上限时按 expiresAt 升序（最旧优先）真正淘汰到上限以内。 */
+          if (resultCache.size > RESULT_CACHE_MAX) {
+            const sorted = [...resultCache.entries()].sort((a, b) => a[1].expiresAt - b[1].expiresAt)
+            const removeCount = resultCache.size - RESULT_CACHE_MAX
+            for (let i = 0; i < removeCount; i++) resultCache.delete(sorted[i][0])
           }
         }
       }
@@ -245,13 +267,27 @@ const startJob = (text, voice, owner = null) => {
 }
 
 const getJob = (id, userId = null) => {
-  for (const job of jobs.values()) {
-    if (job.id !== id) continue
-    // 客户端发起的 job 校验归属；服务端预合成 job（owner=null）保持可查
-    if (job.owner && userId && job.owner !== userId) return null
-    return job
-  }
-  return null
+  /* 以 id 直接查（P2 性能修复，2026-10-08）：
+     旧实现遍历 `jobs.values()` 找 id —— 因为 jobs 的 key 是 hash、而查询用 UUID，
+     只能 O(n) 全量扫描。而客户端是**每 500ms 轮询一次** GET /tts/job/:id
+     （一轮长回答能刷出几十次请求），n = 最近 15 分钟内所有合成任务（几十~几百），
+     属于在已知高频路径上的可避免开销。
+     现在另建 `jobsById` 索引做到 O(1)；`jobs`（hash → job）仍保留，
+     因为合成去重（同一文本命中进行中的 job）需要按 hash 查。 */
+  const job = jobsById.get(id)
+  if (!job) return null
+  /* 归属校验（P1 加固，2026-10-08）：
+     旧实现是 `if (job.owner && userId && job.owner !== userId) return null` ——
+     三个条件**任一为假就放行**，是典型的 fail-open：
+       · job.owner 为 null（服务端预合成）→ 任何人拿到 id 都能读
+       · userId 为 null（鉴权中间件异常未注入）→ 归属校验整个失效
+     改为 fail-closed：客户端轮询必须带 userId，且必须与 owner 一致。
+     预合成 job 的 id 从不下发给客户端（prefetch 不返回 id），
+     客户端真正拿到的 id 一定在 startJob 里被认领（owner 已置为该用户），
+     因此严格校验不会误伤任何合法轮询。 */
+  if (!userId) return null
+  if (job.owner !== userId) return null
+  return job
 }
 
 // 预合成入口：题目生成时调用，fire-and-forget，任何错误不影响面试主流程

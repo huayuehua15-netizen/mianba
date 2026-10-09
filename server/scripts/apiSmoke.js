@@ -46,7 +46,11 @@ const main = async () => {
 
   console.log('\n=== 2. 岗位列表 ===')
   const pos = await request('/positions')
-  assert(pos.json?.code === 0 && pos.json?.data?.length === 15, `岗位数=15，实际=${pos.json?.data?.length}`)
+  /* 不要硬编码岗位总数：种子数据（src/data/seed/positions.js）会随运营增补，
+     写死数字会让冒烟在数据变更后第一步就 FAIL，验证信号直接失效
+     （历史上这里写死 15，而种子实际已 22）。改为「接口通 + 非空 + 含目标岗位」。 */
+  assert(pos.json?.code === 0, `岗位列表 code=0，实际=${pos.json?.code} msg=${pos.json?.message}`)
+  assert(Array.isArray(pos.json?.data) && pos.json.data.length > 0, `岗位列表非空，实际=${pos.json?.data?.length}`)
   const javaPos = (pos.json?.data || []).find(p => p.name === 'Java开发')
   assert(javaPos, '找到 Java 开发岗位')
 

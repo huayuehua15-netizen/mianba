@@ -22,6 +22,10 @@ const interviewService = require('../services/interviewService')
 const aiService = require('../services/aiService')
 const contentSecurity = require('../utils/contentSecurity')
 const logger = require('../utils/logger')
+// 计分口径全站唯一来源（与统计页/勋章同源，避免「统计页 5.4 分、播报念 65 分」）
+const {
+  hasDimensionData, averageScore: averageScoreOf, dimensionScores: dimensionScoresOf
+} = require('../utils/reportScoring')
 
 const DIMENSION_LABELS = {
   expression_logic: '表达逻辑',
@@ -270,8 +274,14 @@ exports.getPracticeStats = async (req, res) => {
 
     const [interviews, reports] = await Promise.all([
       Interview.find({ user_id: user._id, status: 'completed' }).select('duration_seconds completed_rounds started_at'),
-      ScoreReport.find({ user_id: user._id }).select('total_score dimension_scores generated_at').sort({ generated_at: -1 })
+      ScoreReport.find({ user_id: user._id }).select('total_score dimension_scores generated_at scoring_degraded').sort({ generated_at: -1 })
     ])
+
+    /* 计分口径统一走 utils/reportScoring.js（与统计页/勋章同源）。
+       若各写一份，会出现「统计页显示 5.4 分、AI 播报念 65 分」的自相矛盾。 */
+    const avgResult = averageScoreOf(reports)
+    const avgScore = avgResult.value
+    const dimResult = dimensionScoresOf(reports)
 
     if (interviews.length === 0 && reports.length === 0) {
       return res.json({
@@ -282,25 +292,26 @@ exports.getPracticeStats = async (req, res) => {
       })
     }
 
-    const avgScore = reports.length
-      ? Math.round((reports.reduce((s, r) => s + (r.total_score || 0), 0) / reports.length) * 10) / 10
-      : 0
     const totalMinutes = Math.round(interviews.reduce((s, i) => s + (i.duration_seconds || 0), 0) / 60)
     const totalQuestions = interviews.reduce((s, i) => s + (i.completed_rounds || 0), 0)
 
-    // 找出最弱维度
+    // 找出最弱维度：只统计真正评估过的报告（没测过的维度不参与比较）
     const dims = Object.keys(DIMENSION_LABELS)
     let weakest = null
     dims.forEach(dim => {
-      const values = reports.map(r => r.dimension_scores?.[dim]?.score).filter(v => v != null)
-      if (values.length === 0) return
-      const avg = values.reduce((a, b) => a + b, 0) / values.length
+      const n = dimResult.sampleSize
+      if (n === 0) return
+      const avg = dimResult.scores[dim]
+      if (!Number.isFinite(avg)) return
       if (!weakest || avg < weakest.avg) weakest = { dim, avg: Math.round(avg * 10) / 10 }
     })
 
+    // 最近一场：跳过没有真实评估的（未作答的场次说「最近一场 0 分」没有信息量）
+    const lastScored = reports.find(hasDimensionData)
+
     const parts = [
       `你已完成${interviews.length}场模拟面试，累计练习${totalMinutes}分钟、回答${totalQuestions}道题。`,
-      reports.length ? `平均分${avgScore}分（最近一场${reports[0].total_score}分）。` : ''
+      avgResult.count > 0 ? `平均分${avgScore}分${lastScored ? `（最近一场${lastScored.total_score}分）` : ''}。` : ''
     ]
     if (weakest) {
       const tip = {

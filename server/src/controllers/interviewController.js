@@ -11,7 +11,7 @@ exports.create = async (req, res, next) => {
   try {
     const {
       position_id, position_name, interview_type, difficulty,
-      total_rounds, answer_mode, timer_enabled, custom_questions
+      total_rounds, answer_mode, timer_enabled, custom_questions, tts_voice
     } = req.body
     if (!position_name) {
       return res.status(400).json(error(CODES.BAD_REQUEST, '请选择目标岗位'))
@@ -35,7 +35,11 @@ exports.create = async (req, res, next) => {
       total_rounds: rounds,
       answer_mode,
       timer_enabled,
-      custom_questions
+      custom_questions,
+      // 音色必须透传：客户端在配置页选的音色要存进 Redis 会话，
+      // 否则服务端 TTS 预合成永远用默认音色 —— 与客户端播报请求的哈希对不上，
+      // 缓存必然 miss，预合成白做（用户白等一段合成时间），且用户听到的不是自己选的音色。
+      tts_voice
     })
 
     res.json(success(result, '面试创建成功'))
@@ -78,12 +82,38 @@ exports.submitAnswer = async (req, res, next) => {
       return res.status(400).json(error(CODES.BAD_REQUEST, '回答内容无意义，请重新输入'))
     }
 
+    /* 关键顺序：先做「面试存在 / 归属 / 状态」校验，再写 SSE 响应头。
+       flushHeaders() 一旦调用，HTTP 状态行就定死为 200 —— 之后再抛 403/404/400
+       也改不回来，越权访问会被记成「HTTP 200 成功」，网关/WAF/监控无法区分。
+       校验放前面后，这类错误以正确的状态码返回 JSON；只有真正开始推流之后
+       才用 SSE 的 error 事件（下面的 headersSent 分支）。 */
+    await interviewService.assertCanAnswer(id, req.userId)
+
     // 设置SSE响应头
     res.setHeader('Content-Type', 'text/event-stream')
     res.setHeader('Cache-Control', 'no-cache')
     res.setHeader('Connection', 'keep-alive')
     res.setHeader('X-Accel-Buffering', 'no')
     if (typeof res.flushHeaders === 'function') res.flushHeaders()
+
+    /* 客户端断开检测（P1 修复，2026-10-08）
+     *
+     * 背景：res.write 在 socket 已销毁时**只是静默返回 false**，既不抛错也不发 error 事件
+     * （已实测：`write() returned: false destroyed=true` 且 `res error events: 0`）。
+     * 所以旧代码在「用户点完发送立刻退出面试页 / 切后台 / 断网」时完全无感，
+     * processAnswer 会继续跑完整条昂贵链路：大模型调用（最长 60s）→ 内容安全
+     * → 写库 → TTS 预合成（≤8 段并行、按字符计费）→ 报告生成（又一次大模型）。
+     * 这正是 HANDOFF §0.40 记录的线上「TTS 段合成 429 频繁」的重要来源之一。
+     *
+     * 这里用 res.on('close') 置一个 aborted 标记，并以两处短路收手：
+     *   ① onChunk 不再往已断开的响应写（避免无谓的背压缓冲）
+     *   ② 把 isAborted() 传给 service，让它在写库后、做 TTS 预合成等昂贵副作用前自查
+     * 只做「不再推进昂贵步骤」的短路，不主动 abort 正在进行的那次大模型请求
+     * （那需要把 AbortSignal 一路透传进 OpenAI SDK，改动面大、回归风险高，
+     *  留待后续按需做；当前修法已能挡住绝大多数浪费）。 */
+    let clientAborted = false
+    const markAborted = () => { clientAborted = true }
+    res.on('close', markAborted)
 
     const result = await interviewService.processAnswer({
       interview_id: id,
@@ -96,10 +126,16 @@ exports.submitAnswer = async (req, res, next) => {
       // 注意：不能用 `Number(x) || -1`，追问下标 0 是合法值，会被误转成 -1
       follow_up_index: follow_up_index === undefined || follow_up_index === null ? -1 : Number(follow_up_index),
       onChunk: (chunk) => {
+        if (clientAborted) return
         res.write(`data: ${JSON.stringify(chunk)}\n\n`)
-      }
+      },
+      isAborted: () => clientAborted
     })
 
+    if (clientAborted) {
+      logger.info(`客户端已断开，跳过 SSE 收尾: interview=${id}, round=${round_number}`)
+      return
+    }
     res.write(`event: complete\ndata: ${JSON.stringify(result)}\n\n`)
     res.end()
   } catch (err) {
@@ -108,11 +144,12 @@ exports.submitAnswer = async (req, res, next) => {
     // 非 AppError 且无业务 statusCode 的底层异常（数据库/网络等），message 可能带
     // 内部细节（连接串、文件路径），不透传给客户端，统一给友好文案
     const safeMessage = (err instanceof AppError || err.statusCode) ? err.message : '服务繁忙，请稍后重试'
-    // SSE 已开启时通过 error 事件下发；否则走普通 JSON 响应
-    if (res.headersSent) {
+    // SSE 已开启时通过 error 事件下发；否则走普通 JSON 响应。
+    // 注意：客户端已断开时 res.write 会静默失败，这里显式判 destroyed/writableEnded 避免做无用功。
+    if (res.headersSent && !res.destroyed && !res.writableEnded) {
       res.write(`event: error\ndata: ${JSON.stringify({ code, message: safeMessage })}\n\n`)
       res.end()
-    } else {
+    } else if (!res.headersSent) {
       res.status(err.statusCode || 500).json(error(code, safeMessage))
     }
   }

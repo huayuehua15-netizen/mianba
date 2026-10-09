@@ -3,7 +3,7 @@ const Interview = require('../models/Interview')
 const InterviewRound = require('../models/InterviewRound')
 const aiService = require('./aiService')
 const logger = require('../utils/logger')
-const { ForbiddenError, NotFoundError } = require('../utils/errors')
+const { ForbiddenError, NotFoundError, AppError, CODES } = require('../utils/errors')
 const { withLock } = require('../utils/distributedLock')
 
 // 五维权重（文档 §7.5.2）：表达逻辑25% 专业深度30% 应变能力20% 流畅度15% 结构完整性10%
@@ -80,7 +80,15 @@ exports.generateReport = async (interview_id, user_id) => {
   try {
     return await withLock(
       `lock:report:${String(interview_id)}`,
-      120000, // 报告生成通常 30-60s，TTL 留足裕量且自动过期防死锁
+      /* TTL 必须覆盖最坏执行时间（P1 修复，2026-10-08）：
+         _generateReport 最坏路径 = rescoreRounds + generateScoreReport 两次 callChat，
+         每次 callChat 超时 60s，且失败还会切备选模型再等 60s → 单次最坏 120s，
+         两次合计最坏约 240s。原 TTL 120s 会在报告还没生成完时就被 Redis 自动释放，
+         第二个请求随即拿到锁并发跑一遍 → 重复 AI 调用与计费
+         （唯一索引只挡住了重复落库，挡不住重复烧钱）。
+         distributedLock 没有续期（watchdog）机制，因此这里直接把 TTL 提到 300s：
+         超过任何合理单次生成耗时，又仍能在进程崩溃时自动解锁（防死锁）。 */
+      300000,
       () => _generateReport(interview_id, user_id),
       { conflictMessage: '报告正在生成中，请稍后查看' }
     )
@@ -91,7 +99,11 @@ exports.generateReport = async (interview_id, user_id) => {
       await new Promise(resolve => setTimeout(resolve, 1500))
       const retried = await ScoreReport.findOne({ interview_id })
       if (retried) return retried
-      throw new Error('报告正在生成中，请稍后查看')
+      /* 关键：必须带上明确的 statusCode，否则 errorHandler 会走 `err.statusCode || 500`
+         把「报告正在生成中」报成 500「服务器内部错误」——用户看到的是服务崩了，
+         实际只是需要再等一会儿。这里用 AppError 走业务异常分支：
+         503 语义准确（暂时不可用、可重试），且文案在 errorHandler 里原样保留。 */
+      throw new AppError('报告正在生成中，请稍后查看', CODES.SERVER_ERROR, 503)
     }
     throw e
   }
@@ -157,6 +169,35 @@ const _generateReport = async (interview_id, user_id) => {
   const unscoredRounds = rounds.filter(r =>
     r.question_type !== '自我介绍' && (!r.round_score || r.score_fallback) && String(r.user_answer || '').trim()
   ).length
+  /* 「只答了自我介绍」的独立计数（真机数据暴露的 bug 修复，2026-10-08）
+   *
+   * 线上实测：3/12 份报告是「用户只完成了自我介绍」——他确实作答了、AI 也确实打了分
+   * （expr=2 prof=1 adap=3…），但按设计**自我介绍不计入五维**（AGENTS.md §评分算法），
+   * 于是 scoredRounds 为空 → 总分 0、五维全 0、grade=D。
+   * 而 scoring_degraded 的判定依赖 unscoredRounds，后者**同样排除了自我介绍** →
+   * 结果为 0，于是 degraded=false。最终前端不显示「—」，而是显示「0 分 / D 级」，
+   * 把「这次没有可计分的轮次」说成了「你答得很差」——这是语义错误，也是用户
+   * 真机反馈「23 分很低」的主要来源（4/12 份报告是 0 分，把平均分从真实值拉下来）。
+   *
+   * 修法：把这种「有作答但全部不可计分」的情形也纳入降级语义
+   * （即「无有效评分」，前端显示「—」而不是 0 分），但**保留自我介绍的真实评分**，
+   * 让报告仍能展示用户确实答过、AI 确实评过。 */
+  const selfIntroRounds = rounds.filter(r => r.question_type === '自我介绍')
+  const scoredSelfIntro = selfIntroRounds.filter(r => r.round_score && !r.score_fallback)
+  /* 「有作答、但没有任何可计分轮次」的统一判定：
+     线上实测的主要形态是「只答了自我介绍且有评分」（3/12 份），
+     但同一语义还应覆盖「只答了自我介绍、AI 没评上分」——
+     只要用户确实作答过、而 scoredRounds 为空，0 分就都是「无有效成绩」而非「低能力」。
+     用 answeredAny 作为共同前提，避免把「完全没作答」也标成降级。 */
+  const answeredAny = rounds.some(r => String(r.user_answer || '').trim())
+  const answeredButUnscorable = scoredRounds.length === 0 && answeredAny
+  /* 落库的 unscored_rounds：原本只数「非自我介绍、有作答但没评分」的轮次，
+     于是「只答了自我介绍」时它是 0 —— 而报告页的降级横幅会念出这个数字
+     （「你作答的 0 轮未被评估」），既自相矛盾又让用户困惑。
+     这里在「无任何可计分轮次」时，把已作答的轮次总数如实计入，
+     让横幅数字与实际作答轮数一致。 */
+  const answeredRoundCount = rounds.filter(r => String(r.user_answer || '').trim()).length
+  const unscoredRoundsTotal = answeredButUnscorable ? answeredRoundCount : unscoredRounds
   const round_scores = scoredRounds.map(r => ({
     round_number: r.round_number,
     question: r.question,
@@ -202,9 +243,12 @@ const _generateReport = async (interview_id, user_id) => {
     total_score = Math.min(100, Math.max(0, Math.round(weightedSum)))
   }
 
-  /* 降级判定：一轮都没评上分，但确实是答过题的 —— 说明是我们的评分服务不可用，
-     不是用户答得差。此时 0 分是「无数据」而非「低能力」，前端要区别展示。 */
-  const scoringDegraded = scoredRounds.length === 0 && unscoredRounds > 0
+  /* 降级判定（2026-10-08 扩充）：
+     ① 原有：一轮都没评上分、但确实答过题 → 评分服务不可用，0 分是「无数据」；
+     ② 新增：只答了自我介绍（按设计不计分）→ 同样没有「可计分的轮次」，
+        0 分不代表能力，前端必须显示「—」而不是「0 分 / D 级」。
+     两种情形下 0 分都不是「低能力」，而是「本次没有可计分的成绩」。 */
+  const scoringDegraded = scoredRounds.length === 0 && (unscoredRounds > 0 || answeredButUnscorable)
 
   const grade = resolveGrade(total_score)
 
@@ -252,7 +296,7 @@ const _generateReport = async (interview_id, user_id) => {
       round_comments: aiReport.round_comments || [],
       next_recommendation: aiReport.next_recommendation,
       scoring_degraded: scoringDegraded,
-      unscored_rounds: unscoredRounds
+      unscored_rounds: unscoredRoundsTotal
     })
   } catch (err) {
     if (err && err.code === 11000) {
