@@ -32,7 +32,20 @@
         <text :class="['position-text', { placeholder: !form.position_name }]">
           {{ form.position_name || '请选择岗位' }}
         </text>
-        <text class="arrow" :class="{ open: expanded }">›</text>
+        <!-- 展开箭头：v28 由文字字符 › + CSS rotate(90deg) 换成 morph-icon，
+             收起 ›（浅灰）↔ 展开 ⌄（墨黑）之间播放 morphicons 烘焙的**纯旋转**变形
+             （两段几何互为 90° 旋转，Procrustes 识别为 residual≈0，是旋转而非硬掰）。
+             尺寸由 .arrow 的 width/height 决定（17rpx，按"字符墨迹等高"实测标定，
+             见 _tools/arrow_size_calibration.py —— 字符墨迹只占字号 36%，
+             直接沿用 font-size 会明显偏大）。 -->
+        <morph-icon
+          class="arrow"
+          frames="chevron-right-down-ash"
+          frames-alt="chevron-right-down"
+          :active="expanded"
+          :fallback="ICONS['chevron-right-ash']"
+          :fallback-alt="ICONS['chevron-right']"
+        />
       </view>
       <!-- 展开的岗位分类 + 全部岗位 -->
       <view v-if="expanded" class="position-expanded">
@@ -117,7 +130,14 @@
         </view>
         <view class="voice-picker" hover-class="hover-press" @click="voiceSheetVisible = !voiceSheetVisible">
           <text class="voice-current">{{ voiceOptions[voiceIndex].label }}</text>
-          <text class="voice-arrow" :class="{ open: voiceSheetVisible }">›</text>
+          <!-- 音色选择器箭头：语义与岗位选择器**不同**（收起 ⌄ → 展开 ⌃，原实现靠
+               CSS rotate(-90deg) 转文字字符）。故用独立的 chevron-down-up 帧序列。 -->
+          <morph-icon
+            class="voice-arrow"
+            frames="chevron-down-up-gray"
+            :active="voiceSheetVisible"
+            :fallback="ICONS['chevron-down-gray']"
+          />
         </view>
       </view>
 
@@ -641,15 +661,16 @@ onUnmounted(() => {
   color: #C8C8C8;
 }
 
+/* 展开箭头（岗位选择器）。
+   v28：由文字字符 › + rotate(90deg) 改为 morph-icon，尺寸不再由 font-size 决定，
+   而是 width/height —— 17rpx 是"字符墨迹等高"的实测标定值
+   （字符 › 在 36rpx 下墨迹仅 12.8rpx 高，直接沿用字号会明显偏大，
+   见 _tools/arrow_size_calibration.py）。颜色由帧序列烘焙（收起 #C8C8C8 / 展开 #1A1A1A），
+   不再需要 .open 改 color 与 transform。 */
 .arrow {
-  font-size: 36rpx;
-  color: #C8C8C8;
-  transition: transform 0.2s ease;
-}
-
-.arrow.open {
-  transform: rotate(90deg);
-  color: #1A1A1A;
+  width: 17rpx;
+  height: 17rpx;
+  flex-shrink: 0;
 }
 
 .position-expanded {
@@ -1058,15 +1079,15 @@ onUnmounted(() => {
   line-height: 1.2;
 }
 
-/* 箭头随展开状态翻转，是「这一块正开着」的视觉确认 */
+/* 箭头随展开状态翻转，是「这一块正开着」的视觉确认。
+   v28：由文字字符 › + rotate 改为 morph-icon（chevron-down-up 帧序列，纯旋转变形）。
+   尺寸 14rpx 同样是"字符墨迹等高"实测标定值（原 font-size 30rpx，墨迹仅 10.8rpx）。
+   颜色烘焙为 #888888，与原来一致；不再需要 .open 的 transform。 */
 .voice-arrow {
-  font-size: 30rpx;
-  color: #888888;
-  line-height: 1;
-  transform: rotate(90deg);
-  transition: transform $motion-fast $ease-smooth;
+  width: 14rpx;
+  height: 14rpx;
+  flex-shrink: 0;
 }
-.voice-arrow.open { transform: rotate(-90deg); }
 
 /* 内联选项列表：就嵌在触发行下方，用浅底把整组托成「一块可选项」 */
 .voice-list {

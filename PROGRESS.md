@@ -302,3 +302,183 @@ NODE_OPTIONS= CODEBUDDY_SAFE_DELETE_BULK_GUARD= npm run build:mp-weixin
 | 发布前清理：删设置页「规划中」假条目（通知/更多能力两组）+ 检查更新改真实 getUpdateManager | ✅ 完成 | AI | 2026-09-02 17:00 mp-weixin build 通过，编译产物「规划中」0 残留 |
 | 报告页接入分享海报（share-poster 组件此前零引用） | ✅ 完成 | AI | 2026-09-02 17:00 「分享成绩海报」按钮 + 弹层 + 存相册权限兜底 |
 | 个人中心布局重构（页头大标题 + 身份卡瘦身 + 成长数据独立卡 + 偏好设置→全部设置） | ✅ 完成 | AI | 2026-09-02 16:00 mp-weixin build 通过 |
+| **图标体系升级：全站换用 Lucide + 接入 morphicons 动态变形图标** | ✅ 完成 | AI | 2026-10-09 mp-weixin build 通过，详见下节 |
+
+---
+
+## 图标体系升级（2026-10-09，Lucide + morphicons 动态图标）
+
+### 1. 先搞清楚 morphicons 到底是什么（重要认知修正）
+
+用户给的 `https://github.com/guillermolg00/morphicons` **本身不是图标库**，
+而是一个**描边图标变形引擎**：它消费 Lucide / Tabler / Heroicons 的**图标数据**
+（IconNode 或裸 `d` 字符串），把任意图标变形为任意另一个图标，**自带 0 个图标**。
+
+所以"用这个项目的图标替换我们的图标"的正确落地方式是两步：
+
+1. **图标源**换成它消费的 **Lucide**（Feather 的官方维护分支，ISC 许可）；
+2. **动态能力**用 morphicons 的**纯核心**（`resampleIcon → buildPlan → interpPolar → serialize`）。
+
+### 2. 为什么 Lucide 是本项目最合适的替换源
+
+本项目原有 63 个图标就是 **Feather 风格**（24×24 网格 / 描边 2 / round cap+join），
+Lucide 与之同族同网格。用 `_tools/measure-icons.mjs` 逐个量光学尺寸
+（几何 bbox 精确极值 + 描边外扩，解析法）：
+
+- 旧集合 span 中位数 **20.0 × 20.0**，Lucide **20.0 × 20.0**
+- 44 对图标的**宽/高比中位数均为 1.000** → 全站替换中光学重量最接近的一次家族升级
+
+**6 个图标刻意保留旧几何**（KEEP 名单，见 `gen-icons.mjs`）：chevron-right / chevron-down /
+plus / minus / setting / setting-grid —— 它们被项目手工调过尺寸（如 plus 放大到 19×19
+以保证 FAQ 加减切换不跳宽、chevron 放钝以免 32rpx 下看不清），Lucide 版本差 >15%。
+
+### 3. 小程序怎么渲染动态图标（关键技术决策）
+
+小程序**没有 DOM**，morphicons 的 DOM/canvas 适配器都用不了；canvas 又因同层渲染问题
+被项目明令禁用（见 `echart.vue` 的 v27.8 注释）。所以：
+
+- **构建期烘焙**：`_tools/gen-morphs.mjs` 用纯核心把变形过程烘成 9 帧 data URI；
+- **运行期只换 src**：`components/morph-icon/morph-icon.vue` 用 `<image src>` 逐帧轮换
+  （与 `useCountUp.js` 同一取舍：setTimeout 而非 rAF，小程序主线程无可靠 rAF）；
+- **端点保真**：首/末帧用目标的**规范曲线**（canonical snap，morphicons DOM 驱动同款做法），
+  静止态与静态图标**逐笔一致**；否则 16 点折线的弦差最大可达 2.1 网格单位（静止态缺笔）。
+
+### 4. 已接入的动态图标（5 对）
+
+| 位置 | 变形 | 说明 |
+|---|---|---|
+| 面试页 模式切换 | `mic-keyboard` | 话筒 ↔ 键盘 |
+| 面试页 TTS 播报钮 | `play-pause` / `-white` | 播放 ↔ 暂停（黑白双色交叉淡入） |
+| 帮助页 FAQ 展开 | `plus-minus` / `-white` | 加号 ↔ 减号，用**项目自己的** plus 几何（19 宽）不跳宽 |
+| 面试配置 岗位选择器 | `chevron-right-down` / `-ash` | ›（浅灰）↔ ⌄（墨黑），纯旋转变形 |
+| 面试配置 音色选择器 | `chevron-down-up-gray` | ⌄ ↔ ⌃，语义与岗位选择器不同，故独立成对 |
+
+另有 5 对在 `PAIRS_RESERVE` 备用池（未烘焙、不占包体），按需启用。
+
+### 5. 图标去重（用户真机走查反馈"还有很多图标都重复了"）
+
+用户发来设置页截图，指出图标重复。审计确认这是**可量化的真实缺陷**，不是观感问题：
+
+| 问题 | 具体情况 |
+|---|---|
+| 语义不同却共用图标 | 设置页 `info-circle` ⓘ 出现 **3 次**（用户协议 / 登录方式 / 检查更新），`log-out` 出现 2 次（注销账号 / 退出登录） |
+| 用文字符号当图标 | 全站 **18 处**文字字符 `›` 当箭头（v22 就想换但从未执行，见下节） |
+| 用 CSS 拼装当图标 | **3 处**把 `plus` 加号 `rotate(45deg)` 转成 ✕ 当关闭钮；搜索框用 2 个 view + `rotate(±45deg)` 拼叉 |
+
+**修法**：新增 5 个语义图标（`file-text-2` 用户协议 / `log-in` 登录方式 /
+`refresh-cw` 检查更新 / `bookmark` 保留进度 / `square-pen` 自定义题目）
++ 3 个 `close` 变体（替代全部 rotate hack），设置页 11 行现在**全部唯一**。
+
+**关键认知：不是所有"重复"都是缺陷。** 审计脚本第一版把所有重复都报成问题，
+结果把 `chevron-right`（每个可进入的列表行都该有）、`arrow-left`（每个页面的返回键）
+这类**可复用符号**也报成缺陷 —— 它们的重复正是"一致性"，改得五花八门反而更糟。
+现在审计区分「可复用符号白名单」与「语义图标」，只报后者。
+判据与白名单见 `_tools/audit_icon_reuse.mjs`。
+
+### 6. 顺手修掉的两处历史遗留
+
+1. **18 处「文字字符 › 当箭头用」全部换成 chevron 图标**
+   `chevron-right`/`chevron-down` 早在 v22 就加进了图标库，`icon_measure.py` 的注释
+   写明用途是"替换列表的 › 文字与选择器的展开箭头"，**但那次替换从未执行** ——
+   两个图标零引用（死资源），页面上仍是文字字符。已全部替换（我的页 5 / 设置页 9 /
+   帮助页 2 / 首页 3 / 面试配置 2）。
+
+   **尺寸不能沿用 font-size**：实测字符 `›` 的墨迹高只占字号 **36%**
+   （36rpx 字号 → 墨迹仅 12.8rpx）。按"墨迹等高"反推图标尺寸
+   （28rpx→13 / 30rpx→14 / 32rpx→15 / 36rpx→17），标定过程见
+   `_tools/arrow_size_calibration.py` 与 `arrow-size-calibration.png`。
+   为此新增 3 个颜色变体：`chevron-right-ash`(#C8C8C8)、`chevron-right-gray`(#888888)、
+   `chevron-down-gray`(#888888)。
+
+2. **tabBar 图标从「实心字形」改为「Lucide 线性」**
+   tabBar 是每页都可见、却是全站唯一还在用实心字形的地方，与其余 66 个线性图标
+   语言不一致。已重新生成为 81×81 PNG（透明底、墨迹 93%、单张 ≤ 4.8KB），
+   颜色对齐 `pages.json` 的 `#8C8C8C` / `#1A1A1A`。
+   「历史」tab 在 `Clock` 与 `History` 之间**按真机 27px 实测选型**：`History` 的回转
+   箭头在 27px 下糊成一团，且语义已由下方文字标签承担 → 选 `Clock`。
+   原图标备份在 `_design_backup/tabbar-origin/`。
+
+### 6. 图标库统一 + 光学尺寸归一化（2026-10-09 第二轮，用户真机走查反馈）
+
+用户两点质疑，**都被数据证实**：
+
+> "你这是哪个图标库的…还有啊，规定一下，用同一套图标库，怎么感觉有些不是同一套的呢"
+
+**问题 1：确实是混血的。** 原先 6 个图标（chevron-right/down、plus、minus、
+setting、setting-grid）保留了项目 v22 的手工几何，没换成 Lucide。
+当时的取舍是"Lucide 版本尺寸差 >15%，换了会缩水"—— **优先级搞反了**：
+图标库一致性 > 与旧版尺寸一致。v29 已清空 KEEP，**全库 75 个图标 100% Lucide**。
+
+**问题 2："设置页图标有点怪、不好看"的根因不是图标库。**
+
+做了 Lucide vs Tabler 的 A/B 实测（`_tools/compare_libraries.mjs`，47 个语义）：
+
+| 指标 | Lucide | Tabler | 差异 |
+|---|---|---|---|
+| 墨迹量中位数 | 64.4 | 63.4 | **仅 1.5%** |
+| 直线占比中位数 | 54% | 52% | 2pp |
+
+两库同为 24 网格 / 描边 2 / round cap+join，**真机 38rpx 下肉眼几乎无差别** ——
+换库解决不了"不好看"。选型结论：**保持 Lucide**，决定性理由是它同时是
+morphicons 的图标数据源，静态图标与变形动画同源。
+
+**真正的主因：光学尺寸不一致。** 页面用 `<image mode="aspectFit">` 渲染，
+图标实际占多大取决于墨迹在 24 网格里占多少比例。实测归一化前
+墨迹长边 **14.0 ~ 22.3（离散度 40.9%）** —— 同一排图标块里有的撑满、有的缩水，
+眼睛读作"大小不一/不是一套"。
+
+**修法：光学尺寸归一化。** 把所有图标的墨迹包围盒（含描边外扩）等比缩放并居中，
+长边统一到 20/24 网格：
+
+| | 归一化前 | 归一化后 |
+|---|---|---|
+| 墨迹长边范围 | 14.0 ~ 22.3 | 20.0 ~ 20.0 |
+| 离散度 | **40.9%** | **0.00%** |
+| 渲染后像素长边离散度 | 18.7% | 1.5% |
+
+⚠️ 两个关键细节（都踩过）：
+1. 缩放的是**路径坐标**，stroke-width 是独立属性不随之缩放，
+   故 `k = (target − strokeWidth) / 几何长边`。
+2. 早退判据必须是**长边为 0**，不能要求 `w>0 && h>0` ——
+   `minus` 是水平线（h=0）但完全合法，写成后者会静默跳过它，
+   导致 minus 墨迹停在 16 而其他都是 20（靠血统审计的离散度检查才发现）。
+
+**顺带清理**：审计查出 3 组"同形不同名"的死条目（`file-text` == `file-text-2`、
+`setting` == `setting-grid`、`volume` == `volume-deep`，均为历史上重复起名），
+其中零引用的 3 个已退役（登记在 `RETIRED`，不算"丢失"）。
+
+**新增守卫**：`_tools/audit_icon_provenance.mjs` —— 一次性守住三件事：
+单一血统（0 个非 Lucide）、光学尺寸离散度 ≈0、无同形冗余。
+
+### 7. 验证（全部可复跑）
+
+```bash
+cd client
+node _tools/gen-icons.mjs        # 生成 svg-icons.js（幂等；Lucide 单一血统 + 光学归一化）
+node _tools/gen-morphs.mjs       # 生成 morph-icons.js 帧序列（端点同样归一化）
+node _tools/verify-morphs.mjs    # 帧序列验证 + 页面↔帧 双向接入性核对
+node _tools/_check_consistency.mjs  # 动画端点 ↔ 静态图标 同源性（防切换跳变）
+node _tools/audit_icon_provenance.mjs # 血统 + 光学尺寸离散度 + 同形冗余（本轮新增守卫）
+node _tools/audit_icon_reuse.mjs    # 图标重复审计（区分"可复用符号"与"语义冲突"）
+node _tools/audit_fake_icons.mjs    # 文字符号/CSS 拼装 当图标用 的残留扫描
+node _tools/_check_no_text_arrows.mjs # 全站已无文字箭头残留
+node _tools/_check_variants.mjs     # 颜色变体必须"同形换色"
+node _tools/_check_new_icons.mjs    # 新增图标就绪且同形
+node _tools/_check_dist_sync.mjs    # 产物 ↔ 源码 数据逐条一致
+node _tools/_selftest_morphicon.mjs # 组件状态机 35 项（正向/反向/打断/降级/双色层）
+python _tools/check_tabbar.py       # tabBar PNG 合法/尺寸/透明/对比度/引用
+python _tools/_selftest_render.py   # 渲染器自检（确认对比图真能体现差异）
+python _tools/verify_morphs.py      # 目视接触印相 morph-contact-sheet.png
+node   _tools/compare_libraries.mjs # Lucide vs Tabler 客观差异度量（选型依据）
+python _tools/make_normalize_ab.py  # 归一化前/后 真机尺寸对比
+python _tools/make_settings_icon_diff.py  # 设置页图标去重对照
+```
+
+**当前状态：17/17 验证全部通过**（含项目两道强制守卫：文字完整性 + 产物守卫）。
+
+**产物体积**：主包 0.64 MB / 2 MB 限额（占 32%）；帧序列 51.1 KB。
+
+**待用户走查**：微信开发者工具重新导入 `dist/build/mp-weixin`。
+本轮重点看**设置页**（图标是否还"怪"）与**底部 tabBar**（线性图标观感）。
+可先双击 `client/_tools/settings-normalize-ab.png` 看归一化前后的差别，
+`client/_tools/morph-preview.html` 预览全部变形动画。

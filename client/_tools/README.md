@@ -73,7 +73,103 @@ uni-app 已经把目录建好、`app.json` 也写了，但**静态资源一个�
 2. **还原后必须逐行通读**。哈希/对齐全部"通过"也不代表内容正确。
    另注意 ASCII 直引号（`"`）不会变成 `?`，会让该行的损坏形态与旧版不一致而漏配。
 
-## 图标工作流（morii-icon）
+## 图标工作流（v28：Lucide 静态 + morphicons 动态）
+
+> 2026-10-09 起，图标源改为 **Lucide**（Feather 的官方维护分支），
+> 动态变形由 **morphicons** 纯核心驱动。下面这套脚本是新的单一事实来源；
+> 下一节 v22 的 `morii-icons.draft.js` / `add_morii_icons.py` 流程已被取代（保留作追溯）。
+
+### 为什么换 Lucide
+
+原图标即 Feather 风格（24×24 / 描边 2 / round cap+join），Lucide 与之同族同网格。
+实测 44 对图标光学尺寸**中位数比值 1.000**（旧 20.0×20.0 vs Lucide 20.0×20.0）。
+另有 6 个图标（chevron-right/down、plus、minus、setting、setting-grid）**保留旧几何**，
+因为项目手工调过尺寸，替换会回归 —— 逐条理由见 `gen-icons.mjs` 的 KEEP 注释。
+
+### 脚本一览
+
+| 脚本 | 作用 |
+| --- | --- |
+| `gen-icons.mjs` | Lucide 数据 → `src/utils/svg-icons.js`（base64 + 色值烘焙）。**幂等**，含完备性自检（不得丢图标） |
+| `measure-icons.mjs` | 旧↔新图标**光学尺寸**逐个测量（解析法：贝塞尔精确极值 + 描边外扩），输出跳档清单 |
+| `_morph-lib.mjs` | **生成器与验证器共用的变形逻辑**（PAIRS 定义 / 弹簧采样 / 序列化 / canonicalD） |
+| `gen-morphs.mjs` | morphicons 纯核心 → `src/utils/morph-icons.js` 帧序列（构建期烘焙） |
+| `verify-morphs.mjs` | 帧序列验证：端点**字符串精确相等**、中间帧在动、t 单调、页面↔帧**双向接入性** |
+| `make-morph-preview.mjs` | 生成 `morph-preview.html`（双击即可在浏览器看动画，无需起服务） |
+| `verify_morphs.py` | 目视接触印相 `morph-contact-sheet.png`（Pillow 栅格化，不依赖浏览器） |
+| `make_icon_diff.py` | 旧↔新图标对照 `icons-before-after.png`，尺寸差 >15% 标红 |
+| `_check_consistency.mjs` | **动画端点 ↔ 页面静态图标**同源性核对（防切换瞬间跳变） |
+| `_check_dist_sync.mjs` | 产物 ↔ 源码 data URI **逐条一致** + 时间戳新鲜度 |
+| `_check_preview.mjs` | 预览页帧序列与产物逐条一致 |
+| `_check_new_icons.mjs` | 新增图标就绪 + 颜色变体必须同形 |
+| `_check_no_text_arrows.mjs` | 全站无「文字符号当图标」残留（**剥注释后**判定） |
+| `audit_icon_reuse.mjs` | 图标重复审计：区分**可复用符号**与**语义冲突** |
+| `audit_fake_icons.mjs` | 「文字符号 / CSS 拼装」当图标用 的残留扫描 |
+| `arrow_size_calibration.py` | 文字箭头 → 图标 的尺寸标定（墨迹等高） |
+| `replace_text_arrows.mjs` | 批量把文字箭头换成 chevron 图标 |
+| `gen_tabbar.py` | Lucide 线性图标 → tabBar PNG（81×81、透明底、双态） |
+| `check_tabbar.py` | tabBar PNG 校验：合法性/尺寸/透明/对比度/pages.json 引用 |
+| `tabbar_realsize_check.py` | tabBar 候选图标**真机尺寸**可读性对照 |
+| `make_settings_icon_diff.py` | 设置页图标去重对照（修复前/后并排） |
+| `_selftest_*.mjs` | 三个自检：测量算法（11 项）、变形库（26 项）、组件状态机（35 项） |
+
+### 标准流程
+
+```bash
+cd client
+# 1. 改图标（编辑 gen-icons.mjs 的 MAP / KEEP）→ 生成 + 量尺寸
+node _tools/gen-icons.mjs && node _tools/measure-icons.mjs
+
+# 2. 改变形对（编辑 _morph-lib.mjs 的 PAIRS）→ 生成 + 验证
+node _tools/gen-morphs.mjs && node _tools/verify-morphs.mjs
+
+# 3. 一致性 + 预览（改完页面后）
+node _tools/_check_consistency.mjs
+node _tools/make-morph-preview.mjs
+
+# 4. 构建后必跑（含本文件开头两节的项目守卫）
+npm run build:mp-weixin
+node _tools/_check_dist_sync.mjs
+python _tools/check_build_output.py
+```
+
+### 这套流程里踩过并已固化的坑
+
+1. **`Spring` 没有 constructor**：`new Spring(k, c)` 会**静默忽略参数**（类字段默认 k=250/c=24），
+   三个预设跑出完全相同的曲线。必须显式 `s.config(k, c)`。已由 `_selftest_morphlib.mjs` 反证覆盖。
+2. **弹簧采样窗口不能拍脑袋**：固定 0.55s 而 snappy 约 0.24s 就收敛 → 前 3 帧吃掉 92% 位移、
+   后 3 帧静止。改为按**真实收敛时间**采样，并对 x 取前缀最大值去回弹（保持单调）。
+3. **首/末帧必须 canonical snap**：插值折线只是近似，实测"图标→帧"偏差达 2.1 网格单位
+   （静止态缺笔）。首/末帧直接用 `canonicalD()` 的精确曲线。
+4. **验证逻辑不能与实现各写一份**：曾把弹簧采样在生成器与验证器里各写一遍，改了生成器后
+   验证器还在跑旧逻辑，报了 8 个假警报。现统一 import `_morph-lib.mjs`。
+5. **几何度量有噪声地板**：同一曲线用不同密度采样，Hausdorff 就有 0.36~0.71 的差异；
+   阈值定在噪声以下 → 全是假警报。**精确的性质要用精确的方法验**（字符串相等）。
+6. **正则解析 JS 源码很脆弱**：抽文件后匹配 0 项、多行写法漏项，两次都导致脚本
+   "静默产出空白图却报通过"。现改为让 node 直接导出 JSON，并强制"解析到 0 项就报错退出"。
+7. **属性名正则要含数字**：`[a-zA-Z-]+` 匹配不到 `x1/x2/y1/y2`，`<line>` 坐标整条丢失，
+   导致 order 图标被误测成 4.4 宽（真实 20）。已加回归用例。
+8. **烘焙必须有人用**：小程序主包 2MB，帧序列是纯静态资源。曾烘 8 对 78KB 而只接入 3 对。
+   现在 `verify-morphs.mjs` 做**双向**核对：用了的必须烘焙、烘焙的必须有人用。
+9. **别用 `resize((w // 1, h // 1))`**：除以 1 是恒等变换，超采样画布压根没缩回去，
+   成品 8 行图标糊成一团黑。绘制要统一在超采样空间，最后一次性缩回。
+10. **"重复"不等于缺陷 —— 审计脚本必须区分**：`audit_icon_reuse.mjs` 第一版把所有重复
+    都报成问题，结果把 `chevron-right`（每个可进入的列表行都该有）、`arrow-left`
+    （每个页面的返回键）也报成缺陷。这类**可复用符号**的重复正是"一致性"，
+    改得五花八门反而更糟。真正的问题是**语义不同却共用同一图标**
+    （如设置页 ⓘ 同时表示"用户协议/登录方式/检查更新"）。现在用白名单区分两者。
+11. **"文字符号当图标"要用剥注释后再判定**：`_check_no_text_arrows.mjs` 第一版按
+    "行首是否以注释符号开头"过滤，但 HTML/CSS 注释是**跨行**的 —— 注释块第 2 行
+    不以 `<!--` 开头，被误报成实际代码。必须先把注释整块剥掉再找。
+12. **符号 ≠ 图标**：`audit_fake_icons.mjs` 第一版把隐私政策里
+    "我的 → 设置 → 清空我的数据" 这类**正文路径说明**也报成问题（9/13 是误报）。
+    那些箭头是**文字内容**，本来就该是文字。只有独立成模板节点
+    （`<text ...>→</text>`）的才算 UI 图标。
+13. **文字字符的墨迹 ≠ 字号**：把文字箭头换成图标时，字符 `›` 的墨迹高只占字号
+    **36%**（36rpx 字号 → 墨迹仅 12.8rpx）。直接沿用 `font-size` 当图标尺寸会明显偏大。
+    正确做法是按"墨迹等高"反推（见 `arrow_size_calibration.py`）。
+
+## 图标工作流（morii-icon，v22 时期，已被上节取代）
 
 ### `morii-icons.draft.js` —— 图标注册表（单一事实来源）
 

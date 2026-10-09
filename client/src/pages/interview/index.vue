@@ -79,7 +79,20 @@
             </view>
             <view class="q-actions" v-if="showAudio">
               <view class="tts-pill" :class="{ playing: playingTag === 'q' + idx, paused: audioPaused }" hover-class="hover-press" @click="playQuestion(round.question, 'q' + idx)">
-                <image class="tts-pill-icon" :src="ttsPillIcon('q' + idx)" mode="aspectFit" />
+                <!-- v28：播报中/暂停两态用 morph-icon 播放 播放↔暂停 的变形帧；
+                     空闲态（还没点过）仍是静态灰喇叭，不参与变形。
+                     两态图标颜色相反（黑材质底上白图标 / 白底上黑图标），
+                     故用 frames + frames-alt 双序列 + 透明度交叉淡入。 -->
+                <morph-icon
+                  v-if="playingTag === 'q' + idx"
+                  class="tts-pill-icon"
+                  frames="play-pause"
+                  frames-alt="play-pause-white"
+                  :active="!audioPaused"
+                  :fallback="ICONS['play']"
+                  :fallback-alt="ICONS['pause-white']"
+                />
+                <image v-else class="tts-pill-icon" :src="ICONS['volume-deep']" mode="aspectFit" />
                 <text class="tts-pill-text">{{ ttsPillText('q' + idx) }}</text>
               </view>
             </view>
@@ -113,7 +126,17 @@
               </view>
               <view class="q-actions" v-if="showAudio">
                 <view class="tts-pill" :class="{ playing: playingTag === 'q' + idx + '-fu' + fIdx, paused: audioPaused }" hover-class="hover-press" @click="playQuestion(fu.question, 'q' + idx + '-fu' + fIdx)">
-                  <image class="tts-pill-icon" :src="ttsPillIcon('q' + idx + '-fu' + fIdx)" mode="aspectFit" />
+                  <!-- 与主问题同款：播报中/暂停两态走 morph-icon 变形，空闲态保持静态灰喇叭 -->
+                  <morph-icon
+                    v-if="playingTag === 'q' + idx + '-fu' + fIdx"
+                    class="tts-pill-icon"
+                    frames="play-pause"
+                    frames-alt="play-pause-white"
+                    :active="!audioPaused"
+                    :fallback="ICONS['play']"
+                    :fallback-alt="ICONS['pause-white']"
+                  />
+                  <image v-else class="tts-pill-icon" :src="ICONS['volume-deep']" mode="aspectFit" />
                   <text class="tts-pill-text">{{ ttsPillText('q' + idx + '-fu' + fIdx) }}</text>
                 </view>
               </view>
@@ -167,17 +190,20 @@
       <!-- 统一输入条：一个圆角胶囊内排 模式钮 + 输入/语音 + 发送键（AI 对话产品标准构图）。
            关键：input 必须用 <view> 包一层，否则微信小程序原生 input 在 flex 容器里会换行独占一行 -->
       <view class="composer" :class="{ focused: inputFocused }">
-        <!-- 模式切换：文字模式显示话筒（点击转语音），语音模式显示键盘（点击转文字）；AI 处理期间禁用防误触 -->
+        <!-- 模式切换：文字模式显示话筒（点击转语音），语音模式显示键盘（点击转文字）；AI 处理期间禁用防误触。
+             v28：改用 morph-icon —— 话筒↔键盘之间播放 morphicons 烘焙的变形帧，
+             切换时话筒的机身会"长"成键盘的外框，比硬切换更能说明"模式变了"。 -->
         <view
           class="mode-btn"
           :class="{ disabled: interviewStore.isLoading }"
           hover-class="hover-press"
           @click="!interviewStore.isLoading && setMode(interviewStore.answerMode === 'text' ? 'voice' : 'text')"
         >
-          <image
+          <morph-icon
             class="mode-icon"
-            :src="interviewStore.answerMode === 'text' ? ICONS.mic : ICONS.keyboard"
-            mode="aspectFit"
+            frames="mic-keyboard"
+            :active="interviewStore.answerMode === 'voice'"
+            :fallback="interviewStore.answerMode === 'text' ? ICONS.mic : ICONS.keyboard"
           />
         </view>
 
@@ -454,11 +480,9 @@ watch(() => interviewStore.lastTyped?.seq, (seq) => {
 const playingTag = ref('')
 const audioPaused = ref(false)
 
-// 播报按钮三态：空闲（灰喇叭·播报）/ 播放中（黑材质·暂停）/ 暂停（白键·继续）
-const ttsPillIcon = (tag) => {
-  if (playingTag.value !== tag) return ICONS['volume-deep']
-  return audioPaused.value ? ICONS['play'] : ICONS['pause-white']
-}
+// 播报按钮文案三态：空闲（播报）/ 播放中（暂停）/ 暂停（继续）
+// 注：v28 起图标改由 <morph-icon> 直接按 playingTag/audioPaused 判定并播放变形帧，
+// 原来的 ttsPillIcon(tag) 取值函数已随之删除（避免留下无引用的死代码）。
 const ttsPillText = (tag) => {
   if (playingTag.value !== tag) return '播报'
   return audioPaused.value ? '继续' : '暂停'

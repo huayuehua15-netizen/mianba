@@ -113,6 +113,7 @@
       "medal-ceremony-host": "/components/medal-ceremony-host/medal-ceremony-host",
       "medal-detail": "/components/medal-detail/medal-detail",
       "medal-unlock": "/components/medal-unlock/medal-unlock",
+      "morph-icon": "/components/morph-icon/morph-icon",
       "score-radar": "/components/score-radar/score-radar",
       "share-poster": "/components/share-poster/share-poster",
       "voice-button": "/components/voice-button/voice-button"

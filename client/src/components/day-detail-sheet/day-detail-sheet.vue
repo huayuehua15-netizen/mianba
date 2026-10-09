@@ -42,7 +42,7 @@
         :hover-stay-time="90"
         @click.stop="requestClose"
       >
-        <view class="dds-close-btn"><text class="dds-close-x">✕</text></view>
+        <view class="dds-close-btn"><image class="dds-close-icon" :src="ICONS['close']" mode="aspectFit" /></view>
       </view>
 
       <!-- ===== 票根：眉行 + 日期头 + 主读数 + 24h 时间轴 + 撕裂线（按日期 key 化，换一天重新「盖章」） ===== -->
@@ -188,6 +188,7 @@
 import { ref, computed, watch, onUnmounted } from 'vue'
 import { useCountUp } from '@/composables/useCountUp'
 import { prefetchInterviewDetail } from '@/api/interview'
+import { ICONS } from '@/utils/svg-icons'
 
 const props = defineProps({
   visible: { type: Boolean, default: false },
@@ -677,10 +678,13 @@ const onScroll = (e) => {
 }
 .dds-close-press { opacity: 0.55; }
 .dds-close-press .dds-close-btn { transform: scale(0.92); }
-.dds-close-x {
-  font-size: 22rpx;
-  color: $mauve;
-  line-height: 1;
+/* v28：原为文字字符 ✕（font-size 22rpx + color $mauve），换成 close 图标。
+   ⚠️ 图标色必须与按钮底色匹配：按钮底是 $bg-fill（浅灰 #F5F5F5），
+   故用墨色 close（#1A1A1A）—— 若误用 close-white 会在浅底上"隐身"。
+   尺寸 20rpx ≈ 原字符墨迹大小（字符 ✕ 在 22rpx 下墨迹约 15rpx，图标含留白故略放大）。 */
+.dds-close-icon {
+  width: 20rpx;
+  height: 20rpx;
 }
 
 /* ===== 票根（上半）：眉行 + 双栏字段 + 时间轴 + 撕裂线 =====

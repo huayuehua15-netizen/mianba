@@ -26,7 +26,7 @@
             <text class="qa-title">联系微信客服</text>
             <text class="qa-desc">人工在线，工作日 9:00 - 21:00</text>
           </view>
-          <text class="qa-arrow">›</text>
+          <image class="qa-arrow" :src="ICONS['chevron-right-ash']" mode="aspectFit" />
         </button>
         <button class="qa-item" open-type="feedback" hover-class="hover-press">
           <view class="qa-icon"><image class="qa-icon-img" :src="ICONS['edit-pen-white']" mode="aspectFit" /></view>
@@ -34,7 +34,7 @@
             <text class="qa-title">意见反馈</text>
             <text class="qa-desc">填写问卷，帮我们做得更好</text>
           </view>
-          <text class="qa-arrow">›</text>
+          <image class="qa-arrow" :src="ICONS['chevron-right-ash']" mode="aspectFit" />
         </button>
       </view>
 
@@ -52,12 +52,20 @@
               <text class="faq-q-index">{{ String(idx + 1).padStart(2, '0') }}</text>
               <text class="faq-q-text">{{ item.q }}</text>
               <!-- 展开钮：收起是描边圆 + 黑加号，展开是黑材质圆 + 白减号，
-                   状态变化有明确的形态反馈，不只是图标换一个 -->
+                   状态变化有明确的形态反馈，不只是图标换一个。
+                   v28：改用 morph-icon —— 加号↔减号之间播放 morphicons 烘焙的变形帧，
+                   十字会"收拢"成一条横线，比硬切换多一层物理感。
+                   帧序列用**项目自己的** plus/minus 几何（19 宽），
+                   与全站静态 plus 严格同尺寸，切换时不会跳动。 -->
               <view class="faq-toggle" :class="{ on: openIdx === idx }">
-                <image
+                <morph-icon
                   class="faq-toggle-icon"
-                  :src="openIdx === idx ? ICONS['minus-white'] : ICONS['plus']"
-                  mode="aspectFit"
+                  frames="plus-minus"
+                  frames-alt="plus-minus-white"
+                  :active="openIdx === idx"
+                  :size="24"
+                  :fallback="ICONS['plus']"
+                  :fallback-alt="ICONS['minus-white']"
                 />
               </view>
             </view>
@@ -242,7 +250,7 @@ const navBarStyle = computed(() => ({
 .qa-info { flex: 1; display: flex; flex-direction: column; min-width: 0; }
 .qa-title { font-size: 30rpx; font-weight: 700; color: #1A1A1A; }
 .qa-desc { font-size: 22rpx; color: #888888; margin-top: 6rpx; }
-.qa-arrow { font-size: 32rpx; color: #C8C8C8; flex-shrink: 0; font-weight: 300; }
+.qa-arrow { width: 15rpx; height: 15rpx; flex-shrink: 0; }
 
 .faq-group { margin-bottom: 28rpx; }
 /* 分组标题：mono 眉标 + 延伸线（与设置页同语言） */

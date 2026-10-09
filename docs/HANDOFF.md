@@ -1,5 +1,15 @@
 # 面霸AI — 开发交接文档
 
+> ## ⏫ 最新：图标系统升级会话（2026-10-09，见 `PROGRESS.md` §5–§7）
+> 全站图标 100% Lucide 单一血统 + 光学尺寸归一化（离散度 40.9%→0.00%）+ 5 对 morphicons 变形动画。
+> 关键坑：退役图标前查引用必须**两种记法都查**（`ICONS['x']` 和 `ICONS.x`），
+> 漏了点记法导致设置页 volume 图标空白。新增守卫：`check_icon_refs.mjs`（引用完整）、
+> `audit_icon_provenance.mjs`（血统+光学尺寸+同形冗余）。
+> 重新生成：`node _tools/gen-icons.mjs && node _tools/gen-morphs.mjs`；构建 `npm run build:mp-weixin`（0.67MB/2MB）。
+> 等待用户真机走查设置页 + tabBar。
+
+---
+
 ## 0.49. 雷达图样本量脚注：文案纠错 + 位置改到卡内（2026-10-08 深夜）
 
 用户看真机截图后提了两点：

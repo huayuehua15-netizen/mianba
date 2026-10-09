@@ -200,7 +200,12 @@
         <view class="poster-panel" @click.stop>
           <view class="poster-head">
             <text class="poster-head-title">面试成绩海报</text>
-            <text class="poster-head-close" @click="showPoster = false">×</text>
+            <!-- v28：原为文字字符 ×，换成 close 图标（与全站图标同源同描边）。
+                 原字符 44rpx 但墨迹只占字号约 40%（≈17rpx），故图标给 26rpx。
+                 保留原有的点击热区（padding），避免可点区域变小。 -->
+            <view class="poster-head-close" hover-class="hover-press" @click="showPoster = false">
+              <image class="poster-head-close-icon" :src="ICONS['close-ash']" mode="aspectFit" />
+            </view>
           </view>
           <share-poster
             :score="report.total_score"
@@ -233,6 +238,7 @@ import SharePoster from '@/components/share-poster/share-poster.vue'
 import { getReport } from '@/api/report'
 import { getInterviewDetail } from '@/api/interview'
 import { useUserStore } from '@/store/modules/user'
+import { ICONS } from '@/utils/svg-icons'
 
 const userStore = useUserStore()
 /* 本页是否在前台（成就仪式宿主用）。报告页是 navigateTo 进来的普通页，
@@ -984,10 +990,14 @@ onHide(() => { pageVisible.value = false })
   padding: 0 8rpx;
 }
 .poster-head-title { font-size: 30rpx; font-weight: $weight-bold; color: $text-1; }
+/* v28：文字字符 × 已换成 close 图标。容器保留原 padding 作为点击热区，
+   图标 26rpx 是按"字符墨迹等高"标定（原 44rpx 字符墨迹约 17rpx）。 */
 .poster-head-close {
-  font-size: 44rpx;
-  color: $text-3;
-  line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   padding: 4rpx 12rpx;
+  transition: opacity $motion-fast $ease-out;
 }
+.poster-head-close-icon { width: 26rpx; height: 26rpx; }
 </style>

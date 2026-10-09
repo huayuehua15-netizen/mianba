@@ -111,8 +111,10 @@
               @click="removePosition(p._id)"
             >
               <text class="chip-text">{{ p.name }}</text>
-              <!-- 复用一个 plus 旋转 45° 当「×」，不额外造一个同义图标（morii-icon Root 7） -->
-              <image class="chip-remove" :src="ICONS['plus']" mode="aspectFit" />
+              <!-- v28：原为「复用一个 plus 旋转 45° 当 ×」的省事做法，已改为真正的 close 图标。
+                   旧做法的问题：① 语义错位，代码里写的是 plus，维护时极易误改；
+                   ② 加号四臂等长，转 45° 后的叉与真 ✕ 视觉重心不同（真叉的臂更长才够"锐"）。 -->
+              <image class="chip-remove" :src="ICONS['close-ash']" mode="aspectFit" />
             </view>
             <view
               v-if="selectedIds.length < MAX_POSITIONS"
@@ -167,7 +169,9 @@
           <text class="sheet-sub">已选 {{ draftIds.length }} / {{ MAX_POSITIONS }}</text>
         </view>
         <view class="sheet-close" hover-class="hover-press" @click="closePositionSheet">
-          <image class="sheet-close-icon" :src="ICONS['plus']" mode="aspectFit" />
+          <!-- v28：原为 plus 图标 + CSS rotate(45deg) 伪造成叉。改用真正的 close 图标，
+               语义清晰、无需 rotate hack（旋转 hack 会让读代码的人误以为这是"加号"）。 -->
+          <image class="sheet-close-icon" :src="ICONS['close-ash']" mode="aspectFit" />
         </view>
       </view>
 
@@ -773,7 +777,6 @@ onMounted(() => {
   width: 22rpx;
   height: 22rpx;
   flex-shrink: 0;
-  transform: rotate(45deg);
   opacity: 0.55;
 }
 /* 虚线「添加」位：明确的空槽，不抢已选项的视觉 */
@@ -908,7 +911,7 @@ onMounted(() => {
   flex-shrink: 0;
   transition: opacity $motion-fast $ease-out;
 }
-.sheet-close-icon { width: 26rpx; height: 26rpx; transform: rotate(45deg); }
+.sheet-close-icon { width: 26rpx; height: 26rpx; }
 
 .cat-scroll { white-space: nowrap; padding: 0 $page-padding; }
 .cat-row { display: inline-flex; gap: $sp-2; padding-bottom: $sp-3; }

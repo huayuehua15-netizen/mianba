@@ -128,7 +128,7 @@
         <text class="sub-title">快速练习</text>
         <text class="sub-desc">随机一道题 · AI 即时点评</text>
       </view>
-      <text class="sub-arrow">›</text>
+      <image class="sub-arrow" :src="ICONS['chevron-right-ash']" mode="aspectFit" />
     </view>
 
     <!-- 热门岗位 -->
@@ -139,7 +139,10 @@
           <text class="section-title">热门岗位</text>
           <text class="section-title-no">01</text>
         </view>
-        <text class="section-more" @click="goToPositions">岗位库 ›</text>
+        <view class="section-more" @click="goToPositions">
+          <text class="section-more-text">岗位库</text>
+          <image class="section-more-arrow" :src="ICONS['chevron-right-gray']" mode="aspectFit" />
+        </view>
       </view>
       <scroll-view scroll-x class="hot-scroll" :show-scrollbar="false">
         <view class="hot-inner">
@@ -171,7 +174,10 @@
           <text class="section-title">最近面试</text>
           <text class="section-title-no">02</text>
         </view>
-        <text class="section-more" @click="goToHistory">查看全部 ›</text>
+        <view class="section-more" @click="goToHistory">
+          <text class="section-more-text">查看全部</text>
+          <image class="section-more-arrow" :src="ICONS['chevron-right-gray']" mode="aspectFit" />
+        </view>
       </view>
       <interview-card
         v-for="item in recentInterviews"
@@ -820,7 +826,7 @@ onPullDownRefresh(async () => {
 .sub-text { flex: 1; display: flex; flex-direction: column; gap: 4rpx; min-width: 0; }
 .sub-title { font-size: 30rpx; font-weight: 700; color: #1A1A1A; line-height: 1.2; }
 .sub-desc { font-size: 22rpx; color: #888888; font-weight: 500; }
-.sub-arrow { font-size: 36rpx; color: #C8C8C8; flex-shrink: 0; line-height: 1; }
+.sub-arrow { width: 17rpx; height: 17rpx; flex-shrink: 0; }
 /* ===== 区块通用 ===== */
 .section { margin-bottom: 28rpx; }
 .section-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 18rpx; padding: 0 4rpx; }
@@ -837,7 +843,12 @@ onPullDownRefresh(async () => {
   letter-spacing: 1rpx;
   margin-left: 2rpx;
 }
-.section-more { font-size: 24rpx; color: #888888; }
+/* 区块「更多」入口：v28 由 `<text>岗位库 ›</text>` 改为 label + chevron 图标。
+   箭头尺寸 13rpx 按"字符墨迹等高"标定（原 font-size 24rpx 下字符墨迹仅 8.6rpx，
+   见 _tools/arrow_size_calibration.py）；图标与文字基线靠 align-items:center 对齐。 */
+.section-more { display: flex; align-items: center; gap: 6rpx; }
+.section-more-text { font-size: 24rpx; color: #888888; }
+.section-more-arrow { width: 13rpx; height: 13rpx; flex-shrink: 0; }
 
 /* ===== 热门岗位横滑 ===== */
 .hot-scroll { width: 100%; }

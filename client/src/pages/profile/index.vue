@@ -173,35 +173,35 @@
           <image class="list-icon-img" :src="ICONS['briefcase']" mode="aspectFit" />
         </view>
         <text class="list-text">岗位库</text>
-        <text class="list-arrow">›</text>
+        <image class="list-arrow" :src="ICONS['chevron-right-ash']" mode="aspectFit" />
       </view>
       <view class="list-row" @click="goCustomQuestions">
         <view class="list-icon">
-          <image class="list-icon-img" :src="ICONS['order']" mode="aspectFit" />
+          <image class="list-icon-img" :src="ICONS['square-pen']" mode="aspectFit" />
         </view>
         <text class="list-text">自定义题目</text>
-        <text class="list-arrow">›</text>
+        <image class="list-arrow" :src="ICONS['chevron-right-ash']" mode="aspectFit" />
       </view>
       <view class="list-row" @click="goSettings">
         <view class="list-icon">
           <image class="list-icon-img" :src="ICONS['setting']" mode="aspectFit" />
         </view>
         <text class="list-text">设置</text>
-        <text class="list-arrow">›</text>
+        <image class="list-arrow" :src="ICONS['chevron-right-ash']" mode="aspectFit" />
       </view>
       <view class="list-row" @click="goHelp">
         <view class="list-icon">
           <image class="list-icon-img" :src="ICONS['help-circle']" mode="aspectFit" />
         </view>
         <text class="list-text">帮助与反馈</text>
-        <text class="list-arrow">›</text>
+        <image class="list-arrow" :src="ICONS['chevron-right-ash']" mode="aspectFit" />
       </view>
       <view class="list-row" @click="goAbout">
         <view class="list-icon">
           <image class="list-icon-img" :src="ICONS['info-circle']" mode="aspectFit" />
         </view>
         <text class="list-text">关于我的面试小屋</text>
-        <text class="list-arrow">›</text>
+        <image class="list-arrow" :src="ICONS['chevron-right-ash']" mode="aspectFit" />
       </view>
     </view>
 
@@ -1087,9 +1087,9 @@ page::before { display: none !important; }
   font-weight: $weight-medium;
 }
 .list-arrow {
-  font-size: 28rpx;
-  color: #C8C8C8;
-  font-weight: $weight-regular;
+  width: 13rpx;
+  height: 13rpx;
+  flex-shrink: 0;
 }
 
 /* ===== 退出 ===== */

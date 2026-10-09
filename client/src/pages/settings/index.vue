@@ -85,7 +85,7 @@
               <switch :checked="haptic" @change="onSwitchHaptic" :color="accentColor" />
             </view>
             <view class="menu-item">
-              <view class="row-icon"><image class="row-icon-img" :src="ICONS.order" mode="aspectFit" /></view>
+              <view class="row-icon"><image class="row-icon-img" :src="ICONS['bookmark']" mode="aspectFit" /></view>
               <view class="menu-text-wrap">
                 <text class="menu-text">保留面试进度</text>
                 <text class="menu-desc">中途退出时自动保存，下次可继续</text>
@@ -117,7 +117,7 @@
                 <text class="menu-text">存储与缓存</text>
                 <text class="menu-desc">{{ cacheLoading ? '正在计算占用…' : (cacheSize === '0 B' ? '暂无缓存可清理' : '已占用 ' + cacheSize) }}</text>
               </view>
-              <text class="menu-arrow">›</text>
+              <image class="menu-arrow" :src="ICONS['chevron-right-ash']" mode="aspectFit" />
             </view>
             <view class="menu-item" @click="goPrivacy">
               <view class="row-icon"><image class="row-icon-img" :src="ICONS.shield" mode="aspectFit" /></view>
@@ -125,15 +125,15 @@
                 <text class="menu-text">隐私政策</text>
                 <text class="menu-desc">我们如何收集与使用你的数据</text>
               </view>
-              <text class="menu-arrow">›</text>
+              <image class="menu-arrow" :src="ICONS['chevron-right-ash']" mode="aspectFit" />
             </view>
             <view class="menu-item" @click="goAgreement">
-              <view class="row-icon"><image class="row-icon-img" :src="ICONS['info-circle']" mode="aspectFit" /></view>
+              <view class="row-icon"><image class="row-icon-img" :src="ICONS['file-text-2']" mode="aspectFit" /></view>
               <view class="menu-text-wrap">
                 <text class="menu-text">用户协议</text>
                 <text class="menu-desc">服务范围、使用规范与免责说明</text>
               </view>
-              <text class="menu-arrow">›</text>
+              <image class="menu-arrow" :src="ICONS['chevron-right-ash']" mode="aspectFit" />
             </view>
             <view class="menu-item danger-item" @click="onClearMyData">
               <view class="row-icon"><image class="row-icon-img" :src="ICONS.trash" mode="aspectFit" /></view>
@@ -141,15 +141,15 @@
                 <text class="menu-text danger">清空我的数据</text>
                 <text class="menu-desc">永久删除全部面试记录与报告</text>
               </view>
-              <text class="menu-arrow">›</text>
+              <image class="menu-arrow" :src="ICONS['chevron-right-ash']" mode="aspectFit" />
             </view>
             <view class="menu-item danger-item" @click="onAccountDelete">
-              <view class="row-icon"><image class="row-icon-img" :src="ICONS['log-out']" mode="aspectFit" /></view>
+              <view class="row-icon"><image class="row-icon-img" :src="ICONS['man-delete']" mode="aspectFit" /></view>
               <view class="menu-text-wrap">
                 <text class="menu-text danger">注销账号</text>
                 <text class="menu-desc">删除账号与全部数据，操作不可恢复</text>
               </view>
-              <text class="menu-arrow">›</text>
+              <image class="menu-arrow" :src="ICONS['chevron-right-ash']" mode="aspectFit" />
             </view>
           </view>
         </view>
@@ -168,10 +168,10 @@
                 <text class="menu-text">个人资料</text>
                 <text class="menu-desc">修改头像、昵称与简介</text>
               </view>
-              <text class="menu-arrow">›</text>
+              <image class="menu-arrow" :src="ICONS['chevron-right-ash']" mode="aspectFit" />
             </view>
             <view class="menu-item">
-              <view class="row-icon"><image class="row-icon-img" :src="ICONS['info-circle']" mode="aspectFit" /></view>
+              <view class="row-icon"><image class="row-icon-img" :src="ICONS['log-in']" mode="aspectFit" /></view>
               <view class="menu-text-wrap">
                 <text class="menu-text">登录方式</text>
                 <text class="menu-desc">{{ loginWay }}</text>
@@ -184,7 +184,7 @@
                 <text class="menu-text">恢复默认设置</text>
                 <text class="menu-desc">重置全部偏好，不影响面试数据</text>
               </view>
-              <text class="menu-arrow">›</text>
+              <image class="menu-arrow" :src="ICONS['chevron-right-ash']" mode="aspectFit" />
             </view>
           </view>
         </view>
@@ -203,16 +203,16 @@
                 <text class="menu-text">帮助与反馈</text>
                 <text class="menu-desc">常见问题与联系我们</text>
               </view>
-              <text class="menu-arrow">›</text>
+              <image class="menu-arrow" :src="ICONS['chevron-right-ash']" mode="aspectFit" />
             </view>
             <view class="menu-item" @click="checkUpdate">
-              <view class="row-icon"><image class="row-icon-img" :src="ICONS['info-circle']" mode="aspectFit" /></view>
+              <view class="row-icon"><image class="row-icon-img" :src="ICONS['refresh-cw']" mode="aspectFit" /></view>
               <view class="menu-text-wrap">
                 <text class="menu-text">检查更新</text>
                 <text class="menu-desc">我的面试小屋 {{version}}</text>
               </view>
               <text v-if="checkingUpdate" class="menu-extra-text">检查中…</text>
-              <text v-else class="menu-arrow">›</text>
+              <image v-else class="menu-arrow" :src="ICONS['chevron-right-ash']" mode="aspectFit" />
             </view>
           </view>
         </view>
@@ -734,7 +734,7 @@ onMounted(() => {
 .menu-text.danger { color: #1A1A1A; font-weight: 700; }
 .menu-desc { font-size: 22rpx; color: #888888; margin-top: 6rpx; line-height: 1.4; }
 .menu-extra-text { font-size: 24rpx; color: #888888; flex-shrink: 0; }
-.menu-arrow { font-size: 32rpx; color: #C8C8C8; flex-shrink: 0; font-weight: 300; }
+.menu-arrow { width: 15rpx; height: 15rpx; flex-shrink: 0; }
 
 /* 危险项：图标块染一层极浅暖灰底 + 红色图标，是「请留意」的克制暗示。
    不用红色文字或红边框——太重会显得像误触警告。 */

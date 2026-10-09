@@ -22,8 +22,9 @@
         @input="onInput"
       />
       <view v-if="keyword" class="search-clear" hover-class="hover-press" @click="clearKeyword">
-        <view class="search-clear-bar search-clear-bar-1"></view>
-        <view class="search-clear-bar search-clear-bar-2"></view>
+        <!-- v28：原为两条 view + rotate(±45deg) 手工拼的叉。改用真正的 close 图标：
+             省掉 3 条 CSS 规则与 2 个 DOM 节点，且与全站图标同源同描边。 -->
+        <image class="search-clear-icon" :src="ICONS['close-ash']" mode="aspectFit" />
       </view>
     </view>
 
@@ -249,15 +250,12 @@ onUnmounted(() => { if (inputTimer) clearTimeout(inputTimer) })
   align-items: center;
   justify-content: center;
 }
-.search-clear-bar {
-  position: absolute;
+/* v28：原先这里用两条 view + rotate(±45deg) 手工拼出一个叉当"清除搜索"。
+   已换成真正的 close 图标（省 2 个 DOM 节点 + 3 条 CSS 规则，且与全站图标同源同描边）。 */
+.search-clear-icon {
   width: 24rpx;
-  height: 2rpx;
-  background: #888888;
-  border-radius: 1rpx;
+  height: 24rpx;
 }
-.search-clear-bar-1 { transform: rotate(45deg); }
-.search-clear-bar-2 { transform: rotate(-45deg); }
 
 /* 分类 chip */
 .category-tabs {

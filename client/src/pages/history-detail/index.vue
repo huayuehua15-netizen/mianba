@@ -24,7 +24,10 @@
           <view class="resume-dot"></view>
           <text class="resume-text">继续这场面试</text>
         </view>
-        <text class="resume-arrow">→</text>
+        <!-- v28：原为文字字符 →，换成与全站同源的 chevron-right 图标。
+             卡片是黑材质渐变（#333→#161616），故用白色变体（原字符为白 70%）。
+             尺寸按"字符墨迹等高"标定（34rpx 字号 → 墨迹约 12rpx，图标给 15rpx）。 -->
+        <image class="resume-arrow" :src="ICONS['chevron-right-white']" mode="aspectFit" />
       </view>
 
       <!-- 轮次列表：编辑式对话流，去盒子、细线分隔。
@@ -83,6 +86,7 @@ import { onLoad } from '@dcloudio/uni-app'
 import { getInterviewDetail, deleteInterview } from '@/api/interview'
 import { getInterviewProgress, clearInterviewProgress } from '@/utils/interview'
 import { formatDuration } from '@/utils/format'
+import { ICONS } from '@/utils/svg-icons'
 
 const detail = ref(null)
 const rounds = ref([])
@@ -224,7 +228,8 @@ onLoad((options = {}) => {
   100% { box-shadow: 0 0 0 0 rgba(255, 255, 255, 0); }
 }
 .resume-text { font-size: 30rpx; font-weight: 700; color: #FFFFFF; }
-.resume-arrow { font-size: 34rpx; color: rgba(255, 255, 255, 0.7); line-height: 1; }
+/* v28：文字字符 → 已换成 chevron 图标，尺寸由 width/height 决定（不再是 font-size） */
+.resume-arrow { width: 15rpx; height: 15rpx; flex-shrink: 0; }
 
 /* 轮次：编辑式对话流，去盒子、细线分隔 */
 .rounds { display: flex; flex-direction: column; }

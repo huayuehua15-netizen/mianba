@@ -93,8 +93,15 @@
 
       <view class="result-actions">
         <text class="action-link" hover-class="hover-press" @click="retrySame">重新点评</text>
-        <text class="action-link primary" hover-class="hover-press" @click="nextQuestion">继续下一题 →</text>
-        <text class="action-link" hover-class="hover-press" @click="goFullInterview">完整面试 →</text>
+        <!-- v28：尾部文字箭头 → 换成 chevron 图标（与全站同源，尺寸按墨迹等高标定） -->
+        <view class="action-link primary" hover-class="hover-press" @click="nextQuestion">
+          <text class="action-link-text">继续下一题</text>
+          <image class="action-link-arrow" :src="ICONS['chevron-right-ash']" mode="aspectFit" />
+        </view>
+        <view class="action-link" hover-class="hover-press" @click="goFullInterview">
+          <text class="action-link-text">完整面试</text>
+          <image class="action-link-arrow" :src="ICONS['chevron-right-ash']" mode="aspectFit" />
+        </view>
       </view>
     </view>
 
@@ -452,13 +459,22 @@ onMounted(initVoice)
   padding-top: 24rpx;
   border-top: 1rpx solid #EBEBEB;
 }
+/* v28：带箭头的两个入口由 <text> 改为 <view>+<text>+图标，
+   故字号/颜色下沉到 .action-link-text，容器负责 flex 对齐。
+   箭头 13rpx 按"字符墨迹等高"标定（28rpx 字号下字符墨迹约 10rpx）。 */
 .action-link {
+  display: flex;
+  align-items: center;
+  gap: 6rpx;
+}
+.action-link-text {
   font-size: 28rpx;
   color: #888888;
   font-weight: 600;
 }
+.action-link-arrow { width: 13rpx; height: 13rpx; flex-shrink: 0; }
 /* 主操作「继续下一题」近黑，引导用户进入下一轮练习循环 */
-.action-link.primary { color: #1A1A1A; }
+.action-link.primary .action-link-text { color: #1A1A1A; }
 
 .ai-disclaimer {
   margin-top: 20rpx;
