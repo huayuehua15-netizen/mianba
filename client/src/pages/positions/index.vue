@@ -27,8 +27,11 @@
       </view>
     </view>
 
-    <!-- 分类 -->
-    <scroll-view class="category-tabs" scroll-x show-scrollbar="false">
+    <!-- 分类：show-scrollbar 必须用绑定写法（P2 修复）。
+         微信 scroll-view 的该属性是 Boolean，静态写 "false" 编译产物里是**字符串**
+         "false"（非空即真）→ 滚动条照显；全项目另外 5 处横滑条都是 :show-scrollbar="false"，
+         只有本页漏了，导致这条分类 chip 条带一条系统滚动条、与全站不一致。 -->
+    <scroll-view class="category-tabs" scroll-x :show-scrollbar="false">
       <view class="category-inner">
         <text
           v-for="cat in categories"
@@ -138,9 +141,40 @@ const loadData = async () => {
 
 const selectCategory = (cat) => { category.value = cat; loadData() }
 
+/* 选岗后的落点（P1 修复，2026-10-08）
+ *
+ * 旧实现只做 `$emit('positionSelected') + navigateBack()`，而这个事件的**唯一监听者**
+ * 是 interview-config 页（它的岗位选择器展开时才 $on）。岗位库有三个入口：
+ *   · interview-config 展开选择器 → 有监听者，正常回填 ✅
+ *   · 首页「岗位库 ›」           → 无监听者，点完只是返回首页，**像坏了** ❌
+ *   · 我的 →「岗位库」           → 同上 ❌
+ * 页面标题写着「选择岗位」、卡片右侧有箭头引导、点击还有按压反馈，
+ * 结果点完什么都没发生 —— 两个真实入口上的功能性死路。
+ *
+ * 修法：用一个「是否有监听者」的确认握手机制判断当前入口。
+ * 监听者（interview-config）收到事件后会立刻置位 consumed 标记；
+ * 若本次 tick 结束仍无人消费，则说明是从首页/我的进来的，
+ * 直接把选中的岗位带参跳到面试配置页（那里本就支持 ?position_name= 直达），
+ * 让「选岗」这个动作在任何入口都有明确结果。 */
 const selectPosition = (pos) => {
-  uni.$emit('positionSelected', { name: pos.name, id: pos._id })
-  uni.navigateBack()
+  const payload = { name: pos.name, id: pos._id }
+  let consumed = false
+  const markConsumed = () => { consumed = true }
+  const CONSUMED_EVENT = 'positionSelected:consumed'
+  /* $emit 是**同步扇出**（编译产物实测：`vt=rt(0,(e,...t)=>{dt.emit(e,...t)})`，
+     外层只是参数校验）。所以监听者若在场，会在下面这一行返回前就把 consumed 置位，
+     正常路径（从面试配置页进来）无需等待、直接 navigateBack，不会有可感知延迟。 */
+  uni.$once(CONSUMED_EVENT, markConsumed)
+  uni.$emit('positionSelected', payload)
+  uni.$off(CONSUMED_EVENT, markConsumed)
+
+  if (consumed) {
+    // 有监听者（来自面试配置页）：按原契约回填即可
+    uni.navigateBack()
+    return
+  }
+  // 无监听者（来自首页 / 我的）：直接去面试配置页并预选该岗位
+  uni.redirectTo({ url: `/pages/interview-config/index?position_name=${encodeURIComponent(pos.name)}` })
 }
 
 onMounted(loadData)

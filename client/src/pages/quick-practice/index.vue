@@ -43,6 +43,7 @@
         auto-height
       />
       <view class="answer-tools" v-if="voiceAvailable">
+        <!-- 识别结果直接追加进上面的作答框（本页作答框常驻，不需要额外预览层） -->
         <voice-button @result="onVoiceResult" @error="onVoiceError" />
       </view>
     </view>
@@ -152,13 +153,23 @@ const loadQuestion = async () => {
   }
 }
 
+// 语音识别结果：追加进作答框（本页作答框常驻，识别完直接可改可发）
 const onVoiceResult = (res) => {
-  const text = typeof res === 'string' ? res : (res?.text || '')
-  if (!text) return
+  const text = (res && res.text) || ''
+  if (!text.trim()) return
   answer.value = answer.value ? `${answer.value} ${text}` : text
 }
 
 const submit = async () => {
+  /* 必须同时校验 question（P2 修复，2026-10-08）：
+     loadQuestion 失败时只弹 toast、question 保持空串（见上方 catch），
+     而旧守卫只看 answer —— 用户可以在「暂无可用题目」之后照样写答案并点「获取 AI 点评」，
+     发一个 question: '' 的请求出去，换回一段无意义的点评（或服务端 400）。
+     题目是点评的前提，没题目就不该让请求发出去。 */
+  if (!question.value.trim()) {
+    uni.showToast({ title: '暂无题目，请先获取题目', icon: 'none' })
+    return
+  }
   if (!answer.value.trim() || loading.value) return
   try {
     loading.value = true

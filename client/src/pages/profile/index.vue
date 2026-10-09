@@ -14,7 +14,7 @@
       <view class="hero-ring r1"></view>
       <view class="hero-ring r2"></view>
 
-      <view class="hero-top">
+      <view class="hero-top" :style="heroTopStyle">
         <text class="hero-eyebrow">个人中心</text>
         <view class="hero-edit" @click.stop="onEditTap" v-if="userStore.isLoggedIn">
           <image class="hero-edit-icon" :src="ICONS['edit-pen-white']" mode="aspectFit" />
@@ -218,8 +218,10 @@
 
     <view class="spacer-bottom"></view>
 
-    <!-- 成就解锁仪式：检测到新解锁的勋章时全屏弹出（fixed 定位，z-index 200）。 -->
-    <medal-unlock ref="ceremonyRef" :queue="ceremonyQueue" @finish="onCeremonyFinish" />
+    <!-- 成就解锁仪式：改由全局宿主驱动（检测挂在 userStore.fetchStats 里，
+         任何页面拉到 stats 都会抛仪式）。这里只传「本页是否前台」——
+         子组件里写 onShow 收不到分发，必须由页面显式传。 -->
+    <medal-ceremony-host ref="ceremonyRef" :visible="pageVisible" />
 
     <!-- 勋章详情抽屉：点击展柜卡片升起，z-index 低于仪式（150 < 200），
          解锁动画进行中点不了卡片，详情不会盖住仪式。 -->
@@ -229,14 +231,18 @@
 
 <script setup>
 import { ref, computed, onMounted, watch } from 'vue'
-import { onShow, onBackPress } from '@dcloudio/uni-app'
+import { onShow, onHide, onBackPress } from '@dcloudio/uni-app'
 import { useUserStore } from '@/store/modules/user'
 import { ICONS } from '@/utils/svg-icons'
-import MedalUnlock from '@/components/medal-unlock/medal-unlock.vue'
+import { MEDAL_DEFS, buildMedals } from '@/utils/medals'
+import MedalCeremonyHost from '@/components/medal-ceremony-host/medal-ceremony-host.vue'
 import MedalDetail from '@/components/medal-detail/medal-detail.vue'
 
 const userStore = useUserStore()
 const avatarError = ref(false)
+/* 本页是否前台：tabBar 页切走后仍挂在内存里，仪式宿主靠它避免后台偷偷播完。 */
+const pageVisible = ref(false)
+const ceremonyRef = ref(null)
 
 /* ===== 个性签名 =====
  * 就是用户资料里的 bio（后端 User.bio，maxlength 200），与「编辑资料」页的
@@ -269,41 +275,46 @@ const heroSubline = computed(() => {
  *    两枚并排像注水。换成「五维均衡」——奖励全面发展而非靠单维拉分；
  * 3) 用上后端已有但勋章从未使用的 dimension_scores 与 total_practice_minutes。
  *
- * 前端只保留名称/描述/图标这类纯展示信息，判定与日期一律取后端结果，
- * 避免前端用旧缓存 stats 自算解锁状态、与后端 medal_meta 打架。
+ * 定义已抽到 utils/medals.js（单点）：解锁仪式要在多页播，各页面各写一份必然阈值漂移
+ * （原注释就警告过「改勋章时前后端两处必须同步」）。这里只做一次合并渲染。
+ * ⚠️ 阈值必须与 server/src/controllers/userController.js 的 MEDAL_DEFS 同步。
  */
-const allMedals = computed(() => {
-  const s = userStore.stats || {}
-  const meta = s.medal_meta || {}
-  const defs = [
-    { id: 1, name: '初次登场', desc: '完成首场面试', icon: 'flag' },
-    { id: 2, name: '小试牛刀', desc: '完成 3 场面试', icon: 'zap' },
-    { id: 3, name: '渐入佳境', desc: '完成 10 场面试', icon: 'star' },
-    { id: 4, name: '三日不辍', desc: '连续练习 3 天', icon: 'check' },
-    { id: 5, name: '持之以恒', desc: '连续练习 7 天', icon: 'flame' },
-    { id: 6, name: '习惯养成', desc: '连续练习 21 天', icon: 'calendar' },
-    { id: 7, name: '百炼成钢', desc: '累计 50 场面试', icon: 'sword' },
-    { id: 8, name: '全能选手', desc: '累计作答 100 题', icon: 'trophy' },
-    { id: 9, name: '表达大师', desc: '平均分 85+', icon: 'mic' },
-    { id: 10, name: '五维均衡', desc: '五项维度均 70+', icon: 'target' },
-    { id: 11, name: '沉浸时刻', desc: '累计练习 60 分钟', icon: 'clock' }
-  ]
-  return defs.map(d => {
-    const m = meta[d.id] || {}
-    return {
-      ...d,
-      unlocked: !!m.unlocked,
-      date: m.date || null,         // 达成日期（解锁时才有）
-      progress: typeof m.progress === 'number' ? m.progress : 0
-    }
-  })
-})
+const allMedals = computed(() => buildMedals(userStore.stats))
 
 const statusBar = ref(44)
+/* 胶囊避让（真机 bug 修复，2026-10-08）：
+   status-bar 只让出了状态栏高度，**没有让出微信胶囊的区域** ——
+   而 hero 卡片紧贴状态栏下方，其右上角的「编辑资料」圆钮正好落在胶囊覆盖范围内，
+   真机上被官方胶囊盖住、点不到（用户实锤：「和那两个官方自带的东西重合」）。
+   项目其他自定义导航页（首页/统计/历史/面试页）都已用 getMenuButtonBoundingClientRect
+   算出 capsuleGap 并 paddingRight 避让，只有本页漏了 —— 这里补上同一套逻辑。
+   垂直方向：胶囊底边可能低于状态栏底边，hero 顶行需要再让出这段差值，
+   否则标题与按钮仍会被胶囊纵向覆盖。 */
+const capsuleGap = ref(96)
+const capsuleExtraTop = ref(0)
 try {
   const win = typeof uni.getWindowInfo === 'function' ? uni.getWindowInfo() : uni.getSystemInfoSync()
   statusBar.value = win.statusBarHeight || 44
-} catch (e) {}
+  const rect = typeof uni.getMenuButtonBoundingClientRect === 'function'
+    ? uni.getMenuButtonBoundingClientRect()
+    : null
+  if (rect && rect.width > 0 && win.windowWidth) {
+    // 胶囊左侧留白 + 14px 呼吸（与首页/面试页同一公式，保证全站观感一致）
+    capsuleGap.value = win.windowWidth - rect.left + 14
+    /* 垂直：胶囊底边相对状态栏底边多出的部分。
+       卡片自身还有 padding-top（30rpx ≈ 15px），所以只需补足超出卡片上内边距的那部分，
+       避免把卡片撑得过高。 */
+    const cardPadTopPx = 15
+    const extra = (rect.bottom || 0) - statusBar.value - cardPadTopPx
+    if (extra > 0) capsuleExtraTop.value = Math.ceil(extra)
+  }
+} catch (e) { /* 取不到时用安全默认值 */ }
+
+// hero 顶部标题行：右侧避开胶囊水平区，顶部补足胶囊纵向超出量
+const heroTopStyle = computed(() => ({
+  paddingRight: capsuleGap.value + 'px',
+  paddingTop: capsuleExtraTop.value + 'px'
+}))
 
 const effectiveAvatar = computed(() => {
   if (avatarError.value) return ''
@@ -323,15 +334,23 @@ const practiceDuration = computed(() => {
 })
 
 /* 平均分的数值形态：仅供进度条与「距下一档」计算使用。
- * average_score 为 0/缺失时算 null，绝不显示「0 分 D 级」——那是系统在骂人。 */
+ *
+ * 2026-10-08 口径调整：**未作答的场次按 0 分计入平均**（用户决策），
+ * 于是「真的考了 0 分」与「一场都没考」的 average_score 都是 0。
+ * 判据改用 `scored_interview_count`（参与统计的场次）区分两者：
+ *   · 没参与过 → 显示「—」（不能说用户没做过的事）
+ *   · 参与过但 0 分 → 如实显示 0 分，文案给下一步动作而不是责备
+ * （旧判据 `s > 0` 会把「做了 11 场但都没答」的用户说成「开始你的第一次」，与统计页矛盾。） */
 const avgNum = computed(() => {
   const s = userStore.stats?.average_score
-  return typeof s === 'number' && s > 0 ? s : null
+  if (typeof s !== 'number') return null
+  const counted = Number(userStore.stats?.scored_interview_count) || 0
+  return counted > 0 ? s : null
 })
 const avgScore = computed(() => (avgNum.value === null ? '—' : avgNum.value))
 const gradeText = computed(() => {
-  const s = userStore.stats?.average_score
-  if (!s || Number.isNaN(s)) return '—'
+  if (avgNum.value === null) return '—'
+  const s = avgNum.value
   if (s >= 90) return 'S'
   if (s >= 80) return 'A'
   if (s >= 70) return 'B'
@@ -339,11 +358,12 @@ const gradeText = computed(() => {
   return 'D'
 })
 const gradeDesc = computed(() => {
-  const s = userStore.stats?.average_score
-  if (!s) return '开始你的第一次'
+  if (avgNum.value === null) return '开始你的第一次'
+  const s = avgNum.value
   if (s >= 90) return '面霸级别，再接再厉'
   if (s >= 80) return '表现出色'
   if (s >= 70) return '稳步提升中'
+  if (s <= 0) return '完整作答一题即可获得评分'
   return '继续努力'
 })
 /* 段位副行：有分时给「距 X 级还差 Y 分」的目标感（口径与统计页一致）；
@@ -377,63 +397,15 @@ const nextMedalHint = computed(() => {
   return `下一枚 · ${next.name} — ${next.desc}`
 })
 
-/* ===== 解锁仪式：新解锁检测 =====
- * 思路：把「当前已解锁的 id 集合」与「本地已看过（medalSeen）的 id 集合」做 diff，
- * 差集就是这次该播仪式的勋章。medalSeen 在首次拿到 stats 后写入，
- * 所以老用户升级到本版本后只会看到一次「补发」，之后每枚都按达成时机单独播。
- */
-const SEEN_KEY = 'medalSeen'
-const ceremonyQueue = ref([])
-const ceremonyRef = ref(null)
-
-const loadSeenIds = () => {
-  try {
-    const v = uni.getStorageSync(SEEN_KEY)
-    return Array.isArray(v) ? v.filter(id => typeof id === 'number') : []
-  } catch (e) { return [] }
-}
-const saveSeenIds = (ids) => {
-  try { uni.setStorageSync(SEEN_KEY, ids) } catch (e) {}
-}
-
-// 取 stats 之后调。返回新增解锁的勋章队列（可能为空）。
-const detectNewUnlocks = () => {
-  const unlocked = allMedals.value.filter(m => m.unlocked)
-  if (unlocked.length === 0) return []
-  const seen = loadSeenIds()
-  const seenSet = new Set(seen)
-  const fresh = unlocked.filter(m => !seenSet.has(m.id))
-  // 无论用户是否看完，都先把「已解锁」整体落盘：
-  // 半路退出小程序也不会下次重复弹同一批。
-  saveSeenIds(unlocked.map(m => m.id))
-
-  // 老用户升级到本版本会一次性「补发」所有新达成的勋章（seen 为空 + 已解锁多枚）。
-  // 一次连播四五枚太吵；补发最多播 3 枚，其余静默标记已解锁——
-  // 勋章墙上照样点亮，只是不播仪式。真新用户逐枚达成不受影响（一次最多解锁 1-2 枚）。
-  const isFirstVisit = seen.length === 0
-  if (isFirstVisit && fresh.length > 3) return fresh.slice(0, 3)
-  return fresh
-}
-
-const checkAndPlayCeremony = () => {
-  const fresh = detectNewUnlocks()
-  if (fresh.length === 0) return
-  ceremonyQueue.value = fresh.map(m => ({
-    name: m.name,
-    desc: m.desc,
-    icon: m.icon,
-    iconWhite: `${m.icon}-white`
-  }))
-  // 下一帧再 play：queue 是新赋值的，组件需要先渲染出新队列再驱动动画。
-  setTimeout(() => ceremonyRef.value && ceremonyRef.value.play(0), 50)
-}
-
-/* 队列要等遮罩淡出后再清：同步清空会让组件的 current 变成空对象，
-   勋章名称/描述在 0.24s 退场动画过程中就已经消失——
-   观感是「文案先没了，黑罩子才慢慢退」，很出戏。 */
-const onCeremonyFinish = () => {
-  setTimeout(() => { ceremonyQueue.value = [] }, 320)
-}
+/* ===== 解锁仪式（2026-10-08 全局化后本页只剩展示职责）=====
+ * 检测与队列已抽到 store/modules/medal.js + components/medal-ceremony-host：
+ *   检测挂在 userStore.fetchStats 内部 —— 任何页面（首页/统计/我的/报告…）
+ *   拉到最新 stats 都会自动检测并抛出仪式，不再依赖「用户主动打开我的页」。
+ *   旧实现把检测写在本页 onShow，导致用户做完面试在报告页看不到任何反馈。
+ * 本页此前自带的 SEEN_KEY / loadSeenIds / saveSeenIds / detectNewUnlocks /
+ * checkAndPlayCeremony / onCeremonyFinish / ceremonyQueue 全部删除（单一实现）。
+ * 保留 onBackPress：仪式进行中按系统返回键应推进队列而不是退页 ——
+ * 这是【页面级】生命周期，写在子组件里不生效。 */
 
 /* 勋章详情：点击展柜卡片升起底部抽屉。
    展示中的卡片可能是解锁也可能锁定，两副面孔由组件内部按状态切换。 */
@@ -444,11 +416,8 @@ const onMedalTap = (m) => {
   medalDetailVisible.value = true
 }
 const onMedalDetailClose = () => { medalDetailVisible.value = false }
-/* 仪式进行中时，系统返回键应当推进队列/关闭仪式，而不是退出页面。
-   onBackPress 是【页面级】生命周期，写在 medal-unlock 子组件里不生效
-   （上一版就是那么写的，所以仪式中按返回直接退页了）。 */
 onBackPress(() => {
-  if (ceremonyRef.value && ceremonyRef.value.active) {
+  if (ceremonyRef.value && ceremonyRef.value.isActive()) {
     ceremonyRef.value.onTap()
     return true
   }
@@ -500,13 +469,15 @@ const onLogout = () => {
 }
 
 onMounted(() => {})
+/* 只需拉最新 stats：成就检测已挂在 userStore.fetchStats 内部（全局化），
+   仪式由本页的 <medal-ceremony-host :visible="pageVisible"> 播。
+   pageVisible 让后台页不抢播（详见宿主组件注释）。 */
 onShow(() => {
+  pageVisible.value = true
   if (!userStore.isLoggedIn) return
-  // 必须等 stats 拉回来再判解锁，否则用的是旧缓存，会漏掉刚刚达成的勋章。
-  userStore.fetchStats()
-    .then(() => checkAndPlayCeremony())
-    .catch(() => {})
+  userStore.fetchStats().catch(() => {})
 })
+onHide(() => { pageVisible.value = false })
 </script>
 
 <style lang="scss" scoped>

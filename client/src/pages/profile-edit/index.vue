@@ -454,9 +454,14 @@ const readAsBase64 = (filePath) => {
     filePath,
     encoding: 'base64',
     success: (fsRes) => {
-      // 后端 avatar_url 上限 750KB；base64 膨胀 ~1.37 倍，超限直接提示换图，
-      // 避免到保存时才报错让用户白选一次
-      if (fsRes.data.length > 1024 * 1024) {
+      /* 阈值必须与后端**严格一致**（P1 修复，2026-10-08）：
+         后端 userController.updateProfile 的判定是 `avatar.length > 750000` 直接 400
+         （且随后 slice(0, 500000) 兜底截断）。而这里原来卡的是 1024*1024 = 1048576 字符，
+         比后端宽 30 万字符 —— 于是 75 万~104 万之间的图会「本地通过、保存时才 400」，
+         注释里承诺的「避免到保存时才报错让用户白选一次」根本没兑现。
+         改为与后端同一个阈值（750000，含 `data:image/jpeg;base64,` 前缀），
+         留一点余量取 740000，确保本地判过的图后端一定收得下。 */
+      if (fsRes.data.length > 740000) {
         uni.showToast({ title: '图片过大，请换一张或裁剪后再试', icon: 'none' })
         return
       }
@@ -465,8 +470,13 @@ const readAsBase64 = (filePath) => {
       avatarChanged.value = true
     },
     fail: () => {
-      avatarUrl.value = filePath
-      avatarChanged.value = true
+      /* 读文件失败时绝不能把本地临时路径当 avatar_url（P1 修复，2026-10-08）：
+         `wxfile://tmp_xxx` / `http://tmp/xxx` 这类路径只有本机当前会话能访问，
+         提交给后端会被 magic bytes 校验拒掉（400：格式与内容不符），
+         而且用户直到点保存才会看到失败 —— 选图动作白做一次。
+         正确做法：提示失败 + 不标记 changed，让用户重选（宁可明确失败，不要假装成功）。 */
+      uni.showToast({ title: '读取图片失败，请重新选择', icon: 'none' })
+      avatarChanged.value = false
     }
   })
 }

@@ -9,7 +9,12 @@
 </template>
 
 <script setup>
-defineProps({ icon: { type: String, default: '' }, text: { type: String, default: '暂无数据' } })
+/* 只保留 text：原先还有一个 `icon` prop，但模板里图片路径是硬编码的
+   （/static/ip_mianba_smile.png，面霸君 IP 是全站固定的空态形象），
+   icon 从未被任何一行代码读取 —— 一个「声明了却永远无效」的 prop 会骗人：
+   调用方传了以为生效、review 时以为该能力已支持。P2 清理，直接删掉。
+   （现网 4 个调用点都没传 icon，删除无兼容影响。） */
+defineProps({ text: { type: String, default: '暂无数据' } })
 </script>
 
 <style lang="scss" scoped>

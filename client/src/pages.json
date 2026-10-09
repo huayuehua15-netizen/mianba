@@ -110,6 +110,7 @@
       "empty-state": "/components/empty-state/empty-state",
       "interview-card": "/components/interview-card/interview-card",
       "loading-overlay": "/components/loading-overlay/loading-overlay",
+      "medal-ceremony-host": "/components/medal-ceremony-host/medal-ceremony-host",
       "medal-detail": "/components/medal-detail/medal-detail",
       "medal-unlock": "/components/medal-unlock/medal-unlock",
       "score-radar": "/components/score-radar/score-radar",

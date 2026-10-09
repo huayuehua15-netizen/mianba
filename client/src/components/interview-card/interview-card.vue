@@ -28,10 +28,14 @@
 
 <script setup>
 import { computed } from 'vue'
+import { formatDate } from '@/utils/format'
 const props = defineProps({ data: { type: Object, required: true } })
 defineEmits(['click'])
 const statusText = computed(() => ({ completed: '已完成', in_progress: '进行中', interrupted: '已中断' }[props.data.status] || props.data.status))
-const formatTime = (d) => d ? new Date(d).toLocaleDateString('zh-CN') : ''
+/* 日期统一走 utils/format 的手写补零实现（P2 修复）：
+   旧实现用 `toLocaleDateString('zh-CN')`，与 history 页的 `toLocaleDateString()`
+   格式不同且平台相关（同一字段换机型会变样）。 */
+const formatTime = (d) => formatDate(d)
 </script>
 
 <style lang="scss" scoped>

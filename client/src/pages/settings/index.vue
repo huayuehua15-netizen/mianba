@@ -36,7 +36,11 @@
                 <view class="row-icon"><image class="row-icon-img" :src="ICONS.type" mode="aspectFit" /></view>
                 <view class="menu-text-wrap">
                   <text class="menu-text">对话字号</text>
-                  <text class="menu-desc">影响面试页题目与回答的文字大小</text>
+                  <!-- 说清生效范围（用户真机反馈「调大了没反应」）：
+                       本设置**只作用于面试页的题目与回答气泡**，其他页面字号固定。
+                       原文案「影响面试页题目与回答的文字大小」方向对但不够醒目，
+                       用户容易理解成全局字号 —— 在当前设置页看不到变化就以为坏了。 -->
+                  <text class="menu-desc">仅作用于「面试进行中」页的题目与回答文字，其他页面字号固定</text>
                 </view>
               </view>
               <view class="font-options">
@@ -360,7 +364,20 @@ const clearCache = () => {
     success: (res) => {
       if (!res.confirm) return
       try {
-        const safeKeys = ['token', 'userInfo', 'voiceBroadcast', 'haptic', 'fontSize', 'keepProgress', 'current_custom_questions', 'custom_questions', 'mianba_privacy_agreed', 'interview_progress', 'wxUserInfo', 'lastTtsVoice', 'medalSeen']
+        /* safeKeys = 「清缓存不该动的东西」白名单（P2 修复，2026-10-08）。
+           `mianba_logged_out` 必须在内：它是「用户主动退出登录」的意愿标记
+           （store/modules/user.js），不在白名单就会被清掉 → wxLogin(false) 的
+           「已退出则拒绝静默重登」守卫失效 → **下次冷启动自动重新登录**。
+           用户点过「确定退出当前账号吗」再清一次缓存，退出状态就被静默撤销了，
+           而本弹窗文案承诺的是「不影响登录态」——它确实没删 token，但删掉了比 token
+           更关键的意愿标记，等于承诺没兑现。
+           api_base_url 也一并保护：它是联调用的后端地址覆盖，属开发态配置。 */
+        const safeKeys = [
+          'token', 'userInfo', 'voiceBroadcast', 'haptic', 'fontSize', 'keepProgress',
+          'current_custom_questions', 'custom_questions', 'mianba_privacy_agreed',
+          'interview_progress', 'wxUserInfo', 'lastTtsVoice', 'medalSeen',
+          'mianba_logged_out', 'api_base_url'
+        ]
         const info = uni.getStorageInfoSync()
         ;(info.keys || []).forEach(k => {
           if (!safeKeys.includes(k)) { try { uni.removeStorageSync(k) } catch (e) {} }

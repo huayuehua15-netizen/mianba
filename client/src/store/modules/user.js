@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia'
 import { login as apiLogin, getUserStats, updateProfile } from '@/api/user'
+import { useMedalStore } from '@/store/modules/medal'
 
 // 并发去重：多个页面同时触发登录时，共享同一次请求，避免重复 wx.login / 重复建号
 let loginPromise = null
@@ -121,8 +122,16 @@ export const useUserStore = defineStore('user', {
       }
       this._statsExpireAt = now + 2000
       const p = (async () => {
+        let ok = false
         try {
           this.stats = await getUserStats()
+          ok = true
+          /* 成就解锁检测挂在这里：任何页面拉到最新 stats 都会立刻检测并抛出仪式，
+             不再依赖「用户主动打开我的页」。
+             旧实现的检测写在 pages/profile 的 onShow 里，导致做完面试在报告页
+             看不到任何反馈，要等哪天点开「我的」才补播 —— 成就的价值就是达成瞬间的反馈。
+             检测是幂等的（前端 seen 集合与后端 unlocked 做 diff），重复调用无副作用。 */
+          try { useMedalStore().detect(this.stats) } catch (e) { /* 勋章检测失败不能影响 stats */ }
         } catch (e) {
           // 401：token 无效/过期，清掉登录态；下次 onLaunch 会重新走 wxLogin
           if (e && (e.code === 401 || e.statusCode === 401)) {
@@ -132,7 +141,14 @@ export const useUserStore = defineStore('user', {
             uni.removeStorageSync('userInfo')
           }
         }
-        return this.stats
+        /* 返回值语义（P1 修复，2026-10-08）：**成功才返回 stats，失败返回 null**。
+           旧实现无论成败都 `return this.stats`，于是「本次失败」会返回上一次成功的旧对象 ——
+           而消费方（stats 页）的注释明确假设「失败返回 null → 进错误态」，两者不一致导致：
+           只要本会话曾成功拉过一次，后续刷新失败都会静默展示**过期数据**
+           （例如刚做完面试回统计页刷新失败，仍显示面试前的场次与平均分，且无任何失败提示）。
+           现在 this.stats 仍保留旧缓存（其它页面直接读缓存不受影响），
+           但调用方可以用返回值区分成败。 */
+        return ok ? this.stats : null
       })()
       this._statsPromise = p
       // 失败也让窗口尽快到期，别卡住下一次正常重试

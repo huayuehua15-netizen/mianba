@@ -1,24 +1,44 @@
 <template>
-  <view
-    class="voice-btn"
-    :class="{ recording: isRecording, recognizing: isRecognizing, disabled }"
-    hover-class="hover-press"
-    @touchstart="onTouchStart"
-    @touchend="onTouchEnd"
-    @touchcancel="onTouchCancel"
-  >
-    <!-- 声波柱：语音输入的专属视觉符号（比通用麦克风图标更有辨识度，
-         且在单色体系里同样成立）。录音/识别中逐柱跳动，走 transform 合成层动画 -->
-    <view class="wave-bars">
-      <view class="wave-bar"></view>
-      <view class="wave-bar"></view>
-      <view class="wave-bar"></view>
-      <view class="wave-bar"></view>
-      <view class="wave-bar"></view>
-      <view class="wave-bar"></view>
-      <view class="wave-bar"></view>
+  <view class="voice-root">
+    <view
+      class="voice-btn"
+      :class="{ recording: isRecording, recognizing: isRecognizing, disabled }"
+      hover-class="hover-press"
+      @touchstart="onTouchStart"
+      @touchend="onTouchEnd"
+      @touchcancel="onTouchCancel"
+    >
+      <!-- 光晕：静态 radial-gradient 承担「发光」（不需要 blur），只有 transform/opacity 在动。
+           录音时整体缩放挂钩真实音量（amplitude），拿不到音量数据时退化为纯呼吸，观感仍成立。 -->
+      <view
+        v-if="isRecording || isRecognizing"
+        class="wave-halo"
+        :style="haloStyle"
+      ></view>
+
+      <!-- 声波柱：9 根竖条组成一条连续行波（相位错峰 = 整周期，见下方 CSS 注释）。
+           比通用麦克风图标有辨识度，且在单色体系里同样成立。
+           两端渐隐的柱体让峰值自带「发光」感——不用 blur 也不用调 box-shadow。 -->
+      <view class="wave-bars">
+        <view
+          v-for="(h, i) in waveBars"
+          :key="i"
+          class="wave-bar"
+          :class="'wb' + (i + 1)"
+          :style="{ height: h + 'rpx' }"
+        ></view>
+      </view>
+      <text class="text">{{ statusText }}</text>
+
+      <!-- 录音时长 + 60s 进度发丝（scaleX 生长，不触发 layout）。
+           旧实现只有文字倒计时，用户看不出「离上限还有多久」。 -->
+      <template v-if="isRecording && recordSeconds > 0">
+        <text class="wave-timer">{{ recordTimeText }}</text>
+        <view class="wave-track">
+          <view class="wave-track-fill" :style="{ transform: `scaleX(${recordProgress})` }"></view>
+        </view>
+      </template>
     </view>
-    <text class="text">{{ statusText }}</text>
   </view>
 </template>
 
@@ -30,12 +50,54 @@ import { requestAsr } from '@/api/asr'
 const props = defineProps({
   disabled: { type: Boolean, default: false }
 })
+/* 识别结果只通过 emit('result') 交给页面 —— 由页面把文字填进它自己的输入框。
+   本组件刻意**不自带输入/校对 UI**：输入框页面本来就有，再造一层必然重复且碍事。 */
 const emit = defineEmits(['result', 'start', 'end', 'recognizing', 'error'])
-
 const isRecording = ref(false)
 const isRecognizing = ref(false)
 let recorder = null
 let cancelled = false
+
+/* ===== 全局单例录音器的「活跃实例」守卫（P1 修复，2026-10-08）=====
+ * 根因：`uni.getRecorderManager()` 返回的是**全局唯一实例**（微信语义），
+ * 而 `recorder` 只是本组件实例的局部变量 —— `if (recorder) return recorder`
+ * 只挡得住「同一实例内重复注册」，挡不住「两个页面各注册一份」。
+ * 本项目真实可达：面试页与快速练习页都用 <voice-button>，用户面试完退出、
+ * 进快速练习页录音时，录音器上**同时挂着已卸载的面试页实例的 onStop 闭包**；
+ * 该闭包会 emit('end')（对着已卸载组件）并调用 recognizeFile() →
+ * **多发一次属于幽灵页面的 /asr 上传**（base64 音频最大 1.3MB），
+ * 错误提示也会弹到错误的页面上。
+ *
+ * 修法（双保险，不依赖基础库版本）：
+ *   ① 卸载时 feature-detect 调 off* 真正摘掉监听（基础库不支持则跳过，不报错）；
+ *   ② 模块级「活跃实例」守卫：每个实例领一个自增 id，卸载时清空；
+ *      所有录音器回调先校验自己仍是活跃实例，否则直接 return ——
+ *      即使 ① 不可用（老基础库无 off*），陈旧闭包也不会再发请求。 */
+let instanceSeq = 0
+let activeInstanceId = 0
+// 本实例注册到全局录音器上的具名回调，供 onUnmounted 精确注销
+let recorderHandlers = null
+/* ===== 手势 / 录音器状态机（2026-10-08 真机 bug 修复）=====
+ * 旧实现的致命缺陷：onTouchStart 是 async（先 await 隐私 + 麦克风授权），
+ * isRecording 只在 await 之后才置 true。首次使用弹系统隐私/授权弹窗时，
+ * 弹窗会抢断触摸流 —— touchend 根本不会派发，等授权返回后代码才 start()，
+ * 于是「松手」这件事在代码里不存在，没人调 stop()，录音器一路录到 60s 上限。
+ * 这台孤儿录音随后占住录音器：第二次按下时 start() 是 no-op（已在录音中），
+ * 本次手势什么都录不到 → 用户看到的「语音识别不可用」。
+ *
+ * 修法：stop 不再依赖瞬时布尔量，而是绑到录音器生命周期 + 手势序号上：
+ *   - runToken：每次触摸 +1。异步授权回来后先校验代际，过期就整个放弃（不再 start）。
+ *   - pressed：手指是否还按着（触摸开始置位、结束/取消清除）。
+ *   - onStart 回调里补 stop：若录音器真正开录时手指已经松开 → 立即 stop 收尾，
+ *     绝不留孤儿录音。
+ *   - 每次手势开局先强制收尾上一台残留录音、并重置 cancelled，
+ *     避免把上一轮的取消意图/残留录音算到这一次头上。
+ * 为什么不用「按住了才录」的乐观写法：拿不到录音器真实状态，只有 onStart 是事实。 */
+let pressed = false
+let runToken = 0
+let probeTimer = null
+// isRecognizing 的同步镜像：超时兜底这条路径越少依赖响应式系统越可靠
+let recognizing = false
 // 录音计时：60s 上限的最后 10 秒给出倒计时，50s 时震动提醒一次，
 // 避免用户说到一半被无预警掐断（60s 上限来自 ASR 上传体积约束）
 const recordSeconds = ref(0)
@@ -66,6 +128,136 @@ const statusText = computed(() => {
   return '按住说话'
 })
 
+/* ===== 声波动效（2026-10-08 升级）=====
+ * 旧实现的问题不是「形态」而是「驱动方式」，且有一个数学错误：
+ *   7 根柱、每根 animation-delay 错开 0.1s、周期却取 0.9s
+ *   → 相位跨度 0.1×7 = 0.7s ≠ 0.9s，首尾接不上，每转一圈波前就跳变一次，
+ *     肉眼看就是「几根柱子各自乱跳」，而不是一条波在流动。
+ * 现方案：9 根柱 × 0.165s = 1.485s ≈ 周期 1.65s → 相位在整周期内闭合，波前无缝。
+ * 另外两条观感要点：
+ *   ① 不对称包络：人声本就是「快起慢落」，对称 sine 呼吸必然显得机械（像 loading）
+ *   ② 柱体两端渐隐（中段实、两端透明）：峰值自带发光感，且避开 blur / box-shadow 动画
+ * 全程只用 transform + opacity（合成层动画），不触发 layout/paint，也不动 box-shadow 参数。 */
+const WAVE_HEIGHT_RPX = 8   // 柱高步长：3/4/5/6/7 → 最高 56rpx
+const waveBars = computed(() => {
+  // 高度轮廓：中间高、两侧低。最高 56rpx × 峰值 scaleY 1.3 = 72.8rpx < 按钮 76rpx，
+  // 所以录音行波冲到峰值也不会被裁掉（按钮加了 overflow:hidden 收束光晕，这条必须守住）
+  const c = [3, 4, 5, 6, 7, 6, 5, 4, 3]
+  return c.map((n) => n * WAVE_HEIGHT_RPX)
+})
+
+/* 记录时长/进度：直接复用已有的 recordSeconds ticker，不额外起定时器 */
+const recordTimeText = computed(() => {
+  const s = recordSeconds.value
+  return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`
+})
+const recordProgress = computed(() => {
+  const p = recordSeconds.value / 60
+  return p > 1 ? 1 : (p < 0.02 ? 0.02 : p)
+})
+
+/* ===== 真实音量（可选增强）=====
+ * 微信 onFrameRecorded 的 frameBuffer 是 **mp3 字节流**（文档：frameSize「暂仅支持 mp3、pcm」），
+ * 不是 PCM，所以这里不可能算出严格的 RMS —— 这一点必须诚实：
+ * 我们做的是「帧能量代理指标」：定位 mp3 帧同步头 → 取该帧的 side info 首字节
+ * （global_gain 的高位，数值越小代表该帧越响）→ 取反归一化。
+ * 它是**单调相关**而非精确值，够用来驱动「光晕随说话变亮/变大」这类整体律动；
+ * 一旦测得不敏感（人声动态范围被压平），用方差门控自动放弃，退回纯 CSS 呼吸，
+ * 绝不会出现「说话没反应」的死态。音源与动画解耦：动画只吃一个 0~1 的 amplitude。
+ * 性能：回调 ≈8 次/秒（frameSize 4KB），只在本地算数字，**不用 setData 驱动帧**。
+ */
+const rafAmplitude = ref(0)          // 已平滑的 0~1 音量
+const liveAmpActive = ref(false)     // 代理指标是否被判定为有效
+let rawAmp = 0        // 瞬时值（attack 快）
+let smoothAmp = 0     // 平滑值（release 慢）
+let ampMin = 1, ampMax = 0, ampSamples = 0
+let ampTimer = null
+
+// mp3 帧同步头 → 该帧的「响度代理」。返回 0~1，找不到帧返回 null
+const frameLoudness = (buf) => {
+  const u8 = new Uint8Array(buf)
+  for (let i = 0; i + 4 < u8.length; i++) {
+    if (u8[i] !== 0xff || (u8[i + 1] & 0xe0) !== 0xe0) continue
+    const mode = (u8[i + 3] >> 6) & 0x03      // 3b11 = 单声道
+    const idx = mode === 3 ? i + 4 : i + 5    // 立体声有 2 字节 CRC 位，跳过
+    if (idx >= u8.length) break
+    // side info 首字节高 4 位是 global_gain 的高位：值越小 → 该帧越响
+    const gain = (u8[idx] >> 4) & 0x0f
+    return 1 - gain / 15
+  }
+  return null
+}
+
+const feedAmplitude = (v) => {
+  if (v == null) return
+  rawAmp = v
+  // 快 attack / 慢 release —— 与 CSS 包络同一套逻辑，观感才统一
+  smoothAmp += (rawAmp - smoothAmp) * (rawAmp > smoothAmp ? 0.5 : 0.12)
+  ampMin = Math.min(ampMin, smoothAmp)
+  ampMax = Math.max(ampMax, smoothAmp)
+  ampSamples++
+  // 采样够多但动态范围仍然很窄 → 代理指标没意义，放弃实时联动（退回纯 CSS 呼吸）
+  if (ampSamples === 60 && ampMax - ampMin < 0.08) {
+    liveAmpActive.value = false
+    stopAmpTicker()
+  }
+  if (ampSamples < 12) return   // 前几帧回调可能为空，先不点亮，避免闪一下
+  if (!liveAmpActive.value && ampMax - ampMin >= 0.08) liveAmpActive.value = true
+}
+
+const stopAmpTicker = () => {
+  if (ampTimer) { clearInterval(ampTimer); ampTimer = null }
+}
+// 以 ~12Hz 把平滑后的音量刷进 ref（不再高频：ref 更新会走 setData）
+const startAmpTicker = () => {
+  stopAmpTicker()
+  ampTimer = setInterval(() => {
+    if (!isRecording.value) { stopAmpTicker(); return }
+    rafAmplitude.value = Math.max(0, Math.min(1, smoothAmp))
+    // 安静时缓慢回落到基线，避免光晕「卡在很亮」
+    smoothAmp *= 0.86
+  }, 80)
+}
+
+const resetAmplitude = () => {
+  stopAmpTicker()
+  rawAmp = 0; smoothAmp = 0
+  ampMin = 1; ampMax = 0; ampSamples = 0
+  rafAmplitude.value = 0
+  liveAmpActive.value = false
+}
+
+/* 光晕样式：有真实音量时跟随音量缩放/提亮；没有时只靠 CSS 呼吸（radial-gradient 本身够软）。
+   只绑 2 个元素、每 80ms 一次、消息体极小，不会成为性能负担。 */
+const haloStyle = computed(() => {
+  if (!liveAmpActive.value) return {}
+  const a = rafAmplitude.value
+  return {
+    opacity: String(0.45 + a * 0.55),
+    transform: `scale(${1 + a * 0.28})`
+  }
+})
+
+/* 语音作答兜底超时：真机异常（录音器不回调 / 识别请求悬挂）时 UI 不能被永久锁死
+   —— 旧实现没有这层，一旦卡住只能杀进程重进。两条兜底互相独立：
+     · 录音上限 60s，给 75s：超过说明录音器根本没在回调
+     · 识别上传 30s 超时，给 35s：超过说明 request 没走到 settle */
+const clearProbe = () => {
+  if (probeTimer) { clearTimeout(probeTimer); probeTimer = null }
+}
+const armProbe = (ms, msg) => {
+  clearProbe()
+  probeTimer = setTimeout(() => {
+    probeTimer = null
+    if (!isRecording.value && !recognizing) return
+    isRecording.value = false
+    isRecognizing.value = false
+    recognizing = false
+    stopRecordTicker()
+    emit('error', { errMsg: msg })
+  }, ms)
+}
+
 /* ===== 语音输入：原生录音 → base64 → 服务端百炼 qwen3-asr-flash 识别 =====
  * 为什么不用微信同声传译插件：该插件仅对企业主体开放，个人主体在插件管理
  * 添加时直接被拒（「主体类型不符合要求」），连提审都会被驳回。
@@ -74,22 +266,72 @@ const statusText = computed(() => {
 
 const getRecorder = () => {
   if (recorder) return recorder
+  // 领取本实例的活跃号：之后所有回调都要先确认自己仍是「当前活跃实例」
+  const myId = ++instanceSeq
+  activeInstanceId = myId
+  const isActiveInstance = () => activeInstanceId === myId
+
   recorder = uni.getRecorderManager()
-  recorder.onStop((res) => {
+  // 把回调函数存成具名引用，卸载时才能精确 off（匿名函数无法注销）
+  const handleStart = () => {
+    if (!isActiveInstance()) return
+    /* onStart 是「录音真的开始了」的唯一权威信号。
+       关键：如果录音真正开始时手指已经松开（onTouchEnd 因 start 尚未发生而没能 stop），
+       这里立刻补一次 stop —— 旧实现正是漏了这一步，留下录满 60s 的孤儿录音。 */
+    if (!pressed) {
+      try { recorder.stop() } catch (e) { /* 已停止/未在录时忽略 */ }
+      return
+    }
+    armProbe(75000, '录音没有正常结束，请重试')
+  }
+  const handleFrame = (res) => {
+    if (!isActiveInstance()) return
+    try {
+      const buf = res && res.frameBuffer
+      if (!buf || !buf.byteLength) return
+      feedAmplitude(frameLoudness(buf))
+    } catch (e) { /* 音量分析失败不影响录音 */ }
+  }
+  const handleStop = (res) => {
+    if (!isActiveInstance()) return
     isRecording.value = false
     stopRecordTicker()
+    resetAmplitude()
     emit('end')
     // 手指滑出按钮取消：丢弃录音不发识别
-    if (cancelled) { cancelled = false; return }
+    if (cancelled) { cancelled = false; clearProbe(); return }
     const path = res?.tempFilePath
-    if (!path) { emit('error', { errMsg: '录音失败，请重试' }); return }
+    if (!path) { clearProbe(); emit('error', { errMsg: '录音失败，请重试' }); return }
     recognizeFile(path)
-  })
-  recorder.onError(() => {
+  }
+  const handleError = (e) => {
+    if (!isActiveInstance()) return
+    // 不要先把 isRecording 清掉再判断：旧实现无条件 emit error，用户在录音态里
+    // 会突然弹「录音失败，请检查麦克风权限」（授权/参数类错误也会走到这里）
+    const wasActive = isRecording.value
     isRecording.value = false
     stopRecordTicker()
-    emit('error', { errMsg: '录音失败，请检查麦克风权限' })
-  })
+    resetAmplitude()
+    clearProbe()
+    // 代理层已「收尾」过的残留录音报错（非本次手势）不需要打扰用户
+    if (!wasActive && !pressed) return
+    emit('error', { errMsg: (e && e.errMsg) || '录音失败，请检查麦克风权限' })
+  }
+
+  recorder.onStart(handleStart)
+  /* 帧回调：驱动真实音量光晕（可选增强）。
+     必须容错——低版本基础库没有 onFrameRecorded，frameBuffer 也可能为空
+     （真机前若干帧就是空的），任何异常都不能影响录音本身。 */
+  try {
+    if (typeof recorder.onFrameRecorded === 'function') {
+      recorder.onFrameRecorded(handleFrame)
+    }
+  } catch (e) { /* 不支持则只走纯 CSS 呼吸 */ }
+  recorder.onStop(handleStop)
+  recorder.onError(handleError)
+
+  // 记下来供 onUnmounted 精确注销
+  recorderHandlers = { handleStart, handleFrame, handleStop, handleError }
   return recorder
 }
 
@@ -119,51 +361,89 @@ const ensureRecordScope = () => new Promise((resolve) => {
   })
 })
 
-const recognizeFile = (filePath) => {
-  isRecognizing.value = true
+// 读录音文件为 base64（Promise 化：旧实现在 success 里挂 async，异常会逃过 catch，
+// isRecognizing 可能永久为 true —— 那样按钮会一直按不动）
+const readAsBase64 = (filePath) => new Promise((resolve, reject) => {
   uni.getFileSystemManager().readFile({
     filePath,
     encoding: 'base64',
-    success: async (fsRes) => {
-      try {
-        const res = await requestAsr(fsRes.data, 'audio/mp3')
-        isRecognizing.value = false
-        if (res && res.text) {
-          emit('result', { text: res.text })
-        } else {
-          emit('error', { errMsg: '没有听清你说的话，请再试一次' })
-        }
-      } catch (e) {
-        isRecognizing.value = false
-        emit('error', { errMsg: e?.message || '语音识别失败，请重试' })
-      }
-    },
-    fail: () => {
-      isRecognizing.value = false
-      emit('error', { errMsg: '录音文件读取失败' })
-    }
+    success: (res) => resolve(res?.data || ''),
+    fail: (err) => reject(new Error((err && err.errMsg) || '录音文件读取失败'))
   })
+})
+
+const recognizeFile = async (filePath) => {
+  isRecognizing.value = true
+  recognizing = true
+  armProbe(35000, '语音识别超时，请重试')
+  try {
+    const data = await readAsBase64(filePath)
+    if (!data) throw new Error('录音文件读取失败')
+    const res = await requestAsr(data, 'audio/mpeg')
+    if (res && res.text) {
+      // 交给页面：页面把文字填进它自己的输入框（本组件不做输入/校对 UI）
+      emit('result', { text: res.text })
+    } else {
+      emit('error', { errMsg: '没有听清你说的话，请再试一次' })
+    }
+  } catch (e) {
+    emit('error', { errMsg: (e && e.message) || '语音识别失败，请重试' })
+  } finally {
+    isRecognizing.value = false
+    recognizing = false
+    clearProbe()
+  }
 }
 
 const onTouchStart = async () => {
-  if (props.disabled || isRecognizing.value) return
+  // 校对面板展开时不接受新的录音手势：先改完/重录（面板上的按钮），避免录音与编辑打架
+  if (props.disabled) return
+  if (isRecognizing.value) {
+    // 旧实现直接 return，用户只感觉「按了没反应」；明确告诉他原因
+    emit('error', { errMsg: '上一段还在识别中，请稍候' })
+    return
+  }
+  /* 本次手势取号：授权是异步的，期间用户可能已经松手甚至又按了一次。
+     只有「当前有效手势」才允许启动录音器 —— 过期手势整个放弃，不再 start()。 */
+  const token = ++runToken
+  pressed = true
+  cancelled = false
   // #ifdef MP-WEIXIN
   // 隐私合规门禁（隐私协议弹窗）+ 麦克风 scope 授权，两者都过才开始录音
   const agreed = await ensurePrivacyAuthorize('record')
-  if (!agreed) return
+  if (token !== runToken || !pressed) return
+  if (!agreed) { emit('error', { errMsg: '需要同意隐私授权才能语音作答' }); return }
   const scoped = await ensureRecordScope()
+  if (token !== runToken || !pressed) return
   if (!scoped) {
     emit('error', { errMsg: '需要授权麦克风才能语音作答' })
     return
   }
-  cancelled = false
+  // 上一轮若留下未收尾的录音（异常路径），先强制结束，避免 start 变成 no-op
+  if (isRecording.value) { try { recorder && recorder.stop() } catch (e) { /* 忽略 */ } }
   isRecording.value = true
   emit('start')
   // 震动跟随设置页「震动反馈」开关（默认开）
   const hp = uni.getStorageSync('haptic')
   const hapticOn = (hp === '' || hp === null || hp === undefined) ? true : !!hp
   if (hapticOn) uni.vibrateShort({ type: 'light' })
-  getRecorder().start({ duration: 60000, format: 'mp3', sampleRate: 16000, encodeBitRate: 96000 })
+  try {
+    // frameSize 是 onFrameRecorded 回调的开关（不传就完全不回调）。
+    // 4KB ≈ 每 8 次/秒一个回调，足够驱动光晕律动，又不会给录音线程压力。
+    getRecorder().start({
+      duration: 60000,
+      format: 'mp3',
+      sampleRate: 16000,
+      encodeBitRate: 96000,
+      frameSize: 4
+    })
+  } catch (e) {
+    isRecording.value = false
+    emit('error', { errMsg: (e && (e.errMsg || e.message)) || '录音启动失败，请重试' })
+    return
+  }
+  resetAmplitude()
+  startAmpTicker()
   startRecordTicker()
   // #endif
   // #ifndef MP-WEIXIN
@@ -173,6 +453,11 @@ const onTouchStart = async () => {
 }
 
 const onTouchEnd = () => {
+  /* 先摘掉「按着」状态，再决定要不要 stop。
+     注意顺序：pressed=false 之后若录音器还没真正开录，onStart 回调会看到
+     pressed=false 并立刻补一次 stop —— 这条路径专门兜「松手早于 start」，
+     也就是旧实现漏掉、导致录音器录满 60s 的那个洞。 */
+  pressed = false
   if (!isRecording.value) return
   // #ifdef MP-WEIXIN
   if (recorder) recorder.stop()
@@ -180,10 +465,12 @@ const onTouchEnd = () => {
 }
 
 const onTouchCancel = () => {
+  pressed = false
   if (!isRecording.value) return
   cancelled = true
   isRecording.value = false
   stopRecordTicker()
+  resetAmplitude()
   emit('end')
   // #ifdef MP-WEIXIN
   if (recorder) recorder.stop()
@@ -191,9 +478,41 @@ const onTouchCancel = () => {
 }
 
 onUnmounted(() => {
+  // 页面/组件销毁时若还在录音，必须真的停掉录音器：
+  // 录音器是全局单例，留着它会让下一次进入语音模式的第一次按下变成 no-op
+  pressed = false
+  runToken += 1
+  clearProbe()
+  // #ifdef MP-WEIXIN
+  if (isRecording.value && recorder) { try { recorder.stop() } catch (e) { /* 忽略 */ } }
+  // #endif
+  /* 注销本实例注册在全局录音器上的回调（见 getRecorder 的实例守卫注释）：
+     ① 先把自己从「活跃实例」摘掉 —— 这一步不依赖任何 API，永远生效；
+     ② 再 feature-detect 调 off*：基础库不支持时静默跳过，不会抛错。
+     两者叠加后，即使录音器上仍残留陈旧闭包，它们也会在 isActiveInstance()
+     处直接 return，不再 emit、更不会发 /asr 请求。 */
+  activeInstanceId = 0
+  if (recorder && recorderHandlers) {
+    const offs = [
+      ['offStart', 'handleStart'],
+      ['offFrameRecorded', 'handleFrame'],
+      ['offStop', 'handleStop'],
+      ['offError', 'handleError']
+    ]
+    offs.forEach(([offName, key]) => {
+      try {
+        if (typeof recorder[offName] === 'function' && recorderHandlers[key]) {
+          recorder[offName](recorderHandlers[key])
+        }
+      } catch (e) { /* 低版本基础库无 off* 或无该回调时忽略 */ }
+    })
+    recorderHandlers = null
+  }
   isRecording.value = false
   isRecognizing.value = false
+  recognizing = false
   stopRecordTicker()
+  resetAmplitude()
 })
 
 defineExpose({ isRecording })
@@ -231,6 +550,10 @@ defineExpose({ isRecording })
               border-color $motion-fast $ease-out,
               box-shadow $motion-fast $ease-out;
   box-sizing: border-box;
+  /* 收束光晕：光晕是 300rpx 的圆，按钮只有 76rpx 高 —— 不裁剪的话它会溢出到
+     输入栏灰底上（白键态尤其脏）。裁剪后光晕变成「键内柔光」，更克制也更高级。
+     代价是柱体峰值不能超过按钮高度：见 waveBars 的注释（最高 72.8rpx < 76rpx）。 */
+  overflow: hidden;
 }
 .voice-btn:active {
   transform: scale(0.985);
@@ -251,50 +574,139 @@ defineExpose({ isRecording })
   opacity: 0.4;
 }
 
-/* 声波柱：7 根竖条，宽度/间隔按按钮实际宽度配比；颜色跟随 currentColor
-   （空闲墨黑、录音白），对称透明度模拟声波从中心扩散 */
+/* ===== 声波动效 v2（2026-10-08 升级）=====
+   旧实现的数学错误：7 根柱、delay 错开 0.1s、周期取 0.9s
+   → 相位跨度 0.1×7=0.7s ≠ 0.9s，首尾接不上，每圈波前跳变一次 = 「各自乱跳」。
+   现方案：9 根柱 × 0.165s = 1.485s ≈ 周期 1.65s → 整周期相位闭合，波前无缝流动。
+   三条观感要点：
+     ① 负 delay 符号全部一致（方向不一会变成随机抖动）
+     ② 不对称包络：36% 就冲到峰值、之后缓慢回落（人声就是快 attack / 慢 release），
+        对称 sine 呼吸必然显机械
+     ③ 柱体两端渐隐：中段实、两端透明 → 峰值自带发光感，避开 blur 与 box-shadow 动画
+   全部只动 transform / opacity（合成层），不触发 layout / paint。 */
 .wave-bars {
   display: flex;
   align-items: center;
-  gap: 8rpx;
-  height: 44rpx;
+  gap: 6rpx;
+  height: 56rpx;
   flex-shrink: 0;
+  position: relative;
+  z-index: 2;
 }
 .wave-bar {
-  width: 14rpx;
+  width: 8rpx;
   border-radius: $radius-pill;
-  background: currentColor;
   transform-origin: center;
-  animation: waveBreath 2.4s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  /* 空闲：慢呼吸（3.2s），幅度只到 .72↔1 —— 按钮「活着」但不抢注意力 */
+  background: linear-gradient(to bottom,
+    rgba(26, 26, 26, 0.30) 0%,
+    #1A1A1A 45%,
+    #1A1A1A 55%,
+    rgba(26, 26, 26, 0.30) 100%);
+  animation: waveIdle 3.2s ease-in-out infinite;
 }
-.wave-bar:nth-child(1) { height: 14rpx; opacity: 0.45; animation-delay: 0s; }
-.wave-bar:nth-child(2) { height: 24rpx; opacity: 0.60; animation-delay: 0.18s; }
-.wave-bar:nth-child(3) { height: 34rpx; opacity: 0.80; animation-delay: 0.36s; }
-.wave-bar:nth-child(4) { height: 44rpx; opacity: 1;    animation-delay: 0.54s; }
-.wave-bar:nth-child(5) { height: 34rpx; opacity: 0.80; animation-delay: 0.36s; }
-.wave-bar:nth-child(6) { height: 24rpx; opacity: 0.60; animation-delay: 0.18s; }
-.wave-bar:nth-child(7) { height: 14rpx; opacity: 0.45; animation-delay: 0s; }
+/* 空闲相位：9 根 × 0.36s = 3.24s ≈ 周期 3.2s（同样闭合，只是慢） */
+.wb1 { animation-delay: 0s; }
+.wb2 { animation-delay: -0.36s; }
+.wb3 { animation-delay: -0.72s; }
+.wb4 { animation-delay: -1.08s; }
+.wb5 { animation-delay: -1.44s; }
+.wb6 { animation-delay: -1.8s; }
+.wb7 { animation-delay: -2.16s; }
+.wb8 { animation-delay: -2.52s; }
+.wb9 { animation-delay: -2.88s; }
 
-/* 录音/识别中：柱子提速、幅度拉满、透明度统一 */
+/* 录音/识别中：反转白柱 + 加速行波（1.65s），柱体换「中亮两端淡」的白色渐变 */
 .voice-btn.recording .wave-bar,
 .voice-btn.recognizing .wave-bar {
-  opacity: 1;
-  animation: waveJump 0.9s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  background: linear-gradient(to bottom,
+    rgba(255, 255, 255, 0.38) 0%,
+    #FFFFFF 42%,
+    #FFFFFF 58%,
+    rgba(255, 255, 255, 0.38) 100%);
+  animation: waveLive 1.65s cubic-bezier(0.22, 0.68, 0.28, 1) infinite;
 }
-.voice-btn.recording .wave-bar:nth-child(1),
-.voice-btn.recognizing .wave-bar:nth-child(1) { animation-delay: 0s; }
-.voice-btn.recording .wave-bar:nth-child(2),
-.voice-btn.recognizing .wave-bar:nth-child(2) { animation-delay: 0.10s; }
-.voice-btn.recording .wave-bar:nth-child(3),
-.voice-btn.recognizing .wave-bar:nth-child(3) { animation-delay: 0.20s; }
-.voice-btn.recording .wave-bar:nth-child(4),
-.voice-btn.recognizing .wave-bar:nth-child(4) { animation-delay: 0.30s; }
-.voice-btn.recording .wave-bar:nth-child(5),
-.voice-btn.recognizing .wave-bar:nth-child(5) { animation-delay: 0.20s; }
-.voice-btn.recording .wave-bar:nth-child(6),
-.voice-btn.recognizing .wave-bar:nth-child(6) { animation-delay: 0.10s; }
-.voice-btn.recording .wave-bar:nth-child(7),
-.voice-btn.recognizing .wave-bar:nth-child(7) { animation-delay: 0s; }
+/* 录音相位：9 根 × 0.165s = 1.485s ≈ 周期 1.65s → 波前无缝 */
+.voice-btn.recording .wb1, .voice-btn.recognizing .wb1 { animation-delay: -0.165s; }
+.voice-btn.recording .wb2, .voice-btn.recognizing .wb2 { animation-delay: -0.33s; }
+.voice-btn.recording .wb3, .voice-btn.recognizing .wb3 { animation-delay: -0.495s; }
+.voice-btn.recording .wb4, .voice-btn.recognizing .wb4 { animation-delay: -0.66s; }
+.voice-btn.recording .wb5, .voice-btn.recognizing .wb5 { animation-delay: -0.825s; }
+.voice-btn.recording .wb6, .voice-btn.recognizing .wb6 { animation-delay: -0.99s; }
+.voice-btn.recording .wb7, .voice-btn.recognizing .wb7 { animation-delay: -1.155s; }
+.voice-btn.recording .wb8, .voice-btn.recognizing .wb8 { animation-delay: -1.32s; }
+.voice-btn.recording .wb9, .voice-btn.recognizing .wb9 { animation-delay: -1.485s; }
+
+/* 光晕：静态 radial-gradient（alpha 收边本身就是「免费的模糊」），
+   只有 transform / opacity 在动。不用 blur、不逐帧改 box-shadow。 */
+.wave-halo {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 300rpx;
+  height: 300rpx;
+  margin: -150rpx 0 0 -150rpx;
+  border-radius: 50%;
+  background: radial-gradient(circle,
+    rgba(255, 255, 255, 0.20) 0%,
+    rgba(255, 255, 255, 0.07) 34%,
+    rgba(255, 255, 255, 0) 68%);
+  pointer-events: none;
+  z-index: 1;
+  animation: haloBreath 1.5s ease-in-out infinite;
+}
+
+/* 录音时长（mono 读数，与统计页「读数」同一语言）+ 60s 进度发丝 */
+.wave-timer {
+  position: absolute;
+  right: 22rpx;
+  top: 50%;
+  transform: translateY(-50%);
+  font-family: $font-mono;
+  font-size: 20rpx;
+  color: rgba(255, 255, 255, 0.62);
+  letter-spacing: 1rpx;
+  z-index: 2;
+}
+.wave-track {
+  position: absolute;
+  left: 24rpx;
+  right: 24rpx;
+  bottom: 10rpx;
+  height: 3rpx;
+  background: rgba(255, 255, 255, 0.14);
+  border-radius: 2rpx;
+  overflow: hidden;
+  z-index: 2;
+}
+.wave-track-fill {
+  display: block;
+  height: 100%;
+  width: 100%;
+  background: rgba(255, 255, 255, 0.70);
+  transform-origin: left;
+  /* 不写 transition：进度本来就是每秒一格，加过渡反而多出一层合成动画 */
+}
+
+/* 空闲呼吸：3.2s，振幅克制（.72↔1），透明度 .55↔.9 */
+@keyframes waveIdle {
+  0%, 100% { transform: scaleY(0.72); opacity: 0.55; }
+  50%      { transform: scaleY(1);    opacity: 0.9; }
+}
+/* 录音行波：快起慢落的不对称包络（人声包络），峰值 1.3 再回落 */
+@keyframes waveLive {
+  0%   { transform: scaleY(0.30); opacity: 0.42; }
+  14%  { transform: scaleY(0.62); opacity: 0.78; }
+  36%  { transform: scaleY(1.30); opacity: 1; }
+  56%  { transform: scaleY(0.86); opacity: 0.92; }
+  74%  { transform: scaleY(1.08); opacity: 0.97; }
+  100% { transform: scaleY(0.30); opacity: 0.42; }
+}
+/* 光晕呼吸：只动 transform/opacity，1.5s 与 1.65s 的波形成轻微拍频，避免同频机械感 */
+@keyframes haloBreath {
+  0%, 100% { transform: scale(0.88); opacity: 0.5; }
+  52%      { transform: scale(1.12); opacity: 0.95; }
+}
 
 .voice-btn .text {
   font-size: 28rpx;
@@ -303,14 +715,10 @@ defineExpose({ isRecording })
   letter-spacing: 1rpx;
 }
 
-/* 空闲呼吸：慢节奏起伏，让按钮"活着" */
-@keyframes waveBreath {
-  0%, 100% { transform: scaleY(0.72); }
-  50%      { transform: scaleY(1); }
-}
-/* 录音跳动：幅度大、节奏快 */
-@keyframes waveJump {
-  0%, 100% { transform: scaleY(0.3); }
-  50%      { transform: scaleY(1); }
-}
+/* 旧的 waveBreath / waveJump 已被 waveIdle / waveLive 取代（见上方声波动效 v2 区块）：
+   旧版那对 keyframes 就是「各自乱跳」的来源，留着只会被后续误引用，故删除。 */
+
+/* 识别结果不再由本组件展示：识别完 emit('result')，由页面把文字填进它自己的输入框。
+   旧实现这里挂了个「校对面板」（白卡 + 可编辑区 + 重录/发送键），2026-10-08 用户否决：
+   凭空多一层 UI、且自动聚焦会把键盘弹起来盖住底部 —— 输入框本来就能编辑，不该再造一个。 */
 </style>

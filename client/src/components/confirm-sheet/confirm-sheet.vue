@@ -3,7 +3,13 @@
        原生弹窗的问题：①两弹连击、体验生硬；②一段长文字不可扫读；
        ③红色确认键与 app 黑白语言脱节。
        本组件用清单式列出「会删掉什么」+ 勾选确认 + 郑重的确认按钮。 -->
-  <view v-if="visible" class="cs-mask" @click="onCancel">
+  <!-- catchtouchmove="noop"：挡住滚动穿透（P2 修复，2026-10-08）。
+       使用方 settings 页是长列表且未锁页面滚动，抽屉只盖住视觉层；真机上下滑抽屉区域时
+       touchmove 会穿透到背景页面（用户看到抽屉后面的列表在动）。
+       同项目的 day-detail-sheet 与 profile-edit 遮罩都显式加了同样的防护并留了说明，
+       本组件此前漏了。加在遮罩上安全（抽屉内部无滚动区域，
+       且不能加到祖先上否则会连带禁掉内部滚动）。 -->
+  <view v-if="visible" class="cs-mask" @click="onCancel" catchtouchmove="noop">
     <view class="cs-sheet" @click.stop>
       <view class="cs-handle"></view>
 
@@ -65,6 +71,10 @@ const onConfirm = () => {
   emit('confirm')
 }
 const onCancel = () => emit('update:visible', false)
+
+/* catchtouchmove 需要一个事件处理函数才能生效（模板里绑定在遮罩上，用于挡滚动穿透）。
+   空实现即可 —— 目的只是「吃掉」touchmove 事件不让它冒泡到背景页面。 */
+const noop = () => {}
 </script>
 
 <style lang="scss" scoped>

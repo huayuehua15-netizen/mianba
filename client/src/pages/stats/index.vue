@@ -111,7 +111,18 @@
       </view>
       <view class="card">
         <!-- 图表为 SVG 渲染（纯网页内容、无原生层），弹窗/遮罩正常覆盖，无穿透 -->
-        <score-radar :scores="radarData" show-value />
+        <score-radar v-if="radarHasData" :scores="radarData" show-value />
+        <!-- 一次有效评分都没有时不画空雷达（一圈空网格会让人以为「能力全 0」），
+             直接说明原因与下一步该做什么 -->
+        <view v-else class="radar-empty">
+          <text class="radar-empty-title">还没有有效评分</text>
+          <text class="radar-empty-desc">完成一场面试（至少作答一道正式题目）后，这里会生成你的五维能力图</text>
+        </view>
+        <!-- 样本量脚注：贴在卡片内、与图表同属一块，读作「图表注释」。
+             原先挂在卡片外右对齐，像一行飘着的孤字（2026-10-08 真机反馈）。 -->
+        <view v-if="radarHasData" class="radar-foot">
+          <text class="radar-foot-text">{{ radarSampleText }}</text>
+        </view>
       </view>
     </view>
 
@@ -227,6 +238,20 @@ const radarData = computed(() => {
   return Object.entries(stats.value.dimension_scores).map(([k, v]) => ({ name: labels[k] || k, score: v?.score ?? v }))
 })
 
+/* 雷达图基于几次「真正评估过」的**面试**（后端 dimension_sample_size）。
+   为什么必须标出来：雷达与平均分**口径故意不同**——
+   平均分把未作答的场次按 0 分计入（诚实、且防止靠不答刷分），
+   雷达只统计真正评估过的（用「没测过」去稀释「测过」会把能力说低）。
+   不标样本量的话，用户会以为雷达是拿全部场次平均出来的，数字对不上就又成了 bug。
+   ⚠️ 单位是「场面试」不是「次作答」：dimension_sample_size = 有维度分的**报告数**，
+   一份报告 = 一场面试（哪怕这场答了 3 题也只算 1）。2026-10-08 曾误写成「次有效作答」。 */
+const radarSampleSize = computed(() => Number(stats.value?.dimension_sample_size) || 0)
+const radarHasData = computed(() => radarSampleSize.value > 0)
+const radarSampleText = computed(() => {
+  const n = radarSampleSize.value
+  return n > 0 ? `基于 ${n} 场已评分面试` : ''
+})
+
 const trendOption = computed(() => {
   const trend = stats.value?.recent_trend
   if (!trend || trend.length === 0) return null
@@ -322,11 +347,17 @@ onPullDownRefresh(async () => { await loadData(true); uni.stopPullDownRefresh() 
 
 /* ===== 平均分主角卡 =====
  * 段位线：S 90 / A 80 / B 70 / C 60，与报告页、个人页的等级定义保持一致。
- * 没有报告时 average_score 为 0，不能显示「0 分 D 级」——那是系统在骂人。
- */
+ *
+ * 「有没有数据」的判据必须是 `scored_interview_count`（参与统计的场次），**不能再用 `s > 0`**：
+ * 2026-10-08 口径调整后，**未作答的场次按 0 分计入平均**（用户决策：进去不想答直接结束 = 0 分），
+ * 于是「真的考了 0 分」和「一场都没考」的 average_score 都是 0 —— 旧判据会把前者
+ * 也显示成「完成一场面试后显示平均分」，等于把用户已经做过的事说成没做过。
+ * 现在：一场都没参与 → 显示「—」；参与了但拿 0 分 → 如实显示「0 分 · D 级」。 */
 const avgScore = computed(() => {
   const s = stats.value?.average_score
-  return typeof s === 'number' && s > 0 ? s : null
+  if (typeof s !== 'number') return null
+  const counted = Number(stats.value?.scored_interview_count) || 0
+  return counted > 0 ? s : null
 })
 
 const gradeText = computed(() => {
@@ -749,6 +780,44 @@ watch(avgScore, (v) => {
   color: #FFFFFF;
   font-size: 28rpx;
   font-weight: 700;
+}
+
+/* 雷达图样本量脚注：贴在卡片内、图表正下方并居中，上方一条发丝分隔线，
+   读作「这张图的注释」。原先挂在卡片外右对齐（像一行飘着的孤字），
+   2026-10-08 真机反馈「UI 不好看」后改到卡内。
+   （本页 style 未引入 uni.scss 变量，故沿用页面既有的字面色值。） */
+.radar-foot {
+  margin-top: 4rpx;
+  padding-top: 18rpx;
+  border-top: 1rpx solid #F0F0F0;
+  text-align: center;
+}
+.radar-foot-text {
+  font-size: 20rpx;
+  color: #999999;
+  letter-spacing: 1rpx;
+}
+
+/* 无有效评分时的雷达空态：不画空网格（一圈空网格会让人以为「能力全 0」），
+   直接说清原因与下一步该做什么。 */
+.radar-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 72rpx 40rpx;
+}
+.radar-empty-title {
+  font-size: 28rpx;
+  font-weight: 600;
+  color: #555555;
+  margin-bottom: 12rpx;
+}
+.radar-empty-desc {
+  font-size: 24rpx;
+  color: #888888;
+  line-height: 1.6;
+  text-align: center;
 }
 
 /* 当日详情抽屉的样式已随交互一起搬进

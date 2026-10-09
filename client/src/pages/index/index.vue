@@ -185,20 +185,33 @@
     <view v-if="loadError" class="load-error" hover-class="hover-press" @click="loadData">
       <text class="load-error-text">数据加载失败，点击重试</text>
     </view>
+    <!-- 未登录：不说「还没有面试记录」（那是事实错误），给明确的登录引导 -->
+    <view v-else-if="needLogin" class="load-error" hover-class="hover-press" @click="onUserInfoTap">
+      <text class="load-error-text">点击登录，同步你的面试记录与评分报告</text>
+    </view>
     <empty-state v-else-if="recentInterviews.length === 0" text="还没有面试记录，来一场真实的模拟面试吧" />
+
+    <!-- 成就解锁仪式：快速练习完回首页 / 下次打开时补播。
+         :visible 由页面传（组件里写 onShow 收不到分发，见宿主组件注释）。 -->
+    <medal-ceremony-host :visible="pageVisible" />
   </view>
 </template>
 
 <script setup>
 import { ref, computed, onMounted } from 'vue'
-import { onShow, onPullDownRefresh, onShareAppMessage } from '@dcloudio/uni-app'
+import { onShow, onHide, onPullDownRefresh, onShareAppMessage } from '@dcloudio/uni-app'
 import { useUserStore } from '@/store/modules/user'
 import InterviewCard from '@/components/interview-card/interview-card.vue'
 import EmptyState from '@/components/empty-state/empty-state.vue'
+import MedalCeremonyHost from '@/components/medal-ceremony-host/medal-ceremony-host.vue'
 import { getInterviewList } from '@/api/interview'
 import { getPositions } from '@/api/position'
 import { getInterviewProgress } from '@/utils/interview'
 import { ICONS } from '@/utils/svg-icons'
+
+/* 本页是否前台：tabBar 页切走后仍挂在内存里，仪式宿主需要它来避免后台偷偷播完
+   （详见 medal-ceremony-host 的 visible 注释）。 */
+const pageVisible = ref(false)
 
 const userStore = useUserStore()
 
@@ -219,6 +232,9 @@ const hotPositions = ref([])
 const resumeInfo = ref(null)
 // 列表加载失败标记：与「暂无记录」空态区分开，给重试入口
 const loadError = ref(false)
+// 未登录（用户主动退出后不再静默重登）：与「暂无记录」区分开，给登录引导。
+// 三者互斥优先级：loadError > needLogin > 空态（见模板）。
+const needLogin = ref(false)
 
 const greeting = computed(() => {
   const h = new Date().getHours()
@@ -285,8 +301,20 @@ const onAvatarError = () => {}
 const loadResume = () => {
   const saved = getInterviewProgress()
   if (!saved?.interview) return
+  /* 岗位名从哪来（P1 修复，2026-10-08）：
+     旧实现读 `saved.interview.position_name`，但 currentInterview 的两个来源都不含该字段 ——
+       · 创建面试的响应只有 { interview_id, status, first_question }
+       · 服务端重建路径写的是 { interview_id, first_question }
+     于是 `|| '模拟面试'` **永远命中**：不管用户选的是「Java开发」还是「产品经理」，
+     首页「继续面试」卡片一律显示「模拟面试 · 已进行 N 轮」。
+     正确的岗位名在 `saved.config.position_name`（startInterview(config) 时随进度一起落盘），
+     兜底顺序：config.position_name → currentInterview.position_name → 通用文案。 */
+  const positionName =
+    saved.config?.position_name ||
+    saved.interview.position_name ||
+    '模拟面试'
   resumeInfo.value = {
-    positionName: saved.interview.position_name || '模拟面试',
+    positionName,
     roundCount: Math.max(saved.rounds?.length || 1, 1)
   }
 }
@@ -306,8 +334,17 @@ const loadData = async (force = false) => {
   try {
     if (!userStore.isLoggedIn) {
       const res = await userStore.wxLogin()
-      if (!res && !userStore.isLoggedIn) return
+      if (!res && !userStore.isLoggedIn) {
+        /* 主动退出过的用户会走到这里（wxLogin(false) 尊重「已退出」标记不静默重登）。
+           P2 修复：必须标记 needLogin，否则下方空态会显示「还没有面试记录，来一场真实的
+           模拟面试吧」—— 对一个根本没登录的用户，这句话在事实层面是错的（他不是「没练过」，
+           而是「没登录」），还与同屏上方「点击登录，同步面试记录与评分报告」自相矛盾。
+           history / stats 两个 tab 页都已做了同样的登录态分支，首页是唯一漏掉的。 */
+        needLogin.value = true
+        return
+      }
     }
+    needLogin.value = false
     await userStore.fetchStats(force)
     const [interviewRes, positionRes] = await Promise.allSettled([
       getInterviewList({ page: 1, page_size: 3 }),
@@ -355,7 +392,11 @@ const goSettings = () => uni.navigateTo({ url: '/pages/settings/index' })
 
 onMounted(() => { initStatusBar() })
 onShareAppMessage(() => ({ title: '我的面试小屋 · AI 模拟面试，随时开练', path: '/pages/index/index' }))
-onShow(() => loadData())
+onShow(() => {
+  pageVisible.value = true
+  loadData()
+})
+onHide(() => { pageVisible.value = false })
 onPullDownRefresh(async () => {
   await loadData(true)
   uni.stopPullDownRefresh()

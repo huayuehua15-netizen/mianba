@@ -33,7 +33,7 @@
  * 同色多层描边光晕、白心黑环节点、雷达虚线内网格 + 径向渐变填充 + 标签外推。
  * Canvas 无法读取 SCSS 变量，色值与 uni.scss 单色板手工保持一致。
  */
-import { ref, computed, onMounted, getCurrentInstance } from 'vue'
+import { ref, computed, onMounted, onUnmounted, getCurrentInstance } from 'vue'
 
 /* 与 uni.scss 单色板对齐：改动此处须同步 uni.scss 的 $ink / $border-glass / $mauve */
 const INK = '#1A1A1A'
@@ -88,9 +88,24 @@ const estimateTextWidth = (text, fontSize) => {
 }
 
 /** Catmull-Rom → 三次贝塞尔路径串：把折线变成顺滑曲线。
- * 端点处用相邻点镜像延伸，避免曲线在首末数据点处“塌陷”。 */
-const smoothPathD = (pts) => {
+ * 端点处用相邻点镜像延伸，避免曲线在首末数据点处“塌陷”。
+ *
+ * ⚠️ 控制点必须钳制（真机 bug 修复，2026-10-08）：
+ * Catmull-Rom 的控制点是 `p1 + (p2-p0)/6` / `p2 - (p3-p1)/6`，当数据**急跌后保持低位**
+ * 时，前一个高点会把控制点甩到数据范围之外，曲线随之冲出坐标区。
+ * 线上真实数据实测（09-17=50, 09-19=42, 09-20=18, 09-27=0, 10-07=0, 10-08=0）：
+ * `09-27→10-07` 这段（两个相邻的 0）被前一个 18 拉低，曲线**越过 0 刻度线 3.4px**，
+ * 视觉上就是「线条跑到 X 轴下面去了」（用户真机截图确认）。
+ * 原来只对**数据点**做了 yOf 钳制，没有约束贝塞尔曲线本身。
+ * 修法：把两个控制点的 y 也钳制到 [top, baseline]（即 0~100 分对应的屏幕范围），
+ * 顺滑度基本不变（钳制只在越界时生效），但曲线不再冲出坐标区。
+ * yMin/yMax 由调用方传入，缺省时不钳制（保持旧行为，避免影响其他图表）。 */
+const smoothPathD = (pts, clampY) => {
   if (pts.length < 2) return ''
+  const cy = (v) => {
+    if (!clampY) return v
+    return Math.min(clampY.max, Math.max(clampY.min, v))
+  }
   let d = `M${fx(pts[0].x)} ${fx(pts[0].y)}`
   if (pts.length === 2) {
     d += `L${fx(pts[1].x)} ${fx(pts[1].y)}`
@@ -102,9 +117,9 @@ const smoothPathD = (pts) => {
     const p2 = pts[i + 1]
     const p3 = pts[Math.min(pts.length - 1, i + 2)]
     const cp1x = p1.x + (p2.x - p0.x) / 6
-    const cp1y = p1.y + (p2.y - p0.y) / 6
+    const cp1y = cy(p1.y + (p2.y - p0.y) / 6)
     const cp2x = p2.x - (p3.x - p1.x) / 6
-    const cp2y = p2.y - (p3.y - p1.y) / 6
+    const cp2y = cy(p2.y - (p3.y - p1.y) / 6)
     d += `C${fx(cp1x)} ${fx(cp1y)} ${fx(cp2x)} ${fx(cp2y)} ${fx(p2.x)} ${fx(p2.y)}`
   }
   return d
@@ -190,6 +205,18 @@ const buildRadar = (w, h, option) => {
     els.push(`<path d="${d}" fill="none" stroke="${strokeColor}" stroke-width="1"${dash}/>`)
   }
 
+  /* 量程提示：不放图内刻度数字（设计取舍，2026-10-08 二次修正）
+   *
+   * 背景：用户真机反馈「23 分很低，五维图却一点都不展开，看着像坏了」。
+   * 第一版做法是沿主轴标 2/4/6/8/10 五个刻度值 —— 真机截图显示**很难看**：
+   * 5 个数字竖着挤在轴线右侧、又压在内圈虚线上，像一串杂讯，破坏了单色极简的观感。
+   *
+   * 改法：图内**不放任何数字**，量程改由调用方（score-radar）在图表下方用一行小字说明。
+   * 理由：读者真正需要的只是「满分是 10」这一个事实，一个数字就够，
+   * 不需要五档刻度；而图内每一笔都会和网格/数据多边形争视线。
+   * 这里只保留 `radar.showScaleHint` 的语义位（由调用方决定是否显示外部说明），
+   * 图内不再产生 radar-tick 标签。 */
+
   // 轴线
   indicator.forEach((_, i) => {
     const p = pointAt(i, radius)
@@ -197,6 +224,7 @@ const buildRadar = (w, h, option) => {
   })
 
   // 数据多边形
+  // 数据多边形的量程：取各维 max 的最大值（本项目五维统一 0-10）
   const maxVal = Math.max(...indicator.map((ind) => Number(ind.max) || 10), 0.001)
   const hasData = data.length === n && data.some((v) => Number(v) > 0)
   if (hasData) {
@@ -270,7 +298,11 @@ const buildLine = (w, h, option) => {
   const step = plotW / Math.max(n - 1, 1)
   const yOf = (v) => pad.top + plotH - (Math.min(Math.max(Number(v) || 0, 0), yMax) * plotH) / yMax
   const pts = xData.map((_, i) => ({ x: pad.left + step * i, y: yOf(yData[i]) }))
-  const lineD = smoothPathD(pts)
+  /* 曲线钳制范围 = 绘图区的上下边界（对应 100 分与 0 分）。
+     只钳制控制点、不钳制数据点，因此不影响真实数据的位置，
+     只阻止 Catmull-Rom 过冲把线条甩出坐标区（见 smoothPathD 注释里的实测数据）。 */
+  const clampY = { min: pad.top, max: pad.top + plotH }
+  const lineD = smoothPathD(pts, clampY)
 
   // 面积填充：顺滑曲线闭合到底，纵向渐变（墨色 → 透明），是「高级感」的核心
   if (n >= 2) {
@@ -297,22 +329,67 @@ const buildLine = (w, h, option) => {
     pts.forEach((p) => { els.push(dotEls(p)) })
   }
 
-  // x 轴标签：每 n/6 一个 + 末位必出；首末标签边缘对齐防裁切
-  const labelStep = Math.max(1, Math.ceil(n / 6))
+  /* x 轴标签（真机 bug 修复，2026-10-08）：
+     旧实现有两个问题，导致日期文字**互相重叠**（实测 14 个点叠 2 处、30 个点叠 6 处，
+     最多叠 34.6px）：
+       ① 截断条件 `raw.length > 10 ? raw.slice(5) : raw` —— `2026-10-08` 正好 10 个字符，
+          **不满足 > 10**，于是完整保留 10 字符（9px 字号下约 45px 宽）；
+       ② 标签步长 `ceil(n/6)` 是「按个数」猜的，没考虑**文字实际宽度**：
+          n=30 时步长 5，相邻标签间距 ≈ 44px < 45px → 必然重叠。
+     现在：先按可用宽度**算出最多能放几个标签**（用 estimateTextWidth 实测文字宽 + 8px 净空），
+     再据此定步长；同时日期统一缩短为 `MM-DD`（5 字符 ≈ 25px），从根上减少占宽。
+     末位标签始终保留，且与倒数第二个标签做一次碰撞检查，避免「末尾必出」把前一个盖住。 */
+  const xLabelFs = 9                       // 与 .echart-label.is-xlabel 的 font-size 一致
+  const shortLabel = (raw) => {
+    const s = String(raw || '')
+    // 'YYYY-MM-DD' → 'MM-DD'（去掉年份：30 天窗口内年份信息冗余，且是重叠的主因）
+    return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s.slice(5) : (s.length > 6 ? s.slice(-5) : s)
+  }
+  const labelTexts = xData.map(shortLabel)
+  const maxLabelW = Math.max(...labelTexts.map((t) => estimateTextWidth(t, xLabelFs)), 1)
+  const minGap = maxLabelW + 8             // 文字宽 + 净空，低于此值就重叠
+  const maxLabels = Math.max(2, Math.floor(plotW / Math.max(step, 1)) + 1)
+  const maxByWidth = Math.max(2, Math.floor(plotW / minGap) + 1)
+  const labelStep = Math.max(1, Math.ceil(n / Math.min(maxLabels, maxByWidth, 6)))
+
+  const placed = []
   xData.forEach((_, i) => {
-    if (i % labelStep !== 0 && i !== n - 1) return
-    const raw = String(xData[i] || '')
-    const label = raw.length > 10 ? raw.slice(5) : raw
+    const isLast = i === n - 1
+    if (i % labelStep !== 0 && !isLast) return
+    const text = labelTexts[i]
     const x = pad.left + step * i
     const y = pad.top + plotH + 10
-    if (i === n - 1 && n > 1) {
-      labels.push({ x: w - 2, y, text: label, kind: 'xlabel', anchor: 'end', vt: 'top' })
+    let item
+    if (isLast && n > 1) {
+      item = { x: w - 2, y, text, kind: 'xlabel', anchor: 'end', vt: 'top', _i: i }
     } else if (i === 0) {
-      labels.push({ x: pad.left, y, text: label, kind: 'xlabel', anchor: 'start', vt: 'top' })
+      item = { x: pad.left, y, text, kind: 'xlabel', anchor: 'start', vt: 'top', _i: i }
     } else {
-      labels.push({ x, y, text: label, kind: 'xlabel', anchor: 'center', vt: 'top' })
+      item = { x, y, text, kind: 'xlabel', anchor: 'center', vt: 'top', _i: i }
     }
+    // 与已放置的最后一个做碰撞检查：会重叠就丢弃（末位优先保留 —— 它是最新日期）
+    const prev = placed[placed.length - 1]
+    if (prev && !isLast) {
+      const prevW = estimateTextWidth(prev.text, xLabelFs)
+      const prevLeft = prev.anchor === 'center' ? prev.x - prevW / 2 : prev.anchor === 'end' ? prev.x - prevW : prev.x
+      const prevRight = prevLeft + prevW
+      const curW = estimateTextWidth(text, xLabelFs)
+      const curLeft = item.anchor === 'center' ? item.x - curW / 2 : item.anchor === 'end' ? item.x - curW : item.x
+      if (curLeft < prevRight + 4) return
+    }
+    placed.push(item)
   })
+  // 末位若与已放置的最后一个重叠，去掉前一个（保住最新日期）
+  if (placed.length >= 2) {
+    const last = placed[placed.length - 1]
+    const prev = placed[placed.length - 2]
+    const lastW = estimateTextWidth(last.text, xLabelFs)
+    const lastLeft = last.anchor === 'end' ? last.x - lastW : last.x
+    const prevW = estimateTextWidth(prev.text, xLabelFs)
+    const prevLeft = prev.anchor === 'center' ? prev.x - prevW / 2 : prev.anchor === 'end' ? prev.x - prevW : prev.x
+    if (lastLeft < prevLeft + prevW + 4) placed.splice(placed.length - 2, 1)
+  }
+  placed.forEach(({ _i, ...rest }) => labels.push(rest))
 
   return { els, labels }
 }
@@ -347,8 +424,17 @@ const labelTransform = (l) => {
   return `translate(${tx}, ${ty})`
 }
 
+/* 真实宽度测量（P2 修复，2026-10-08）：
+   onMounted 里挂了一个 60ms 的 setTimeout，但组件此前**完全没有 onUnmounted** ——
+   定时器既没被记录也没被清理。而报告页会 v-if 卸载/重挂本组件
+   （`<score-radar v-if="!showPoster">`，为规避 canvas 层级问题），每次开关海报都会
+   重新挂载并各留一个 60ms 定时器；若卸载发生在 60ms 内，回调执行时
+   `instance.proxy` 已被 Vue 置为 null → `createSelectorQuery().in(null)`，
+   微信端对该入参行为未定义（可能抛错或静默返回空）。
+   现在：记录 timer + onUnmounted 清理 + 回调内判空，窗口期彻底消除。 */
 const measure = () => {
-  const query = uni.createSelectorQuery().in(instance && instance.proxy ? instance.proxy : null)
+  if (!instance || !instance.proxy) return   // 已卸载：不再查询
+  const query = uni.createSelectorQuery().in(instance.proxy)
   query
     .select('#' + uid)
     .fields({ size: true })
@@ -358,10 +444,14 @@ const measure = () => {
     })
 }
 
+let measureTimer = null
 onMounted(() => {
   computeWidth()
   // 先用估算宽度出图（首帧就有内容），60ms 后按真实渲染宽度重出（与旧 canvas 节拍一致）
-  setTimeout(measure, 60)
+  measureTimer = setTimeout(measure, 60)
+})
+onUnmounted(() => {
+  if (measureTimer) { clearTimeout(measureTimer); measureTimer = null }
 })
 </script>
 
@@ -386,6 +476,8 @@ onMounted(() => {
   font-size: 10px;
   color: $text-3;
 }
+/* 注：曾有一个 .is-radar-tick（图内刻度数字）样式，因真机观感太杂已移除，
+   量程说明改由调用方在图表下方用一行小字呈现（见 score-radar.vue）。 */
 .echart-label.is-xlabel {
   font-size: 9px;
   color: $text-3;

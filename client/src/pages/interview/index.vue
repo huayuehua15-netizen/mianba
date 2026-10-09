@@ -200,6 +200,7 @@
           />
         </view>
         <view v-else class="voice-area">
+          <!-- 语音识别结果直接填进下方的输入框（自动切回文字模式），可改可发 —— 不另造预览层 -->
           <voice-button :disabled="interviewStore.isLoading" @result="onVoiceResult" @error="onVoiceError" />
         </view>
 
@@ -215,14 +216,7 @@
         </view>
       </view>
 
-      <!-- 语音识别结果预览 -->
-      <view v-if="recognizedText" class="recognized-preview">
-        <text class="recognized-text">{{ recognizedText }}</text>
-        <view class="recognized-actions">
-          <text class="recognized-btn" hover-class="hover-press" @click="recognizedText = ''">重录</text>
-          <text class="recognized-btn primary" hover-class="hover-press" @click="confirmVoiceAnswer">发送</text>
-        </view>
-      </view>
+      <!-- 识别结果直接进输入框，本页不再有独立预览层（旧的 .recognized-* 已删除） -->
     </view>
 
     <!-- 生成报告遮罩：盖在跳转与状态清空之上，页面销毁时自动消失 -->
@@ -247,7 +241,6 @@ import LoadingOverlay from '@/components/loading-overlay/loading-overlay.vue'
 const interviewStore = useInterviewStore()
 
 const inputText = ref('')
-const recognizedText = ref('')
 const inputFocused = ref(false)
 const timer = ref(0)
 let timerInterval = null
@@ -274,6 +267,14 @@ const loadVoiceEnabled = () => {
   const v = uni.getStorageSync('voiceBroadcast')
   voiceEnabled.value = (v === '' || v === null || v === undefined) ? true : !!v
 }
+/* 必须在 setup 期间同步读一次设置，不能只放在 onMounted。
+   原因：下方「自动接播」watcher 带 immediate，它在 setup 期间【同步】执行；
+   而首题在配置页 startInterview 时就已经写进 store.rounds 了 ——
+   也就是说 immediate 回调触发时 rounds.length 已经是 1。
+   若此刻 voiceEnabled 还是 ref 默认值 true，用户在设置页关闭的
+   「语音播报」对首题完全无效（实测复现：关掉播报后首题照样出声）。
+   onMounted 里的那次调用保留，用于「从设置页返回」时重新读取（见 onShow 同理）。 */
+loadVoiceEnabled()
 
 /* ===== 自定义导航栏几何：真实状态栏高度 + 微信胶囊避让 =====
    全局 CSS 变量 --status-bar-height 是写死的 44px 兜底值，旧版把它乘 2 导致：
@@ -341,10 +342,21 @@ let typingScrollAcc = 0
 const TYPE_INTERVAL = 32       // 每 32ms 推进一次：≈31 字/秒，接近真人语速
 const TYPE_CHARS_PER_TICK = 1  // 每拍 1 字（中文）；长文本由下面提速因子加速
 
+/* 本段打字的总时长与起始时刻：用于「还要多久演完」的精确估算。
+   为什么必须由本页自己记账、而不能去读 store.lastTyped：
+   消费 lastTyped 的 watcher 是 pre-flush 微任务，它排在 await 续体之前 ——
+   等 submitAnswer 里 `await store.submitAnswer(...)` 返回时，lastTyped 早已被
+   watcher 置空，读到的永远是 null（实测复现），于是「结束语还在逐字、
+   遮罩却立刻盖上」的 bug 会稳定复现。改为本页自己记时间账，
+   与 watcher 的消费时序彻底解耦。 */
+let typingTotalMs = 0
+let typingStartedAt = 0
+
 const clearTypingTimer = () => {
   if (typingTimer) { clearInterval(typingTimer); typingTimer = null }
   typingKey = null
   typingKeyReactive.value = ''
+  typingTotalMs = 0
 }
 
 // 立即展示全部未完成的打字内容（发回答/结束面试/页面销毁时调用）
@@ -352,6 +364,14 @@ const flushTyping = () => {
   if (!typingTimer) return
   clearTypingTimer()
   Object.keys(typedMap).forEach((k) => { delete typedMap[k] })
+}
+
+/* 当前这段打字「还需要多久才演完」（ms）。
+   由 startTyping 记账的总额减去已流逝时间得出；没有在打字时返回 0。 */
+const typingRemainingMs = () => {
+  if (!typingTimer || !typingTotalMs) return 0
+  const elapsed = Date.now() - typingStartedAt
+  return Math.max(0, typingTotalMs - elapsed)
 }
 
 // typedText(key, full)：打字进行中返回已揭示的前缀，否则返回全文
@@ -370,7 +390,8 @@ const isFirstQuestionTyping = computed(() =>
   Object.prototype.hasOwnProperty.call(typedMap, 'r1')
 )
 
-// 预估一段文本的打字总时长（ms）：用于结束语场景，让遮罩等打字演完再盖上
+// 预估一段文本的打字总时长（ms）。startTyping 用它记账（单一公式来源），
+// typingRemainingMs 再据此减去已流逝时间得出「还要多久演完」。
 const typingDurationOf = (text) => {
   if (!text) return 0
   const step = Math.max(TYPE_CHARS_PER_TICK, text.length > 60 ? Math.ceil(text.length / 60) : 1)
@@ -387,6 +408,9 @@ const startTyping = (key, text) => {
   // 长文本提速：超过 60 字按比例加快，否则结束语/长题目要演十几秒
   const speedup = text.length > 60 ? Math.ceil(text.length / 60) : 1
   const step = Math.max(TYPE_CHARS_PER_TICK, speedup)
+  // 记账：本段预计总时长（与 typingDurationOf 同一套公式，保证两处估算一致）
+  typingTotalMs = typingDurationOf(text)
+  typingStartedAt = Date.now()
   let pos = 0
   typingTimer = setInterval(() => {
     pos = Math.min(text.length, pos + step)
@@ -521,18 +545,22 @@ const statusClass = computed(() => {
   return 'status-active'
 })
 
+/* 语音识别结果 → 直接填进输入框并切回文字模式。
+   为什么这样最对：输入框、发送键本来就在 composer 里，识别完只要把文字放进去，
+   用户看到的就是他平时打字时的那个界面 —— 可改可发，零新增 UI、零遮挡。
+   （曾试过「识别结果预览面板」，2026-10-08 被否决：凭空多一层、聚焦弹键盘还会盖住底部） */
 const onVoiceResult = (res) => {
-  recognizedText.value = res.text || ''
+  const text = (res && res.text) || ''
+  if (!text.trim()) return
+  inputText.value = text
+  setMode('text')
 }
-const onVoiceError = () => {
-  uni.showToast({ title: '语音识别不可用，请使用文字输入', icon: 'none' })
-}
-
-const confirmVoiceAnswer = () => {
-  if (recognizedText.value.trim()) {
-    submitAnswer(recognizedText.value)
-    recognizedText.value = ''
-  }
+/* 语音作答失败提示：必须透出组件传来的真实原因。
+   旧实现是硬编码「语音识别不可用，请使用文字输入」——把 errMsg 整个丢掉，
+   于是「没授权麦克风 / 录音读文件失败 / 网络 429 / 百炼 502 / 服务端返回空文本」
+   全都长成同一句话，真机上根本无从定位（2026-10-08 排查的最大障碍）。 */
+const onVoiceError = (e) => {
+  uni.showToast({ title: (e && e.errMsg) || '语音识别不可用，请使用文字输入', icon: 'none', duration: 2500 })
 }
 
 const sendAnswer = () => {
@@ -566,17 +594,20 @@ const submitAnswer = async (answer) => {
       return
     }
     inputText.value = ''
-    recognizedText.value = ''
     // 成功后清除本地进度：面试已推进到新状态，旧进度再恢复会造成轮次错乱
     try { uni.removeStorageSync('interview_progress') } catch (e) { /* 清理异常忽略 */ }
     // 流程结束（AI 给出了结束语）→ 进入报告页
     if (interviewStore.interviewEnded) {
       const id = interviewStore.currentInterview?.interview_id
-      // 结束语正在逐字：遮罩必须等演完再盖，否则收尾发言被遮罩挡住、
-      // 且跳转前 resetInterview 会清空对话——用户只能看到半截结束语
-      const last = interviewStore.lastTyped
-      const typingMs = last?.text ? typingDurationOf(last.text) : 0
-      // 打字时长 + 至少 1.2s 停留：原实现立即清屏跳转，收尾发言永远看不见
+      /* 结束语正在逐字：遮罩必须等演完再盖，否则收尾发言被遮罩挡住、
+         且跳转前 resetInterview 会清空对话——用户只能看到半截结束语。
+         ⚠️ 这里必须用本页记账的 typingRemainingMs()，不能读 interviewStore.lastTyped：
+         消费 lastTyped 的 watcher 是 pre-flush 微任务，排在 await 续体之前，
+         等 `await interviewStore.submitAnswer()` 返回时 lastTyped 已被置空，
+         读到的永远是 null → 遮罩立刻盖上 → 结束语被吞掉（实测稳定复现）。
+         只有本页自己记的「剩余打字时长」与 watcher 时序无关。 */
+      const typingMs = typingRemainingMs()
+      // 打字剩余时长 + 至少 1.2s 停留：原实现立即清屏跳转，收尾发言永远看不见
       setTimeout(() => {
         isGenerating.value = true
         setTimeout(() => {
@@ -599,7 +630,6 @@ const submitAnswer = async (answer) => {
           if (interviewStore.currentRound > submittedRound) {
             // 服务端已推进：这条回答其实已被记录，别让用户白白重打一遍
             inputText.value = ''
-            recognizedText.value = ''
             uni.showToast({ title: '回答已记录，进度已同步', icon: 'none' })
           } else {
             // 服务端未收到：把回答还给用户
@@ -1091,9 +1121,14 @@ onUnmounted(() => {
   letter-spacing: 0.5rpx;
   line-height: 1.2;
 }
-.status-active .status-mark { background: $success; }
-.status-thinking .status-mark { background: $warning; animation: pulse 1.2s infinite ease-in-out; }
-.status-done .status-mark { background: $blue; }
+/* 状态色：statusClass 返回的 status-active/-thinking/-done 与 status-mark
+   挂在【同一个元素】上（见模板 `class="status-mark" :class="statusClass"`），
+   所以必须用复合选择器，不能用后代选择器 `.status-active .status-mark`
+   —— 后者永远匹配不到，圆点会一直是没有 background 的透明方块
+   （已核对编译产物 wxml/wxss 确认）。 */
+.status-mark.status-active { background: $success; }
+.status-mark.status-thinking { background: $warning; animation: pulse 1.2s infinite ease-in-out; }
+.status-mark.status-done { background: $blue; }
 
 @keyframes pulse {
   0%, 100% { transform: scale(1); opacity: 1; }
@@ -1610,38 +1645,9 @@ onUnmounted(() => {
   opacity: 0.55;
 }
 
-/* ===== 识别预览：浮岛下方的「校样纸」 =====
-   与胶囊同语言的白底描边卡（不再是与底托同色的灰填充），
-   「发送」做成墨色胶囊——预览的确认动作与全站主按钮同一语言 */
-.recognized-preview {
-  background: #FFFFFF;
-  border: 1rpx solid $border-glass;
-  border-radius: $radius-md;
-  padding: 22rpx 26rpx;
-  margin-top: 14rpx;
-  box-shadow: 0 8rpx 24rpx rgba(26, 26, 26, 0.06);
-}
-.recognized-text {
-  font-size: 28rpx;
-  color: $text-1;
-  display: block;
-  margin-bottom: 16rpx;
-  line-height: 1.68;
-  letter-spacing: 0.4rpx;
-}
-.recognized-actions { display: flex; justify-content: flex-end; gap: 16rpx; }
-.recognized-btn {
-  font-size: 26rpx;
-  color: $text-3;
-  padding: 6rpx 4rpx;
-  transition: all 0.2s ease;
-}
-.recognized-btn.primary {
-  color: #FFFFFF;
-  font-weight: $weight-semibold;
-  padding: 10rpx 28rpx;
-  background: $ink;
-  border-radius: $radius-pill;
-}
+/* ===== 语音识别结果 =====
+   不在这里做预览/校对层：识别文本直接进上面的输入框（见 onVoiceResult），
+   本页只保留 composer 那一套输入 + 发送。 */
+
 
 </style>

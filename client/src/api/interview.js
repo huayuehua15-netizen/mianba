@@ -46,9 +46,11 @@ export const getInterviewDetail = async (id) => {
 // 删除面试记录
 export const deleteInterview = (id) => http.request({ url: `/interviews/${id}`, method: 'DELETE' })
 
-// 获取评分报告
-// 报告由 AI 异步生成（30-60s），首次请求可能恰好在生成中，默认 15s 必超时
-export const getInterviewReport = (id) => http.request({ url: `/interviews/${id}/report`, timeout: 60000 })
+/* 说明（P2 清理，2026-10-08）：这里原本还有一个
+   `getInterviewReport(id)`，与 api/report.js 的 `getReport(id)` 是**完全相同的
+   endpoint / 超时 / 语义**（两处各写一份）。实际使用方（report 页）走的是 getReport，
+   本函数零引用。两份实现意味着超时值、silent 开关、后续缓存策略只要改一处就会漂移，
+   故删除，统一走 api/report.js。 */
 
 // 单题快速练习：提交回答获取点评
 export const quickAnswer = (data) => http.request({ url: '/practice/quick-answer', method: 'POST', data })

@@ -312,17 +312,44 @@ const exportPoster = () => {
   })
 }
 
+/* 等 canvas 节点就绪的轮询（P2 修复，2026-10-08）。
+   旧实现是裸 `setTimeout(init, 120)` 且**无次数上限、不记录 timer、无卸载守卫** ——
+   同文件对「导出重试」做得很正确（retryTimer 记录 + onUnmounted 清理，注释还专门
+   解释了原因），唯独这条路径在管理之外。后果：只要 canvas 节点永远拿不到
+   （组件已销毁、或 canvasVisible 已因 exportFailed 变 false），就会每 120ms 发起一次
+   createSelectorQuery().exec() 并**永久递归**；弹层是 v-if 挂载/卸载的，
+   反复开关海报会累积多条递归链，每条都在对已销毁的组件查节点。
+   现在：① 复用 retryTimer 一起清理；② 加次数上限（120ms × 20 ≈ 2.4s，
+   超时按失败处理，不再无限转）；③ 卸载后不再续期。 */
+const INIT_MAX_TRIES = 20
+let initTries = 0
+// 组件是否已销毁：定时器回调可能在卸载那一瞬间正在执行，靠它做最后一道守卫
+// （必须声明在 initPoll 之前 —— 否则回调体里引用的 const/let 会落在 TDZ 里）
+let destroyed = false
+
 const init = () => {
   // 每次挂载重置状态：再次打开弹层时重新走「绘制 → 导出」全流程
   exportRetries = 0
+  initTries = 0
   exportFailed.value = false
+  initPoll()
+}
+
+const initPoll = () => {
   const query = uni.createSelectorQuery().in(instance && instance.proxy ? instance.proxy : null)
   query
     .select('#' + canvasId)
     .fields({ node: true, size: true })
     .exec((res) => {
+      if (destroyed) return
       if (!res || !res[0] || !res[0].node) {
-        setTimeout(init, 120)
+        if (++initTries >= INIT_MAX_TRIES) {
+          // 节点始终拿不到：按失败收场，给用户明确出口（而不是无声空转）
+          exportFailed.value = true
+          uni.showToast({ title: '海报画布初始化失败，请关闭后重试', icon: 'none' })
+          return
+        }
+        retryTimer = setTimeout(initPoll, 120)
         return
       }
       canvasNode = res[0].node
@@ -332,10 +359,11 @@ const init = () => {
 }
 
 onMounted(init)
-
 onUnmounted(() => {
   // 清理重试定时器：弹层关闭时导出可能还在重试中，不清理会在组件销毁后
-  // 继续回调已失效的 canvas 节点
+  // 继续回调已失效的 canvas 节点。
+  // destroyed 标记同时兜住「定时器已触发、回调正在执行」的窗口期（P2 修复）。
+  destroyed = true
   if (retryTimer) {
     clearTimeout(retryTimer)
     retryTimer = null

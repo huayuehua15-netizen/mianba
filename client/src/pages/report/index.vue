@@ -48,9 +48,14 @@
         <view class="hero-meta">
           <text>{{ interviewInfo?.interview_type || '面试' }}</text>
           <text class="meta-dot">·</text>
-          <text>共 {{ report.total_rounds || interviewInfo?.completed_rounds || 0 }} 轮</text>
+          <!-- P2 修复：ScoreReport schema 里**没有 total_rounds 字段**，原来的
+               `report.total_rounds || interviewInfo?.completed_rounds || 0` 永远走后半段。
+               而 interviewInfo 来自 getInterviewDetail(...).catch(() => null) ——
+               详情请求失败时页面会显示「共 0 轮 · 用时 0 秒」，把一场真实面试说成 0。
+               这里改成三段兜底，并在完全拿不到时给出诚实的「—」而不是 0。 -->
+          <text>共 {{ roundCountText }} 轮</text>
           <text class="meta-dot">·</text>
-          <text>用时 {{ formatDuration(interviewInfo?.duration_seconds) }}</text>
+          <text>用时 {{ durationText }}</text>
         </view>
         <text class="hero-tip" v-if="gradeTip">{{ gradeTip }}</text>
         <!-- 降级说明：AI 全程不可用 → 一轮都没真正评上分。
@@ -178,13 +183,21 @@
 
       <!-- 分享海报弹出层（仅微信小程序端可用，Canvas 2D 绘制） -->
       <!-- #ifdef MP-WEIXIN -->
+      <!-- 关闭遮罩的写法注意：**不能用 @click.self**
+           微信小程序端不支持 .self 修饰符。编译实测：本行生成的是裸
+           `bindtap="{{T}}"`（无任何 self 守卫），且运行时 common/vendor.js 里
+           `currentTarget` 出现 0 次 —— 而 .self 的语义必须靠
+           `target === currentTarget` 才能实现。后果是点海报**本体**也会把它关掉。
+           正确做法：遮罩用普通 @click 关闭，面板用 @click.stop（编译为 catchtap）
+           阻止冒泡 —— 这也是全项目其余弹层（confirm-sheet / day-detail-sheet /
+           medal-detail）一贯使用的模式。 -->
       <view
         class="poster-mask"
         v-if="showPoster"
-        @click.self="showPoster = false"
+        @click="showPoster = false"
         catchtouchmove="noop"
       >
-        <view class="poster-panel">
+        <view class="poster-panel" @click.stop>
           <view class="poster-head">
             <text class="poster-head-title">面试成绩海报</text>
             <text class="poster-head-close" @click="showPoster = false">×</text>
@@ -199,19 +212,32 @@
       </view>
       <!-- #endif -->
     </template>
+
+    <!-- 成就解锁仪式：面试刚结束是最该看到成就的时刻（「完成 N 场」「平均分」「五维均衡」
+         这些勋章正是在这一刻达成）。队列来自全局 medal store，本页 onLoad 已补 fetchStats，
+         数据一到就会自动弹 —— 不用等用户哪天点开「我的」。
+         :visible 由页面传：组件里写 onShow 收不到分发（见宿主组件注释）。 -->
+    <medal-ceremony-host :visible="pageVisible" />
   </view>
 </template>
 
 <script setup>
 import { ref, computed } from 'vue'
-import { onLoad, onUnload, onShareAppMessage } from '@dcloudio/uni-app'
+import { onLoad, onShow, onHide, onUnload, onShareAppMessage } from '@dcloudio/uni-app'
 import ScoreRadar from '@/components/score-radar/score-radar.vue'
 import LoadingOverlay from '@/components/loading-overlay/loading-overlay.vue'
+import MedalCeremonyHost from '@/components/medal-ceremony-host/medal-ceremony-host.vue'
 // #ifdef MP-WEIXIN
 import SharePoster from '@/components/share-poster/share-poster.vue'
 // #endif
 import { getReport } from '@/api/report'
 import { getInterviewDetail } from '@/api/interview'
+import { useUserStore } from '@/store/modules/user'
+
+const userStore = useUserStore()
+/* 本页是否在前台（成就仪式宿主用）。报告页是 navigateTo 进来的普通页，
+   被新页面压住时会收到 onHide，所以同样需要这个标记。 */
+const pageVisible = ref(false)
 
 const loading = ref(true)
 const report = ref(null)
@@ -335,6 +361,20 @@ const formatDuration = (seconds) => {
   return `${h} 小时 ${mins % 60} 分`
 }
 
+/* Hero 里的「轮次 / 用时」：数据源可能缺失（详情接口失败），必须诚实降级 */
+const roundCountText = computed(() => {
+  const n = Number(report.value?.total_rounds) ||
+            Number(interviewInfo.value?.completed_rounds) ||
+            Number(report.value?.round_comments?.length) ||
+            0
+  return n > 0 ? n : '—'
+})
+const durationText = computed(() => {
+  const s = Number(interviewInfo.value?.duration_seconds)
+  // 拿不到详情时不显示「0 秒」（那等于把一场真实面试说成没花时间）
+  return Number.isFinite(s) && s > 0 ? formatDuration(s) : '—'
+})
+
 const loadData = async () => {
   // 缺少 interviewId 时不要发起无效请求，否则会命中 /interviews/undefined/report
   // 关键：必须同时置 pollExhausted，否则 showLoading = loading || (!report && !pollExhausted)
@@ -415,12 +455,21 @@ onLoad((options) => {
   interviewId.value = options.id
   // loadData 在报告未就绪时会自动启动轮询（见 loadData 的 finally），无需此处再调
   loadData()
+  /* 顺手刷新 stats：本场面试的成就是「完成 N 场 / 平均分 / 五维均衡」这几类的达成时刻，
+     而成就检测挂在 userStore.fetchStats 里 —— 不拉这一次，用户就得等回到首页或点开
+     「我的」才看到解锁仪式（旧实现甚至只有「我的」页会弹）。
+     失败静默：勋章不该影响报告本身。 */
+  if (userStore.isLoggedIn) userStore.fetchStats().catch(() => {})
 })
 
 // 页面卸载清理：避免页面关掉后定时器还在跑（最坏情况是页面被缓存、timer 泄漏）
 onUnload(() => {
   if (pollTimer) { clearTimeout(pollTimer); pollTimer = null }
 })
+
+/* pageVisible：见变量声明处说明。onShow 同时兜住「从海报/分享返回」等场景。 */
+onShow(() => { pageVisible.value = true })
+onHide(() => { pageVisible.value = false })
 </script>
 
 <style lang="scss" scoped>

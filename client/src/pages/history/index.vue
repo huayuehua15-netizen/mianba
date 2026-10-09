@@ -57,6 +57,8 @@ import { onShow, onReachBottom, onPullDownRefresh, onShareAppMessage } from '@dc
 import EmptyState from '@/components/empty-state/empty-state.vue'
 import { getInterviewList } from '@/api/interview'
 import { useUserStore } from '@/store/modules/user'
+// 日期格式化统一来源（P2 修复：原两页各自 toLocaleDateString，格式/平台表现不一致）
+import { formatDate as formatDateUtil } from '@/utils/format'
 
 const userStore = useUserStore()
 const list = ref([])
@@ -136,12 +138,25 @@ const loadMore = async () => {
       listTotal.value = res?.total || list.value.length
       hasMore.value = (res?.total || 0) > list.value.length
     }
-  } catch (e) {} finally { loadingMore.value = false }
+  } catch (e) {
+    /* 加载更多失败必须让用户知道，并停止继续触发（P2 修复，2026-10-08）：
+       旧实现是空 catch + 不收敛 hasMore，而 onReachBottom 每次触底都会调本函数 ——
+       弱网/断网时用户看到的是「滑到底 → 转一下「加载更多」→ 什么都没有」，
+       且可以无限重复触发（每次都静默失败一次）。同页首次加载失败是有错误态的，
+       分页失败却完全无感，标准不一致。
+       这里：提示一次 + 把 hasMore 置 false（用户可下拉刷新从头再来）。 */
+    hasMore.value = false
+    uni.showToast({ title: '加载更多失败，请下拉刷新重试', icon: 'none' })
+  } finally { loadingMore.value = false }
 }
 
 const goDetail = (id) => uni.navigateTo({ url: `/pages/history-detail/index?id=${id}` })
 
-const formatDate = (d) => d ? new Date(d).toLocaleDateString() : ''
+/* 日期统一走 utils/format 的手写补零实现（P2 修复）：
+   旧实现用 `toLocaleDateString()`（无 locale），与首页卡片的
+   `toLocaleDateString('zh-CN')` 格式不同且都依赖平台 Intl 支持 ——
+   同一个面试日期在两页可能长得不一样，换机型还会变。 */
+const formatDate = (d) => formatDateUtil(d)
 const statusText = (s) => ({ completed: '已完成', in_progress: '进行中', interrupted: '已中断' }[s] || s)
 
 onShareAppMessage(() => ({ title: '我的面试小屋 · AI 模拟面试，随时开练', path: '/pages/index/index' }))

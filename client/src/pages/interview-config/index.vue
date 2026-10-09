@@ -288,6 +288,9 @@ const categories = ref(['全部'])
 const activeCategory = ref('全部')
 const loadError = ref(false)
 const starting = ref(false)
+/* URL 是否显式带入了岗位名（?position_name=...）。
+   用于防止 onMounted 读 storage 时覆盖 URL 的显式意图 —— 见 onLoad 的说明。 */
+const hasUrlPosition = ref(false)
 
 /* 开场加载分阶段文案：首题由 AI 同步生成（10~30s 常态），
    静态一句"正在准备"会让 20 秒的等待像卡死，按时间推进文案给出"在动"的感觉。
@@ -419,12 +422,17 @@ const reloadPositions = async () => {
   }
 }
 
-// 从「岗位库」页选完岗位后回传（用事件总线，不再直接改上一页实例的 $vm）
+/* 从「岗位库」页选完岗位后回传（用事件总线，不再直接改上一页实例的 $vm）。
+ * ⚠️ 必须回一个 consumed 确认：岗位库有三个入口（首页「岗位库 ›」/ 我的 → 岗位库 /
+ * 本页展开选择器），只有本页是监听者。岗位库靠这个确认判断「有没有人接」，
+ * 没人接时就把选中的岗位带参跳到本页（否则首页/我的那两个入口点选后毫无反应，见 P1）。 */
 const onPositionSelected = (payload) => {
   if (!payload) return
   form.value.position_name = payload.name || ''
   form.value.position_id = payload.id || ''
   expanded.value = false
+  // 同步回确认：告诉岗位库「本页接住了，按原契约 navigateBack 即可」
+  if (uni.$emit) uni.$emit('positionSelected:consumed')
 }
 
 // AI Skill 等外部入口带参直达（如 ?position_name=Java开发&difficulty=hard&total_rounds=5）：
@@ -437,6 +445,14 @@ onLoad((options = {}) => {
   if (['easy', 'medium', 'hard'].includes(options.difficulty)) form.value.difficulty = options.difficulty
   const rounds = Number(options.total_rounds)
   if (rounds >= 3 && rounds <= 15) form.value.total_rounds = rounds
+  /* 记录「URL 是否显式指定了岗位」：下面 onMounted 读 storage 时不能覆盖它。
+     （P1 修复）旧实现里 onLoad 先跑、onMounted 后跑且**无条件赋值**，
+     于是 `?position_name=Java开发` 这种 AI Skill / 分享入口的显式意图，
+     会被上一次遗留的 current_custom_questions 静默改写成别的岗位；
+     若该对象缺 position_name，`|| ''` 还会把岗位名清成空（显示"请选择岗位"）。
+     而 current_custom_questions 只在 startInterview 成功后才清（失败时按注释是**故意保留**的），
+     所以"创建失败过一次"就会让后续所有带参入口串岗。 */
+  hasUrlPosition.value = !!options.position_name
 })
 
 onMounted(async () => {
@@ -448,12 +464,16 @@ onMounted(async () => {
 
   uni.$on('positionSelected', onPositionSelected)
 
-  // 支持从"自定义题目"页直接带入岗位名称
+  // 支持从"自定义题目"页直接带入岗位名称。
+  // 但**不能覆盖 URL 显式指定的岗位**（URL 优先级最高：代表用户此刻的明确意图，
+  // 而 storage 可能是上次创建失败遗留的旧值，见 onLoad 里的说明）。
   const custom = uni.getStorageSync('current_custom_questions')
-  if (custom) {
+  if (custom && !hasUrlPosition.value) {
     try {
       const item = typeof custom === 'string' ? JSON.parse(custom) : custom
-      form.value.position_name = item?.position_name || ''
+      // 只在确实取到非空岗位名时赋值，避免用空串把已有选择抹掉
+      const name = item?.position_name
+      if (name) form.value.position_name = name
     } catch (e) { /* 解析失败时忽略，用户可手动选择 */ }
   }
 
