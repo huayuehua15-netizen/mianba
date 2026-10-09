@@ -1,0 +1,114 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:#F5F5F5;font-family:-apple-system,'PingFang SC',sans-serif;padding:20px 0}
+.wrap{width:1180px;margin:0 auto}
+h1{font-size:18px;font-weight:800;color:#1A1A1A;padding:0 22px 3px}
+.sub{font-size:11.5px;color:#8A8A8A;padding:0 22px 14px;line-height:1.65}
+.sub b{color:#1A1A1A}
+.grid{display:flex;gap:14px;padding:0 22px}
+.col{flex:1;background:#fff;border-radius:13px;padding:15px 13px 16px;box-shadow:0 2px 10px rgba(0,0,0,.05)}
+.cap{font-size:12.5px;font-weight:800;color:#1A1A1A;margin-bottom:2px}
+.note{font-size:10.5px;color:#9A9A9A;line-height:1.6;margin-bottom:12px;min-height:58px}
+.note b{color:#FF5A3C}
+.stage{background:#1F1F1F;border-radius:10px;padding:16px 12px;margin-bottom:8px}
+.tl{font-size:9px;color:#8A8A8A;text-align:center;margin-bottom:7px;letter-spacing:.4px}
+
+.btn{width:100%;height:38px;border-radius:14px;display:flex;align-items:center;justify-content:center;
+     gap:10px;position:relative;color:#fff;overflow:hidden;
+     background:linear-gradient(180deg,#333 0%,#161616 100%);
+     box-shadow:inset 0 0 0 1px rgba(255,255,255,.13),inset 0 2px 0 rgba(255,255,255,.30),0 8px 20px rgba(26,26,26,.28)}
+.btn.tall{height:56px}
+.btn .txt{font-size:12.5px;font-weight:700;letter-spacing:.5px;position:relative;z-index:2}
+.bars{display:flex;align-items:center;justify-content:center;position:relative;z-index:2}
+
+/* ================= 旧实现（复刻线上 7 柱 / 周期 0.9s / 错峰 0.1s） ================= */
+.old .bars{gap:4px;height:22px}
+.old .b{width:7px;border-radius:99px;background:#fff;transform-origin:center;
+        animation:oldJump .9s cubic-bezier(.4,0,.2,1) infinite;opacity:1}
+.old .b:nth-child(1){height:7px;animation-delay:0s}
+.old .b:nth-child(2){height:12px;animation-delay:.10s}
+.old .b:nth-child(3){height:17px;animation-delay:.20s}
+.old .b:nth-child(4){height:22px;animation-delay:.30s}
+.old .b:nth-child(5){height:17px;animation-delay:.20s}
+.old .b:nth-child(6){height:12px;animation-delay:.10s}
+.old .b:nth-child(7){height:7px;animation-delay:0s}
+@keyframes oldJump{0%,100%{transform:scaleY(.3)}50%{transform:scaleY(1)}}
+
+/* ================= 新方案（9 柱 / 周期 1.65s / 错峰 0.165s = 整周期闭合） ================= */
+.new .wrapbars{position:relative;display:flex;align-items:center}
+.new .bars{gap:3px;height:26px}
+.new .b{width:4px;height:26px;border-radius:99px;position:relative;
+        background:linear-gradient(to bottom,rgba(255,255,255,.45) 0%,#fff 42%,#fff 58%,rgba(255,255,255,.45) 100%);
+        transform-origin:center;
+        animation:newWave 1.65s cubic-bezier(.22,.68,.28,1) infinite}
+/* 镜面倒影：::after 复用柱体高度，不新增 DOM 节点 */
+.new .b::after{content:'';position:absolute;left:0;right:0;top:100%;height:100%;
+        background:inherit;transform:scaleY(-.5);transform-origin:top;opacity:.22;
+        -webkit-mask-image:linear-gradient(to bottom,rgba(0,0,0,.85),transparent);
+                mask-image:linear-gradient(to bottom,rgba(0,0,0,.85),transparent)}
+.new .b1{animation-delay:-.165s}.new .b2{animation-delay:-.33s}
+.new .b3{animation-delay:-.495s}.new .b4{animation-delay:-.66s}
+.new .b5{animation-delay:-.825s}.new .b6{animation-delay:-.99s}
+.new .b7{animation-delay:-1.155s}.new .b8{animation-delay:-1.32s}
+.new .b9{animation-delay:-1.485s}
+/* 快起慢落的不对称包络（人声包络就是快 attack / 慢 release），不再是对称呼吸 */
+@keyframes newWave{
+  0%{transform:scaleY(.30);opacity:.42}
+  14%{transform:scaleY(.62);opacity:.78}
+  36%{transform:scaleY(1.30);opacity:1}
+  56%{transform:scaleY(.86);opacity:.92}
+  74%{transform:scaleY(1.08);opacity:.97}
+  100%{transform:scaleY(.30);opacity:.42}}
+
+/* 呼吸光晕：静态 radial-gradient 承担「发光」（无需 blur），仅让 transform/opacity 动。
+   录音时整体缩放挂钩真实音量（截图里是中等音量的样子）。 */
+.halo{position:absolute;left:50%;top:50%;width:120px;height:120px;margin:-60px 0 0 -60px;border-radius:50%;
+      background:radial-gradient(circle,rgba(255,255,255,.20) 0%,rgba(255,255,255,.07) 34%,rgba(255,255,255,0) 68%);
+      animation:haloA 1.5s ease-in-out infinite;pointer-events:none;z-index:1}
+@keyframes haloA{0%,100%{transform:scale(.88);opacity:.5}52%{transform:scale(1.12);opacity:.95}}
+
+/* 录音时长 + 60s 发丝进度（scaleX，GPU 友好；不推进页面布局） */
+.track{position:absolute;left:14px;right:14px;bottom:5px;height:1.5px;background:rgba(255,255,255,.14);
+       border-radius:2px;overflow:hidden;z-index:2}
+.track i{display:block;height:100%;background:rgba(255,255,255,.7);transform-origin:left;transform:scaleX(var(--p,.2))}
+.timer{position:absolute;right:10px;top:50%;transform:translateY(-50%);
+       font-family:'SF Mono',Menlo,monospace;font-size:10px;color:rgba(255,255,255,.62);letter-spacing:.5px;z-index:2}
+.infobar{display:flex;justify-content:space-between;font-size:9.5px;color:#8A8A8A;padding:0 3px}
+</style></head><body><div class="wrap">
+<h1>语音录音动效：旧实现 vs 新方案（截图 = 同一周期内 3 个时刻的定格）</h1>
+<div class="sub">要看的是<b>波前是否连续移动</b>：旧实现 7 柱×0.1s=0.7s 相位跨度，周期却是 0.9s，首尾接不上 →
+每一圈波前会跳变一次；新方案 9 柱×0.165s=1.485s ≈ 周期 1.65s，<b>整周期闭合</b>，波前无缝流动。
+全部只用 transform / opacity（合成层动画，零逐帧重排、零 JS）。</div>
+<div class="grid">
+
+  <div class="col">
+    <div class="cap">旧实现（线上现状）</div>
+    <div class="note">7 柱各自独立跳动：相位跨度 0.7s ≠ 周期 0.9s，<b>波前每圈跳一次</b>；
+对称 sine 呼吸（0.3↔1）无 attack/release 差别，观感像 loading。<br>柱宽 14rpx 偏粗、间距大，节奏偏「急」。</div>
+    <div class="stage"><div class="tl">t = 0%</div><div class="btn old"><div class="bars"><i class="b"></i><i class="b"></i><i class="b"></i><i class="b"></i><i class="b"></i><i class="b"></i><i class="b"></i></div><span class="txt">松开结束</span></div></div>
+    <div class="stage"><div class="tl">t = 33%</div><div class="btn old"><div class="bars"><i class="b" style="animation-delay:-.30s"></i><i class="b" style="animation-delay:-.20s"></i><i class="b" style="animation-delay:-.10s"></i><i class="b" style="animation-delay:0s"></i><i class="b" style="animation-delay:-.10s"></i><i class="b" style="animation-delay:-.20s"></i><i class="b" style="animation-delay:-.30s"></i></div><span class="txt">松开结束</span></div></div>
+    <div class="stage"><div class="tl">t = 66%</div><div class="btn old"><div class="bars"><i class="b" style="animation-delay:-.60s"></i><i class="b" style="animation-delay:-.50s"></i><i class="b" style="animation-delay:-.40s"></i><i class="b" style="animation-delay:-.30s"></i><i class="b" style="animation-delay:-.40s"></i><i class="b" style="animation-delay:-.50s"></i><i class="b" style="animation-delay:-.60s"></i></div><span class="txt">松开结束</span></div></div>
+  </div>
+
+  <div class="col">
+    <div class="cap">新方案 · 行波 + 镜面倒影</div>
+    <div class="note">9 柱×0.165s ≈ 整周期，波前连续；<b>快起慢落</b>的不对称包络（人声就是快 attack/慢 release）；
+柱体改成「两端淡、中间亮」的渐变，峰值自带发光感；<b>::after 做镜面倒影</b>（不新增 DOM 节点，成本≈0）。</div>
+    <div class="stage"><div class="tl">t = 0%</div><div class="btn tall new"><span class="halo"></span><div class="wrapbars"><div class="bars"><i class="b b1"></i><i class="b b2"></i><i class="b b3"></i><i class="b b4"></i><i class="b b5"></i><i class="b b6"></i><i class="b b7"></i><i class="b b8"></i><i class="b b9"></i></div></div><span class="txt">松开结束</span></div></div>
+    <div class="stage"><div class="tl">t = 33%</div><div class="btn tall new"><span class="halo"></span><div class="wrapbars"><div class="bars"><i class="b" style="animation-delay:-.55s"></i><i class="b" style="animation-delay:-.715s"></i><i class="b" style="animation-delay:-.88s"></i><i class="b" style="animation-delay:-1.045s"></i><i class="b" style="animation-delay:-1.21s"></i><i class="b" style="animation-delay:-1.375s"></i><i class="b" style="animation-delay:-1.54s"></i><i class="b" style="animation-delay:-1.705s"></i><i class="b" style="animation-delay:-1.87s"></i></div></div><span class="txt">松开结束</span></div></div>
+    <div class="stage"><div class="tl">t = 66%（带时长 + 60s 发丝进度）</div><div class="btn tall new"><span class="halo" style="transform:scale(1.08)"></span><div class="wrapbars"><div class="bars"><i class="b" style="animation-delay:-1.1s"></i><i class="b" style="animation-delay:-1.265s"></i><i class="b" style="animation-delay:-1.43s"></i><i class="b" style="animation-delay:-1.595s"></i><i class="b" style="animation-delay:-1.76s"></i><i class="b" style="animation-delay:-1.925s"></i><i class="b" style="animation-delay:-2.09s"></i><i class="b" style="animation-delay:-2.255s"></i><i class="b" style="animation-delay:-2.42s"></i></div></div><span class="txt">松开结束</span><span class="timer">00:17</span><div class="track"><i style="--p:.28"></i></div></div></div>
+  </div>
+
+  <div class="col">
+    <div class="cap">新方案 · 空闲态（同一套柱，换慢包络）</div>
+    <div class="note">空闲不能用录音那套快节奏（会显得按钮一直在「说话」）。改成 <b>3.2s 慢呼吸</b>、振幅只有 .72↔1、
+透明度 .55↔.9 —— 按钮「活着」但不抢注意力，也仍是同一个 keyframes 家族。</div>
+    <div class="stage" style="background:#F0F0F0"><div class="tl" style="color:#AAA">白键空闲（t = 0%）</div><div class="btn old" style="background:linear-gradient(180deg,#fff,#F4F4F4);color:#1A1A1A;box-shadow:inset 0 1px 0 #fff,0 1px 3px rgba(26,26,26,.10)"><div class="bars idle" style="gap:3px;height:26px"><i class="b" style="background:linear-gradient(to bottom,rgba(26,26,26,.35),#1A1A1A 50%,rgba(26,26,26,.35));width:4px;height:26px;animation:idleB 3.2s ease-in-out infinite"></i><i class="b" style="background:linear-gradient(to bottom,rgba(26,26,26,.35),#1A1A1A 50%,rgba(26,26,26,.35));width:4px;height:26px;animation:idleB 3.2s ease-in-out -.36s infinite"></i><i class="b" style="background:linear-gradient(to bottom,rgba(26,26,26,.35),#1A1A1A 50%,rgba(26,26,26,.35));width:4px;height:26px;animation:idleB 3.2s ease-in-out -.72s infinite"></i><i class="b" style="background:linear-gradient(to bottom,rgba(26,26,26,.35),#1A1A1A 50%,rgba(26,26,26,.35));width:4px;height:26px;animation:idleB 3.2s ease-in-out -1.08s infinite"></i><i class="b" style="background:linear-gradient(to bottom,rgba(26,26,26,.35),#1A1A1A 50%,rgba(26,26,26,.35));width:4px;height:26px;animation:idleB 3.2s ease-in-out -1.44s infinite"></i><i class="b" style="background:linear-gradient(to bottom,rgba(26,26,26,.35),#1A1A1A 50%,rgba(26,26,26,.35));width:4px;height:26px;animation:idleB 3.2s ease-in-out -1.8s infinite"></i><i class="b" style="background:linear-gradient(to bottom,rgba(26,26,26,.35),#1A1A1A 50%,rgba(26,26,26,.35));width:4px;height:26px;animation:idleB 3.2s ease-in-out -2.16s infinite"></i><i class="b" style="background:linear-gradient(to bottom,rgba(26,26,26,.35),#1A1A1A 50%,rgba(26,26,26,.35));width:4px;height:26px;animation:idleB 3.2s ease-in-out -2.52s infinite"></i><i class="b" style="background:linear-gradient(to bottom,rgba(26,26,26,.35),#1A1A1A 50%,rgba(26,26,26,.35));width:4px;height:26px;animation:idleB 3.2s ease-in-out -2.88s infinite"></i></div><span class="txt">按住说话</span></div></div>
+    <div class="stage" style="background:#F0F0F0"><div class="tl" style="color:#AAA">白键空闲（t = 50%）</div><div class="btn" style="background:linear-gradient(180deg,#fff,#F4F4F4);color:#1A1A1A;box-shadow:inset 0 1px 0 #fff,0 1px 3px rgba(26,26,26,.10)"><div class="bars" style="gap:3px;height:26px"><i class="b" style="background:linear-gradient(to bottom,rgba(26,26,26,.35),#1A1A1A 50%,rgba(26,26,26,.35));width:4px;height:26px;animation:none;transform:scaleY(.92);opacity:.8"></i><i class="b" style="background:linear-gradient(to bottom,rgba(26,26,26,.35),#1A1A1A 50%,rgba(26,26,26,.35));width:4px;height:26px;animation:none;transform:scaleY(1);opacity:.9"></i><i class="b" style="background:linear-gradient(to bottom,rgba(26,26,26,.35),#1A1A1A 50%,rgba(26,26,26,.35));width:4px;height:26px;animation:none;transform:scaleY(.96);opacity:.85"></i><i class="b" style="background:linear-gradient(to bottom,rgba(26,26,26,.35),#1A1A1A 50%,rgba(26,26,26,.35));width:4px;height:26px;animation:none;transform:scaleY(.88);opacity:.78"></i><i class="b" style="background:linear-gradient(to bottom,rgba(26,26,26,.35),#1A1A1A 50%,rgba(26,26,26,.35));width:4px;height:26px;animation:none;transform:scaleY(.94);opacity:.83"></i><i class="b" style="background:linear-gradient(to bottom,rgba(26,26,26,.35),#1A1A1A 50%,rgba(26,26,26,.35));width:4px;height:26px;animation:none;transform:scaleY(.9);opacity:.8"></i><i class="b" style="background:linear-gradient(to bottom,rgba(26,26,26,.35),#1A1A1A 50%,rgba(26,26,26,.35));width:4px;height:26px;animation:none;transform:scaleY(.98);opacity:.88"></i><i class="b" style="background:linear-gradient(to bottom,rgba(26,26,26,.35),#1A1A1A 50%,rgba(26,26,26,.35));width:4px;height:26px;animation:none;transform:scaleY(.86);opacity:.76"></i><i class="b" style="background:linear-gradient(to bottom,rgba(26,26,26,.35),#1A1A1A 50%,rgba(26,26,26,.35));width:4px;height:26px;animation:none;transform:scaleY(.94);opacity:.84"></i></div><span class="txt">按住说话</span></div></div>
+    <div class="infobar" style="margin-top:10px"><span>元素数：9 柱（倒影走 ::after，0 额外节点）</span><span>动画属性：仅 transform / opacity</span></div>
+    <div class="infobar"><span>JS 参与：0（纯 CSS）</span><span>音量联动：可选增强</span></div>
+    <div class="infobar"><span>@keyframes: idleB{0%,100%{transform:scaleY(.72);opacity:.55}50%{transform:scaleY(1);opacity:.9}}</span></div>
+  </div>
+
+</div>
+</div></body></html>

@@ -1,0 +1,65 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:#fff;font-family:-apple-system,'PingFang SC',sans-serif;width:375px;padding:14px 14px 20px}
+h1{font-size:13px;font-weight:800;color:#1A1A1A;margin-bottom:3px}
+.sub{font-size:9.5px;color:#9A9A9A;line-height:1.6;margin-bottom:12px}
+.box{background:#F0F0F0;border-radius:12px;padding:12px;margin-bottom:11px}
+.lab{font-size:9px;color:#999;margin-bottom:7px;letter-spacing:.4px}
+
+/* 复刻 composer：模式钮 + 语音键 */
+.composer{display:flex;align-items:center;gap:8px}
+.mode{width:38px;height:38px;border-radius:14px;background:linear-gradient(180deg,#fff,#F4F4F4);
+      border:1px solid rgba(26,26,26,.08);display:flex;align-items:center;justify-content:center;
+      box-shadow:inset 0 1px 0 #fff,0 1px 3px rgba(26,26,26,.10)}
+.mode i{width:15px;height:15px;border-radius:50%;background:#C9C9C9;display:block}
+
+.btn{flex:1;height:38px;border-radius:14px;display:flex;align-items:center;justify-content:center;
+     gap:10px;position:relative;overflow:hidden;color:#1A1A1A;
+     background:linear-gradient(180deg,#FFFFFF 0%,#F4F4F4 100%);
+     border:1px solid rgba(26,26,26,.08);
+     box-shadow:inset 0 1px 0 #fff,0 1px 3px rgba(26,26,26,.10),0 3px 10px rgba(26,26,26,.06)}
+.btn.rec{color:#fff;border-color:transparent;transform:scale(1.02);
+     background:linear-gradient(180deg,#333 0%,#161616 100%);
+     box-shadow:inset 0 0 0 1px rgba(255,255,255,.13),inset 0 2px 0 rgba(255,255,255,.30),0 8px 20px rgba(26,26,26,.28)}
+.txt{font-size:14px;font-weight:600;letter-spacing:.5px;position:relative;z-index:2}
+.bars{display:flex;align-items:center;gap:3px;height:30px;position:relative;z-index:2}
+.b{width:4px;border-radius:99px;transform-origin:center;height:var(--h)}
+/* 空闲：墨柱两端渐隐 + 3.2s 慢呼吸 */
+.idle .b{background:linear-gradient(to bottom,rgba(26,26,26,.30),#1A1A1A 45%,#1A1A1A 55%,rgba(26,26,26,.30))}
+/* 录音：白柱两端渐隐 + 行波 */
+.rec .b{background:linear-gradient(to bottom,rgba(255,255,255,.38),#fff 42%,#fff 58%,rgba(255,255,255,.38))}
+.halo{position:absolute;left:50%;top:50%;width:150px;height:150px;margin:-75px 0 0 -75px;border-radius:50%;
+      background:radial-gradient(circle,rgba(255,255,255,.20) 0%,rgba(255,255,255,.07) 34%,rgba(255,255,255,0) 68%);
+      pointer-events:none;z-index:1}
+.timer{position:absolute;right:11px;top:50%;transform:translateY(-50%);
+       font-family:'SF Mono',Menlo,monospace;font-size:10px;color:rgba(255,255,255,.62);letter-spacing:.5px;z-index:2}
+.track{position:absolute;left:12px;right:12px;bottom:5px;height:1.5px;background:rgba(255,255,255,.14);border-radius:2px;overflow:hidden;z-index:2}
+.track i{display:block;height:100%;width:100%;background:rgba(255,255,255,.7);transform-origin:left;transform:scaleX(.28)}
+</style></head><body>
+<h1>语音键 · 真机比例自查</h1>
+<div class="sub">375px 视口 / 按钮 76rpx。柱高 12–28px（=24–56rpx），峰值 scaleY 1.3 → 36.4px < 38px 按钮高，不被裁。<br>光晕被 overflow:hidden 收束成「键内柔光」（不再溢出到灰底上）。</div>
+
+<div class="box"><div class="lab">空闲（白键 · 墨柱 · 3.2s 慢呼吸）</div>
+  <div class="composer"><div class="mode"><i></i></div>
+    <div class="btn idle">
+      <div class="bars"><i class="b" style="--h:12px;transform:scaleY(.74);opacity:.58"></i><i class="b" style="--h:16px;transform:scaleY(.86);opacity:.7"></i><i class="b" style="--h:20px;transform:scaleY(.96);opacity:.82"></i><i class="b" style="--h:24px;transform:scaleY(1);opacity:.9"></i><i class="b" style="--h:28px;transform:scaleY(.94);opacity:.8"></i><i class="b" style="--h:24px;transform:scaleY(.84);opacity:.68"></i><i class="b" style="--h:20px;transform:scaleY(.76);opacity:.6"></i><i class="b" style="--h:16px;transform:scaleY(.88);opacity:.72"></i><i class="b" style="--h:12px;transform:scaleY(.92);opacity:.78"></i></div>
+      <span class="txt">按住说话</span></div></div></div>
+
+<div class="box" style="background:#E8E8E8"><div class="lab">录音中（黑键 · 白柱行波 · 键内柔光）</div>
+  <div class="composer"><div class="mode"><i></i></div>
+    <div class="btn rec"><span class="halo"></span>
+      <div class="bars"><i class="b" style="--h:12px;transform:scaleY(.45)"></i><i class="b" style="--h:16px;transform:scaleY(.78)"></i><i class="b" style="--h:20px;transform:scaleY(1.12)"></i><i class="b" style="--h:24px;transform:scaleY(1.3)"></i><i class="b" style="--h:28px;transform:scaleY(1.05)"></i><i class="b" style="--h:24px;transform:scaleY(.72)"></i><i class="b" style="--h:20px;transform:scaleY(.5)"></i><i class="b" style="--h:16px;transform:scaleY(.68)"></i><i class="b" style="--h:12px;transform:scaleY(.92)"></i></div>
+      <span class="txt">松开结束</span></div></div></div>
+
+<div class="box" style="background:#E8E8E8"><div class="lab">录音中 · 17s（时长读数 + 60s 进度发丝）</div>
+  <div class="composer"><div class="mode"><i></i></div>
+    <div class="btn rec"><span class="halo" style="transform:scale(1.08)"></span>
+      <div class="bars"><i class="b" style="--h:12px;transform:scaleY(.9)"></i><i class="b" style="--h:16px;transform:scaleY(1.15)"></i><i class="b" style="--h:20px;transform:scaleY(.8)"></i><i class="b" style="--h:24px;transform:scaleY(.55)"></i><i class="b" style="--h:28px;transform:scaleY(.42)"></i><i class="b" style="--h:24px;transform:scaleY(.62)"></i><i class="b" style="--h:20px;transform:scaleY(.95)"></i><i class="b" style="--h:16px;transform:scaleY(1.2)"></i><i class="b" style="--h:12px;transform:scaleY(1.0)"></i></div>
+      <span class="txt">松开结束</span><span class="timer">00:17</span><div class="track"><i></i></div></div></div></div>
+
+<div class="box"><div class="lab">对比：旧实现（7 柱 · 周期 0.9s · 相位接不上）</div>
+  <div class="composer"><div class="mode"><i></i></div>
+    <div class="btn rec" style="gap:10px">
+      <div class="bars" style="gap:4px"><i class="b" style="--h:7px;width:7px;background:#fff;transform:scaleY(.5)"></i><i class="b" style="--h:12px;width:7px;background:#fff;transform:scaleY(1)"></i><i class="b" style="--h:17px;width:7px;background:#fff;transform:scaleY(.7)"></i><i class="b" style="--h:22px;width:7px;background:#fff;transform:scaleY(.35)"></i><i class="b" style="--h:17px;width:7px;background:#fff;transform:scaleY(.9)"></i><i class="b" style="--h:12px;width:7px;background:#fff;transform:scaleY(.6)"></i><i class="b" style="--h:7px;width:7px;background:#fff;transform:scaleY(1)"></i></div>
+      <span class="txt">松开结束</span></div></div></div>
+</body></html>

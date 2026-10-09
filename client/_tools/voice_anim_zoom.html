@@ -1,0 +1,53 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:#EDEDED;font-family:-apple-system,'PingFang SC',sans-serif;padding:18px}
+h1{font-size:14px;font-weight:800;color:#1A1A1A;margin-bottom:12px}
+.zoom{transform:scale(2.6);transform-origin:top left;width:385px}
+.case{margin-bottom:14px}
+.lab{font-size:9px;color:#777;margin-bottom:3px;transform:scale(.38);transform-origin:left;white-space:nowrap}
+
+.btn{width:300px;height:38px;border-radius:14px;display:flex;align-items:center;justify-content:center;
+     gap:10px;position:relative;color:#fff;overflow:hidden;
+     background:linear-gradient(180deg,#333 0%,#161616 100%);
+     box-shadow:inset 0 0 0 1px rgba(255,255,255,.13),inset 0 2px 0 rgba(255,255,255,.30)}
+.btn.white{background:linear-gradient(180deg,#fff,#F4F4F4);color:#1A1A1A;
+     box-shadow:inset 0 1px 0 #fff,0 1px 3px rgba(26,26,26,.10);border:1px solid rgba(26,26,26,.08)}
+.txt{font-size:12.5px;font-weight:700;letter-spacing:.5px;position:relative;z-index:2}
+.bars{display:flex;align-items:center;justify-content:center;gap:3px;height:26px;position:relative;z-index:2}
+.b{width:4px;height:26px;border-radius:99px;position:relative;transform-origin:center;
+   background:linear-gradient(to bottom,rgba(255,255,255,.45) 0%,#fff 42%,#fff 58%,rgba(255,255,255,.45) 100%)}
+.b.dark{background:linear-gradient(to bottom,rgba(26,26,26,.35) 0%,#1A1A1A 45%,#1A1A1A 55%,rgba(26,26,26,.35) 100%)}
+
+/* 倒影方案 1：mask 渐隐（现行） */
+.ref-mask .b::after{content:'';position:absolute;left:0;right:0;top:100%;height:100%;
+  background:inherit;transform:scaleY(-.5);transform-origin:top;opacity:.22;
+  -webkit-mask-image:linear-gradient(to bottom,rgba(0,0,0,.85),transparent);
+          mask-image:linear-gradient(to bottom,rgba(0,0,0,.85),transparent)}
+/* 倒影方案 2：纯渐变底面（不依赖 mask，兼容性最稳） */
+.ref-grad .b::after{content:'';position:absolute;left:0;right:0;top:100%;height:100%;
+  transform:scaleY(-.5);transform-origin:top;opacity:.20;
+  background:linear-gradient(to bottom,rgba(255,255,255,.85) 0%,rgba(255,255,255,0) 88%)}
+/* 无倒影对照 */
+.ref-none .b::after{display:none}
+
+.halo{position:absolute;left:50%;top:50%;width:120px;height:120px;margin:-60px 0 0 -60px;border-radius:50%;
+  background:radial-gradient(circle,rgba(255,255,255,.20) 0%,rgba(255,255,255,.07) 34%,rgba(255,255,255,0) 68%)}
+.halo.off{display:none}
+.idle b{}
+</style></head><body>
+<h1>倒影与光晕放大自查（2.6×，模拟真机观感）</h1>
+<div class="zoom">
+
+  <div class="case"><div class="lab">录音态 · 倒影方案1（mask 渐隐）+ 光晕</div>
+    <div class="btn ref-mask"><span class="halo"></span><div class="bars"><i class="b" style="transform:scaleY(.5)"></i><i class="b" style="transform:scaleY(.85)"></i><i class="b" style="transform:scaleY(1.2)"></i><i class="b" style="transform:scaleY(1.32)"></i><i class="b" style="transform:scaleY(1.05)"></i><i class="b" style="transform:scaleY(.7)"></i><i class="b" style="transform:scaleY(.45)"></i><i class="b" style="transform:scaleY(.62)"></i><i class="b" style="transform:scaleY(.9)"></i></div><span class="txt">松开结束</span></div></div>
+
+  <div class="case"><div class="lab">录音态 · 倒影方案2（纯渐变，不依赖 mask）</div>
+    <div class="btn ref-grad"><span class="halo"></span><div class="bars"><i class="b" style="transform:scaleY(.5)"></i><i class="b" style="transform:scaleY(.85)"></i><i class="b" style="transform:scaleY(1.2)"></i><i class="b" style="transform:scaleY(1.32)"></i><i class="b" style="transform:scaleY(1.05)"></i><i class="b" style="transform:scaleY(.7)"></i><i class="b" style="transform:scaleY(.45)"></i><i class="b" style="transform:scaleY(.62)"></i><i class="b" style="transform:scaleY(.9)"></i></div><span class="txt">松开结束</span></div></div>
+
+  <div class="case"><div class="lab">录音态 · 无倒影对照（光晕保留）</div>
+    <div class="btn ref-none"><span class="halo"></span><div class="bars"><i class="b" style="transform:scaleY(.5)"></i><i class="b" style="transform:scaleY(.85)"></i><i class="b" style="transform:scaleY(1.2)"></i><i class="b" style="transform:scaleY(1.32)"></i><i class="b" style="transform:scaleY(1.05)"></i><i class="b" style="transform:scaleY(.7)"></i><i class="b" style="transform:scaleY(.45)"></i><i class="b" style="transform:scaleY(.62)"></i><i class="b" style="transform:scaleY(.9)"></i></div><span class="txt">松开结束</span></div></div>
+
+  <div class="case"><div class="lab">空闲态 · 白键 + 墨柱（无光晕、无倒影），振幅 .72↔1</div>
+    <div class="btn white"><div class="bars"><i class="b dark" style="transform:scaleY(.74);opacity:.58"></i><i class="b dark" style="transform:scaleY(.86);opacity:.7"></i><i class="b dark" style="transform:scaleY(.96);opacity:.82"></i><i class="b dark" style="transform:scaleY(1);opacity:.9"></i><i class="b dark" style="transform:scaleY(.94);opacity:.8"></i><i class="b dark" style="transform:scaleY(.84);opacity:.68"></i><i class="b dark" style="transform:scaleY(.76);opacity:.6"></i><i class="b dark" style="transform:scaleY(.88);opacity:.72"></i><i class="b dark" style="transform:scaleY(.92);opacity:.78"></i></div><span class="txt" style="color:#1A1A1A">按住说话</span></div></div>
+
+</div></body></html>

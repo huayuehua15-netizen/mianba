@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>echart 渲染复现（趋势图 + 雷达图）</title>
+<style>
+  body { margin: 0; padding: 16px; background: #fff;
+         font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; }
+  .phone { width: 375px; background: #fff; }
+  .card { border: 1px solid #EDEDED; border-radius: 12px; padding: 12px; margin-bottom: 16px; }
+  .sec { font-size: 13px; font-weight: 700; margin: 4px 0 8px; color: #1A1A1A; }
+
+  /* ===== 以下为 echart.vue 的容器与标签样式（1:1 复刻）===== */
+  .echart-svg { position: relative; width: 100%; overflow: hidden; }
+  .echart-img { display: block; width: 100%; }
+  .echart-label { position: absolute; z-index: 1; line-height: 1; white-space: nowrap; }
+  .echart-label.is-tick   { font-size: 10px; color: #8C8C8C; }
+  .echart-label.is-xlabel { font-size: 9px;  color: #8C8C8C; }
+  .echart-label.is-name   { font-size: 12px; font-weight: 500; color: #1A1A1A; }
+  .echart-label.is-value  { font-size: 10px; color: #8C8C8C; font-variant-numeric: tabular-nums; }
+</style>
+</head>
+<body>
+<div class="phone">
+  <div class="sec">① 分数趋势 · 近30天（30 个数据点 —— 用户可能的最坏情况）</div>
+  <div class="card"><div id="trend30"></div></div>
+
+  <div class="sec">② 分数趋势 · 近30天（7 个数据点）</div>
+  <div class="card"><div id="trend7"></div></div>
+
+  <div class="sec">③ 能力雷达（五维 0.5~0.6 —— 用户截图的数据）</div>
+  <div class="card"><div id="radarLow"></div></div>
+
+  <div class="sec">④ 能力雷达（五维 8~9 —— 对照，正常展开）</div>
+  <div class="card"><div id="radarHigh"></div></div>
+</div>
+
+<script>
+/* ===================== 与 echart.vue 同构的渲染逻辑 ===================== */
+const INK = '#1A1A1A'
+const GRID = 'rgba(26,26,26,0.16)'
+const GRID_SOFT = 'rgba(26,26,26,0.06)'
+const fx = (n) => String(Math.round(n * 100) / 100)
+
+const estimateTextWidth = (text, fontSize) => {
+  const s = String(text || '')
+  let w = 0
+  for (let i = 0; i < s.length; i++) w += s.charCodeAt(i) > 255 ? fontSize : fontSize * 0.55
+  return w
+}
+const polyPathD = (pts) => 'M' + pts.map((p) => `${fx(p.x)} ${fx(p.y)}`).join('L') + 'Z'
+const dotEls = (p) =>
+  `<circle cx="${fx(p.x)}" cy="${fx(p.y)}" r="4.5" fill="${INK}"/>` +
+  `<circle cx="${fx(p.x)}" cy="${fx(p.y)}" r="1.8" fill="#FFFFFF"/>`
+const smoothPathD = (pts) => {
+  if (!pts.length) return ''
+  if (pts.length < 3) return 'M' + pts.map((p) => `${fx(p.x)} ${fx(p.y)}`).join('L')
+  let d = `M${fx(pts[0].x)} ${fx(pts[0].y)}`
+  for (let i = 0; i < pts.length - 1; i++) {
+    const p0 = pts[Math.max(0, i - 1)], p1 = pts[i], p2 = pts[i + 1], p3 = pts[Math.min(pts.length - 1, i + 2)]
+    d += `C${fx(p1.x + (p2.x - p0.x) / 6)} ${fx(p1.y + (p2.y - p0.y) / 6)} ${fx(p2.x - (p3.x - p1.x) / 6)} ${fx(p2.y - (p3.y - p1.y) / 6)} ${fx(p2.x)} ${fx(p2.y)}`
+  }
+  return d
+}
+const labelTransform = (l) => {
+  const tx = l.anchor === 'center' ? '-50%' : l.anchor === 'end' ? '-100%' : '0'
+  const ty = l.vt === 'middle' ? '-50%' : '0'
+  return `translate(${tx}, ${ty})`
+}
+
+/* ---------- 折线图（与 buildLine 1:1）---------- */
+function buildLine(w, h, xData, yData) {
+  const labels = [], els = []
+  const pad = { left: 42, right: 22, top: 18, bottom: 30 }
+  const plotW = w - pad.left - pad.right
+  const plotH = h - pad.top - pad.bottom
+  const yMax = 100, yTicks = 4
+  for (let i = 0; i <= yTicks; i++) {
+    const v = (yMax / yTicks) * i
+    const y = pad.top + plotH - (plotH * v) / yMax
+    els.push(`<line x1="${fx(pad.left)}" y1="${fx(y)}" x2="${fx(w - pad.right)}" y2="${fx(y)}" stroke="${i === 0 ? GRID : GRID_SOFT}" stroke-width="1"/>`)
+    labels.push({ x: pad.left - 8, y, text: String(v), kind: 'tick', anchor: 'end', vt: 'middle' })
+  }
+  const n = xData.length
+  const step = plotW / Math.max(n - 1, 1)
+  const yOf = (v) => pad.top + plotH - (Math.min(Math.max(Number(v) || 0, 0), yMax) * plotH) / yMax
+  const pts = xData.map((_, i) => ({ x: pad.left + step * i, y: yOf(yData[i]) }))
+  const lineD = smoothPathD(pts)
+  if (n >= 2) {
+    const areaD = lineD + `L${fx(pts[n - 1].x)} ${fx(pad.top + plotH)}L${fx(pts[0].x)} ${fx(pad.top + plotH)}Z`
+    els.push(`<defs><linearGradient id="lg" gradientUnits="userSpaceOnUse" x1="0" y1="${fx(pad.top)}" x2="0" y2="${fx(pad.top + plotH)}"><stop offset="0" stop-color="rgba(26,26,26,0.14)"/><stop offset="1" stop-color="rgba(26,26,26,0)"/></linearGradient></defs>`)
+    els.push(`<path d="${areaD}" fill="url(#lg)"/>`)
+  }
+  els.push(`<path d="${lineD}" fill="none" stroke="${INK}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`)
+  if (n <= 15) pts.forEach((p) => els.push(dotEls(p)))
+
+  const labelStep = Math.max(1, Math.ceil(n / 6))
+  xData.forEach((_, i) => {
+    if (i % labelStep !== 0 && i !== n - 1) return
+    const raw = String(xData[i] || '')
+    const label = raw.length > 10 ? raw.slice(5) : raw
+    const x = pad.left + step * i
+    const y = pad.top + plotH + 10
+    if (i === n - 1 && n > 1) labels.push({ x: w - 2, y, text: label, kind: 'xlabel', anchor: 'end', vt: 'top' })
+    else if (i === 0) labels.push({ x: pad.left, y, text: label, kind: 'xlabel', anchor: 'start', vt: 'top' })
+    else labels.push({ x, y, text: label, kind: 'xlabel', anchor: 'center', vt: 'top' })
+  })
+  return { els, labels }
+}
+
+/* ---------- 雷达图（与 buildRadar 1:1，省略渐变细节）---------- */
+function buildRadar(w, h, indicator, data, showValue) {
+  const labels = [], els = []
+  const n = indicator.length
+  if (!n) return { els, labels }
+  const cx = w / 2, cy = h / 2 + 6
+  const split = 5
+  const angleOf = (i) => -Math.PI / 2 + (2 * Math.PI * i) / n
+  const pointAt = (i, r) => ({ x: cx + Math.cos(angleOf(i)) * r, y: cy + Math.sin(angleOf(i)) * r })
+  const halfW = indicator.map((ind) => Math.max(6, estimateTextWidth(ind.name, 12) / 2))
+  const hh = showValue ? 17 : 8
+  const gap = 10
+  const labelDist = (i, radius) => {
+    const ang = angleOf(i), cos = Math.cos(ang), sin = Math.sin(ang)
+    const hw = halfW[i], need = radius + gap
+    let L = need + hh
+    for (let s = 0; s < 80; s++) {
+      const nx = Math.max(0, Math.abs(L * cos) - hw)
+      const ny = Math.max(0, Math.abs(L * sin) - hh)
+      if (Math.hypot(nx, ny) >= need) break
+      L += 2
+    }
+    return L
+  }
+  let radius = Math.min(w, h) / 2 - 40
+  for (let t = 0; t < 24; t++) {
+    let allFit = true
+    for (let i = 0; i < n; i++) {
+      const ang = angleOf(i), L = labelDist(i, radius)
+      const x = cx + Math.cos(ang) * L, y = cy + Math.sin(ang) * L
+      if (x - halfW[i] < 4 || x + halfW[i] > w - 4 || y - hh < 4 || y + hh > h - 4) { allFit = false; break }
+    }
+    if (allFit) break
+    radius -= 4
+    if (radius < 32) break
+  }
+  for (let k = split; k >= 1; k--) {
+    const r = (radius * k) / split
+    const d = polyPathD(indicator.map((_, i) => pointAt(i, r)))
+    const dash = k === split ? '' : ' stroke-dasharray="3 4"'
+    els.push(`<path d="${d}" fill="none" stroke="${k === split ? GRID : GRID_SOFT}" stroke-width="1"${dash}/>`)
+  }
+  indicator.forEach((_, i) => {
+    const p = pointAt(i, radius)
+    els.push(`<line x1="${fx(cx)}" y1="${fx(cy)}" x2="${fx(p.x)}" y2="${fx(p.y)}" stroke="${GRID}" stroke-width="1"/>`)
+  })
+  const maxVal = Math.max(...indicator.map((ind) => Number(ind.max) || 10), 0.001)
+  const hasData = data.length === n && data.some((v) => Number(v) > 0)
+  if (hasData) {
+    const polyPts = indicator.map((_, i) => pointAt(i, (radius * Number(data[i] || 0)) / maxVal))
+    const d = polyPathD(polyPts)
+    els.push(`<path d="${d}" fill="rgba(26,26,26,0.08)"/>`)
+    els.push(`<path d="${d}" fill="none" stroke="${INK}" stroke-width="2" stroke-linejoin="round"/>`)
+    polyPts.forEach((p) => els.push(dotEls(p)))
+  }
+  indicator.forEach((ind, i) => {
+    const p = pointAt(i, labelDist(i, radius))
+    if (showValue) {
+      const v = Number(data[i])
+      const val = Number.isFinite(v) ? v.toFixed(1) : '—'
+      labels.push({ x: p.x, y: p.y - 8, text: ind.name, kind: 'name', anchor: 'center', vt: 'middle' })
+      labels.push({ x: p.x, y: p.y + 9, text: val, kind: 'value', anchor: 'center', vt: 'middle' })
+    } else {
+      labels.push({ x: p.x, y: p.y, text: ind.name, kind: 'name', anchor: 'center', vt: 'middle' })
+    }
+  })
+  return { els, labels }
+}
+
+/* ---------- 渲染到 DOM ---------- */
+function render(elId, w, h, built) {
+  const el = document.getElementById(elId)
+  el.className = 'echart-svg'
+  el.style.height = h + 'px'
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${built.els.join('')}</svg>`
+  const img = document.createElement('img')
+  img.className = 'echart-img'
+  img.style.height = h + 'px'
+  img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg)
+  el.appendChild(img)
+  built.labels.forEach((l) => {
+    const t = document.createElement('div')
+    t.className = 'echart-label is-' + l.kind
+    t.style.left = l.x + 'px'
+    t.style.top = l.y + 'px'
+    t.style.transform = labelTransform(l)
+    t.textContent = l.text
+    el.appendChild(t)
+  })
+}
+
+const W = Math.max(200, Math.round(375 - 56))   // 与 computeWidth 一致
+const H = 300
+
+/* ① 30 个点（近 30 天每天一场）*/
+{
+  const dates = [], scores = []
+  for (let i = 0; i < 30; i++) {
+    dates.push(`2026-09-${String(i + 1).padStart(2, '0')}`)
+    scores.push(Math.round(20 + Math.random() * 40))
+  }
+  render('trend30', W, H, buildLine(W, H, dates, scores))
+}
+/* ② 7 个点 */
+{
+  const dates = ['2026-10-02','2026-10-03','2026-10-04','2026-10-05','2026-10-06','2026-10-07','2026-10-08']
+  const scores = [32, 41, 28, 55, 47, 61, 50]
+  render('trend7', W, H, buildLine(W, H, dates, scores))
+}
+/* ③ 雷达图：低分（用户截图数据）*/
+{
+  const ind = [
+    { name: '表达逻辑', max: 10 }, { name: '专业深度', max: 10 }, { name: '应变能力', max: 10 },
+    { name: '流畅度', max: 10 }, { name: '结构完整性', max: 10 }
+  ]
+  render('radarLow', W, 280, buildRadar(W, 280, ind, [0.6, 0.5, 0.5, 0.6, 0.6], true))
+}
+/* ④ 雷达图：高分对照 */
+{
+  const ind = [
+    { name: '表达逻辑', max: 10 }, { name: '专业深度', max: 10 }, { name: '应变能力', max: 10 },
+    { name: '流畅度', max: 10 }, { name: '结构完整性', max: 10 }
+  ]
+  render('radarHigh', W, 280, buildRadar(W, 280, ind, [8.5, 9, 8, 8.5, 9], true))
+}
+
+document.title = 'READY'
+</script>
+</body>
+</html>
