@@ -171,9 +171,9 @@
           <text class="cfg-no">05</text>
         </view>
         <view class="stepper">
-          <text class="step-btn" @click="changeRounds(-1)">-</text>
+          <view class="step-btn" hover-class="hover-press" @click="changeRounds(-1)"><text class="step-btn-glyph">−</text></view>
           <text class="step-value">{{ form.total_rounds }}</text>
-          <text class="step-btn" @click="changeRounds(1)">+</text>
+          <view class="step-btn" hover-class="hover-press" @click="changeRounds(1)"><text class="step-btn-glyph">＋</text></view>
         </view>
       </view>
     </view>
@@ -626,17 +626,18 @@ onUnmounted(() => {
   background: #F5F5F5;
   font-size: 26rpx;
   color: #3D3D3D;
-  transition: background 0.28s cubic-bezier(0.4, 0, 0.2, 1), color 0.28s cubic-bezier(0.4, 0, 0.2, 1), transform 0.2s cubic-bezier(0.34, 1.4, 0.64, 1);
+  /* 动效收进全站刻度（原 0.28s Material 曲线越界），缓动换 $ease-out */
+  transition: background-color $motion-base $ease-out, color $motion-base $ease-out, transform $motion-fast $ease-bounce;
 }
 
-.type-tab:active { transform: scale(0.94); }
+.type-tab:active { opacity: $press-opacity; transform: scale($press-scale); }
 
 .type-tab.active {
   background: #1A1A1A;
   color: #FFFFFF;
   font-weight: 700;
-  /* 选中时做一次轻回弹，切换"发生了"的可感反馈 */
-  animation: chipPop 0.32s cubic-bezier(0.34, 1.4, 0.64, 1);
+  /* 选中时做一次轻回弹，切换"发生了"的可感反馈（时长收进刻度，曲线复用基座） */
+  animation: chipPop $motion-base $ease-bounce;
 }
 
 .position-selector {
@@ -648,7 +649,7 @@ onUnmounted(() => {
   transition: border-color $motion-fast $ease-out;
 }
 /* 展开时触发行底线加深，是「这一块正开着」的状态确认 */
-.position-selector:active { opacity: 0.6; }
+.position-selector:active { opacity: $press-opacity; }
 
 .position-text {
   font-size: 32rpx;
@@ -684,8 +685,7 @@ onUnmounted(() => {
   background: #F5F5F5;
   border-radius: $radius-pill;
   padding: 6rpx;
-  /* 凹槽感：底条内嵌一道浅影，上面浮起的白块才立得住 */
-  box-shadow: inset 0 2rpx 6rpx rgba(26, 26, 26, 0.05);
+  /* v23：去掉 inset 凹槽影，与全局 .seg-bar 同一语言（层次靠填充差，不靠拟物凹槽） */
 }
 
 .cat-tabs {
@@ -706,7 +706,8 @@ onUnmounted(() => {
   background: transparent;
   font-size: 25rpx;
   color: #6E6E6E;
-  transition: background 0.24s ease, color 0.24s ease, box-shadow 0.24s ease;
+  /* 缓动换全站 $ease-out（原裸 ease 是第三种曲线） */
+  transition: background-color $motion-base $ease-out, color $motion-base $ease-out, box-shadow $motion-base $ease-out;
 }
 
 .cat-tab.active {
@@ -717,7 +718,8 @@ onUnmounted(() => {
   box-shadow: 0 2rpx 8rpx rgba(26, 26, 26, 0.10), 0 1rpx 2rpx rgba(26, 26, 26, 0.06);
 }
 
-.tab-press { opacity: 0.68; }
+/* 按压并入全局刻度（原 0.68 是又一套野生参数） */
+.tab-press { opacity: $press-opacity; transform: scale($press-scale); }
 
 /* 分组微表头：标签 + 规则线 + mono 计数 */
 .grid-head {
@@ -738,7 +740,8 @@ onUnmounted(() => {
 .grid-rule {
   flex: 1;
   height: 1rpx;
-  background: linear-gradient(90deg, rgba(26, 26, 26, 0.14), rgba(26, 26, 26, 0.02));
+  /* 纯色替代黑色渐变（渐隐线两端抗锯齿不一致，左端发毛显脏） */
+  background: $border-glass;
 }
 
 .grid-count {
@@ -765,15 +768,15 @@ onUnmounted(() => {
   gap: 10rpx;
   min-height: 96rpx;
   padding: 14rpx 20rpx;
-  border-radius: 24rpx;
+  /* 圆角收进刻度（24→$radius-md），描边归位基座色板（#E8E8E8→$border-glass） */
+  border-radius: $radius-md;
   background: #FFFFFF;
-  border: 1rpx solid #E8E8E8;
-  /* 顶部内亮边 + 极浅落影：让方格有「实体卡片」的厚度 */
-  box-shadow: inset 0 1rpx 0 rgba(255, 255, 255, 0.9), 0 1rpx 2rpx rgba(26, 26, 26, 0.03);
+  border: 1rpx solid $border-glass;
   /* backwards：延迟期间保持首帧（隐形），演完不残留 transform，
      hover 缩放才不会被动画的 fill 覆盖 */
   animation: tileIn 0.34s cubic-bezier(0.16, 1, 0.3, 1) backwards;
-  transition: background 0.24s ease, border-color 0.24s ease, box-shadow 0.24s ease;
+  /* 缓动换 $ease-out；白卡层次只靠 hairline，删掉肉眼不可见的 micro-shadow 噪声 */
+  transition: background-color $motion-base $ease-out, border-color $motion-base $ease-out, box-shadow $motion-base $ease-out;
 }
 
 @keyframes tileIn {
@@ -790,21 +793,23 @@ onUnmounted(() => {
   line-height: 1.25;
 }
 
+/* 按压并入全局刻度（原 0.96/0.92 又是一套野生参数） */
 .tile-press {
-  transform: scale(0.96);
-  opacity: 0.92;
+  opacity: $press-opacity;
+  transform: scale($press-scale);
 }
 
 .position-tile.active {
-  background: linear-gradient(180deg, #333333, #161616);
+  /* 选中=黑材质唯一配方；transition 已含 color 跨帧，避免"闪黑" */
+  background-image: $ink-gradient;
   border-color: transparent;
-  box-shadow: inset 0 0 0 1rpx rgba(255, 255, 255, 0.14), inset 0 2rpx 0 rgba(255, 255, 255, 0.18), 0 4rpx 12rpx rgba(26, 26, 26, 0.22);
+  box-shadow: $ink-edge, 0 4rpx 12rpx rgba(26, 26, 26, 0.22);
 }
 .position-tile.active .tile-name { color: #FFFFFF; }
 
 .empty-cat {
   font-size: 24rpx;
-  color: #A6A6A6;
+  color: $text-3;
   padding: 24rpx 0;
 }
 
@@ -843,17 +848,19 @@ onUnmounted(() => {
   background: $bg-card;
   position: relative;
   overflow: hidden;
-  /* 选中态切换动画：材质渐变、描边、落影、文字色一起过渡；
-     transform 用带回弹的曲线，按下/选中都有"键"的手感 */
+  /* 选中态切换动画：材质、描边、落影、文字色一起过渡；
+     transform 用带回弹的曲线，按下/选中都有"键"的手感。
+     v23：时长收进刻度（原 0.32s 越界），缓动换 $ease-out / $ease-bounce。 */
   transition:
-    background 0.32s cubic-bezier(0.4, 0, 0.2, 1),
-    border-color 0.32s cubic-bezier(0.4, 0, 0.2, 1),
-    box-shadow 0.32s cubic-bezier(0.4, 0, 0.2, 1),
-    transform 0.32s cubic-bezier(0.34, 1.56, 0.64, 1);
+    background-color $motion-base $ease-out,
+    border-color $motion-base $ease-out,
+    box-shadow $motion-base $ease-out,
+    transform $motion-base $ease-bounce;
 }
 
 .difficulty-option:active {
-  transform: scale(0.96);
+  opacity: $press-opacity;
+  transform: scale($press-scale);
 }
 
 /* 未选中卡的顶部一条极淡的发丝高光，让白卡有"受光面"的暗示 */
@@ -871,13 +878,10 @@ onUnmounted(() => {
   /* 与首页主按钮/段位卡同一套黑材质：明度渐变 + 内亮边倒角 + 落影。
    * 纯黑平面（改前）在三颗白键中间只是一块"更黑的色"，没有可以按的暗示。 */
   border-color: transparent;
-  background: linear-gradient(180deg, #333333 0%, #161616 100%);
-  box-shadow:
-    inset 0 0 0 1rpx rgba(255, 255, 255, 0.13),
-    inset 0 2rpx 0 rgba(255, 255, 255, 0.30),
-    0 10rpx 24rpx rgba(26, 26, 26, 0.30);
-  /* 切到哪颗，哪颗做一次回弹 pop —— 切换"发生了"的可感反馈 */
-  animation: chipPop 0.36s cubic-bezier(0.34, 1.56, 0.64, 1);
+  background-image: $ink-gradient;
+  box-shadow: $ink-edge, 0 10rpx 24rpx rgba(26, 26, 26, 0.30);
+  /* 切到哪颗，哪颗做一次回弹 pop —— 时长收进刻度（原 0.36s 越界），曲线复用基座 */
+  animation: chipPop $motion-base $ease-bounce;
 }
 /* 选中后隐藏顶部发丝，黑卡自身已有内亮边 */
 .difficulty-option.active::before { opacity: 0; }
@@ -902,7 +906,7 @@ onUnmounted(() => {
   font-weight: 700;
   color: #1A1A1A;
   display: block;
-  transition: color 0.32s cubic-bezier(0.4, 0, 0.2, 1);
+  transition: color $motion-base $ease-out;
 }
 
 .diff-desc {
@@ -910,7 +914,7 @@ onUnmounted(() => {
   color: #888888;
   margin-top: 6rpx;
   display: block;
-  transition: color 0.32s cubic-bezier(0.4, 0, 0.2, 1);
+  transition: color $motion-base $ease-out;
 }
 
 .stepper {
@@ -928,15 +932,17 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 36rpx;
+}
+/* 全宽字符 −／＋ 替代裸 -/+：字模在圆钮内视觉居中，不再是 ASCII 减号贴中线、加号占全高的偏心 */
+.step-btn-glyph {
+  font-size: 32rpx;
   color: #1A1A1A;
-  font-weight: 700;
+  font-weight: 600;
   line-height: 1;
 }
 
 .step-btn:active {
   background: #EBEBEB;
-  transform: scale(0.88);
 }
 
 .step-value {
@@ -957,9 +963,9 @@ onUnmounted(() => {
   left: 0;
   right: 0;
   padding: 18rpx 48rpx calc(28rpx + env(safe-area-inset-bottom));
-  background: rgba(255, 255, 255, 0.94);
-  border-top: 1rpx solid #EBEBEB;
-  /* 底栏不模糊（小程序 backdrop-filter 支持不稳），靠高不透明度 + 顶线分区 */
+  /* 实色白 + 顶 hairline，与全局 .glass 一致（底栏不模糊，小程序 backdrop-filter 不稳） */
+  background: #FFFFFF;
+  border-top: 1rpx solid $border-glass;
 }
 
 /* 预计用时：mono 数字 + tabular-nums，轮次加减时数字宽度不抖 */
@@ -988,26 +994,24 @@ onUnmounted(() => {
   font-weight: 500;
 }
 
-/* 开始按钮：黑材质，与首页 Hero CTA 同源语言 */
+/* 开始按钮：黑材质，与首页 Hero CTA 同源语言。高度对齐基座按钮刻度（96→104）。 */
 .start-btn {
   position: relative;
   overflow: hidden;
-  height: 96rpx;
+  height: 104rpx;
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 14rpx;
-  background: linear-gradient(180deg, #333333 0%, #161616 100%);
-  box-shadow:
-    inset 0 0 0 1rpx rgba(255, 255, 255, 0.13),
-    inset 0 2rpx 0 rgba(255, 255, 255, 0.30),
-    0 16rpx 40rpx rgba(26, 26, 26, 0.30);
+  background-image: $ink-gradient;
+  box-shadow: $ink-edge, 0 16rpx 40rpx rgba(26, 26, 26, 0.30);
   color: #FFFFFF;
   border-radius: $radius-btn;
   transition: opacity $motion-fast $ease-out, transform $motion-fast $ease-out, box-shadow $motion-fast $ease-out;
 }
 
-.start-btn:active { opacity: 0.88; transform: scale(0.985); }
+/* 按压并入全局刻度（原 0.88/0.985 与全局 0.72/0.975 并存） */
+.start-btn:active { opacity: $press-opacity; transform: scale($press-scale); }
 .start-btn-text { font-size: 32rpx; font-weight: 700; letter-spacing: 0; position: relative; z-index: 2; }
 /* 黑按钮内的白色箭头圆点：与首页 Hero CTA 完全同形 */
 .start-btn-arrow {
@@ -1051,11 +1055,13 @@ onUnmounted(() => {
   55%, 100% { transform: rotate(20deg) translateX(760rpx); }
 }
 
+/* 禁用态对齐全局 btn-primary.disabled 语言（浅填充底+灰字，不再叠 opacity 致对比度不足） */
 .start-btn.disabled {
-  background: #EBEBEB;
+  background-image: none;
+  background: $bg-fill-strong;
   box-shadow: none;
-  color: #1A1A1A;
-  opacity: 0.6;
+  color: $text-4;
+  opacity: 1;
 }
 .start-btn.disabled .start-btn-sheen { display: none; }
 .start-btn.disabled .start-btn-arrow { background: rgba(26, 26, 26, 0.06); box-shadow: inset 0 0 0 1rpx rgba(26, 26, 26, 0.10); }

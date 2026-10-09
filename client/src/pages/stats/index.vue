@@ -13,7 +13,7 @@
     <!-- 未登录（主动退出过）：登录引导，而不是全 0 假数据 -->
     <view v-if="needLogin" class="error-block">
       <text class="error-tip">登录后查看你的平均分、能力雷达与练习日历</text>
-      <view class="error-btn" @click="onLogin">微信一键登录</view>
+      <view class="btn-retry" hover-class="hover-press" @click="onLogin">微信一键登录</view>
     </view>
 
     <template v-else>
@@ -168,7 +168,7 @@
 
     <view v-if="loadError" class="error-block">
       <text class="error-tip">统计加载失败，请检查网络</text>
-      <view class="error-btn" @click="loadData">重新加载</view>
+      <view class="btn-retry" hover-class="hover-press" @click="loadData">重新加载</view>
     </view>
     <view v-else-if="!stats" class="loading">加载中...</view>
     </template>
@@ -536,7 +536,7 @@ watch(avgScore, (v) => {
 .hero-grade-s {
   background: $ink;
   border-color: $ink;
-  box-shadow: 0 6rpx 16rpx rgba(26, 26, 26, 0.22);
+  /* v23：S 的奖励感已由"实心黑即高光"承担，删掉白底小徽章的违规落影 */
 }
 .hero-grade-s .hero-grade-letter { color: #FFFFFF; }
 
@@ -599,13 +599,15 @@ watch(avgScore, (v) => {
   position: relative;
   height: 4rpx;
   border-radius: 2rpx;
-  background: #E4E4E4;
+  /* 归位灰阶（#E4E4E4 是板外私色） */
+  background: $hint;
 }
 .hero-meter-fill {
   position: absolute;
   left: 0; top: 0; bottom: 0;
   border-radius: 2rpx;
-  background: linear-gradient(90deg, #4A4A4A 0%, #1A1A1A 100%);
+  /* 数据条转实色（单色体系里渐变只留给黑材质卡，数据可视化不在豁免列） */
+  background: $ink;
   /* 宽度由 JS 从 0 推到目标，这里负责滚过去 */
   transition: width 0.9s $ease-out;
 }
@@ -626,8 +628,8 @@ watch(avgScore, (v) => {
   margin-left: -10rpx;
   border-radius: 50%;
   background: #FFFFFF;
-  border: 4rpx solid $ink;
-  box-shadow: 0 2rpx 8rpx rgba(26, 26, 26, 0.30);
+  /* 存在感改由加粗墨描边承担（原 4rpx+重落影在白底上发浮，违反"白底小元素无落影"） */
+  border: 5rpx solid $ink;
   transition: left 0.9s $ease-out;
 }
 .hero-meter-scale {
@@ -700,12 +702,12 @@ watch(avgScore, (v) => {
 }
 .strip-unit {
   font-size: 20rpx;
-  color: #999999;
+  color: $text-3;
   font-weight: $weight-medium;
 }
 .strip-label {
   font-size: 20rpx;
-  color: #999999;
+  color: $text-3;
   font-weight: $weight-medium;
 }
 
@@ -765,22 +767,15 @@ watch(avgScore, (v) => {
   color: #888888;
 }
 
-.loading { text-align: center; padding: 100rpx; color: #888888; }
+.loading { text-align: center; padding: 100rpx; color: $text-3; }
 .error-block {
   display: flex;
   flex-direction: column;
   align-items: center;
   padding: 140rpx 40rpx;
 }
-.error-tip { font-size: 26rpx; color: #888888; margin-bottom: 32rpx; }
-.error-btn {
-  padding: 20rpx 64rpx;
-  border-radius: 50rpx;
-  background: #1A1A1A;
-  color: #FFFFFF;
-  font-size: 28rpx;
-  font-weight: 700;
-}
+.error-tip { font-size: 26rpx; color: $text-3; margin-bottom: 32rpx; }
+/* 重试/登录按钮已改用全局 .btn-retry（见 App.vue），此处不再重复定义 */
 
 /* 雷达图样本量脚注：贴在卡片内、图表正下方并居中，上方一条发丝分隔线，
    读作「这张图的注释」。原先挂在卡片外右对齐（像一行飘着的孤字），
@@ -789,12 +784,12 @@ watch(avgScore, (v) => {
 .radar-foot {
   margin-top: 4rpx;
   padding-top: 18rpx;
-  border-top: 1rpx solid #F0F0F0;
+  border-top: 1rpx solid $hint;
   text-align: center;
 }
 .radar-foot-text {
   font-size: 20rpx;
-  color: #999999;
+  color: $text-3;
   letter-spacing: 1rpx;
 }
 
@@ -810,7 +805,7 @@ watch(avgScore, (v) => {
 .radar-empty-title {
   font-size: 28rpx;
   font-weight: 600;
-  color: #555555;
+  color: $text-2;
   margin-bottom: 12rpx;
 }
 .radar-empty-desc {

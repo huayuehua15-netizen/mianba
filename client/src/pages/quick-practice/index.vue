@@ -52,7 +52,7 @@
       v-if="!result"
       class="submit-btn"
       :class="{ disabled: !answer.trim() || loading }"
-      hover-class="hover-press"
+      :hover-class="(!answer.trim() || loading) ? 'none' : 'hover-press'"
       @click="submit"
     >{{ loading ? '点评中…' : '获取 AI 点评' }}</view>
 
@@ -344,10 +344,11 @@ onMounted(initVoice)
   left: 48rpx;
   right: 48rpx;
   bottom: calc(32rpx + env(safe-area-inset-bottom));
-  height: 96rpx;
+  /* 高度对齐基座按钮刻度（96→104） */
+  height: 104rpx;
   border-radius: $radius-btn;
   /* 黑材质与首页主按钮统一（渐变受光面+内亮边+落影），不再是裸黑平面 */
-  background: linear-gradient(180deg, #333333 0%, #161616 100%);
+  background-image: $ink-gradient;
   color: #FFFFFF;
   font-size: 32rpx;
   font-weight: 700;
@@ -356,12 +357,15 @@ onMounted(initVoice)
   justify-content: center;
   letter-spacing: 0;
   z-index: 20;
-  box-shadow:
-    inset 0 0 0 1rpx rgba(255, 255, 255, 0.13),
-    inset 0 2rpx 0 rgba(255, 255, 255, 0.30),
-    0 10rpx 24rpx rgba(26, 26, 26, 0.30);
+  box-shadow: $ink-edge, 0 10rpx 24rpx rgba(26, 26, 26, 0.30);
 }
-.submit-btn.disabled { opacity: 0.45; }
+/* 禁用态：降透明会透出底部内容发脏，换"浅填充底+灰字"语言 */
+.submit-btn.disabled {
+  background-image: none;
+  background: $bg-fill-strong;
+  color: $text-4;
+  box-shadow: none;
+}
 
 /* 结果卡 */
 .result-card {

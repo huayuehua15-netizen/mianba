@@ -74,7 +74,7 @@
     <view v-else-if="loadError" class="state-block">
       <text class="state-title">加载失败</text>
       <text class="state-tip">请检查网络后重试</text>
-      <view class="retry-btn" @click="loadData">重新加载</view>
+      <view class="btn-retry" hover-class="hover-press" @click="loadData">重新加载</view>
     </view>
     <view v-else class="loading">加载中...</view>
   </view>
@@ -207,11 +207,9 @@ onLoad((options = {}) => {
   padding: 30rpx 32rpx;
   margin-bottom: 36rpx;
   border-radius: $radius-xl;
-  background: linear-gradient(180deg, #333333 0%, #161616 100%);
-  box-shadow:
-    inset 0 0 0 1rpx rgba(255, 255, 255, 0.13),
-    inset 0 2rpx 0 rgba(255, 255, 255, 0.30),
-    0 16rpx 40rpx rgba(26, 26, 26, 0.28);
+  /* 黑材质唯一配方收口（原 180deg 竖向渐变与全站 155deg 斜向不一致） */
+  background-image: $ink-gradient;
+  box-shadow: $ink-edge, 0 16rpx 40rpx rgba(26, 26, 26, 0.28);
 }
 .resume-left { display: flex; align-items: center; gap: 18rpx; }
 .resume-dot {
@@ -292,10 +290,8 @@ onLoad((options = {}) => {
   margin-bottom: 20rpx;
   padding: 26rpx 28rpx;
   border-radius: $radius-lg;
-  background: linear-gradient(180deg, #333333 0%, #161616 100%);
-  box-shadow:
-    inset 0 0 0 1rpx rgba(255, 255, 255, 0.13),
-    inset 0 2rpx 0 rgba(255, 255, 255, 0.30);
+  background-image: $ink-gradient;
+  box-shadow: $ink-edge;
 }
 .feedback-label {
   font-size: 20rpx;
@@ -341,17 +337,10 @@ onLoad((options = {}) => {
 .state-block { display: flex; flex-direction: column; align-items: center; padding: 160rpx 0; }
 .state-title { font-size: 32rpx; color: #1A1A1A; font-weight: 700; }
 .state-tip { font-size: 24rpx; color: #888888; margin-top: 10rpx; }
-.retry-btn {
-  margin-top: 32rpx;
-  padding: 20rpx 64rpx;
-  border-radius: 50rpx;
-  background: #1A1A1A;
-  color: #FFFFFF;
-  font-size: 28rpx;
-  font-weight: 700;
-}
+/* 重试按钮改用全局 .btn-retry（见 App.vue）；原按钮自带的 32rpx 上间距移到这里 */
+.state-block .btn-retry { margin-top: 32rpx; }
 
-.loading { text-align: center; padding: 160rpx 0; color: #888888; font-size: 26rpx; }
+.loading { text-align: center; padding: 160rpx 0; color: $text-3; font-size: 24rpx; }
 
 /* 单条删除：hairline 框架 + 红色图标文字。危险色 #B4453F 是设计系统里唯一允许的
  * 语义红（仅状态/警示用，不作装饰）；框架保持中性，红色只在图标和文字上做点睛。 */

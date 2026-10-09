@@ -91,7 +91,7 @@
     <view v-else-if="loadError" class="state-block">
       <text class="state-title">加载失败</text>
       <text class="state-tip">请检查网络后重试</text>
-      <view class="retry-btn" @click="loadData">重新加载</view>
+      <view class="btn-retry" hover-class="hover-press" @click="loadData">重新加载</view>
     </view>
     <empty-state v-else-if="!loading" text="没有找到相关岗位" />
     <view v-else class="loading">加载中...</view>
@@ -214,7 +214,8 @@ onUnmounted(() => { if (inputTimer) clearTimeout(inputTimer) })
   font-family: $font-mono;
   font-size: 22rpx;
   font-weight: $weight-medium;
-  color: #A6A6A6;
+  /* 归位灰阶（#A6A6A6 是板外私色） */
+  color: $text-3;
   letter-spacing: 0.5rpx;
   font-variant-numeric: tabular-nums;
 }
@@ -270,7 +271,7 @@ onUnmounted(() => { if (inputTimer) clearTimeout(inputTimer) })
 /* 分类 chip：选中态由全局 .chip.active 提供（黑底白字），
  * 本页只补一个「按下回弹」的触感，让横滑选择有按下去的实感 */
 .chip { flex-shrink: 0; }
-.chip:active { transform: scale(0.94); }
+.chip:active { opacity: $press-opacity; transform: scale($press-scale); }
 
 /* 岗位列表 */
 .position-list {
@@ -287,7 +288,7 @@ onUnmounted(() => { if (inputTimer) clearTimeout(inputTimer) })
   border: 1rpx solid $border-glass;
   border-radius: $radius-xl;
   overflow: hidden;
-  transition: transform 0.18s cubic-bezier(0.22, 0.61, 0.36, 1), border-color 0.18s ease;
+  transition: transform $motion-fast $ease-out, border-color $motion-fast $ease-out;
 }
 /* 卡片顶部发丝高光：极浅的一道亮线，是「纸面被光扫过」的质感来源 */
 .position-item::before {
@@ -300,8 +301,11 @@ onUnmounted(() => { if (inputTimer) clearTimeout(inputTimer) })
   background: linear-gradient(90deg, transparent, rgba(26, 26, 26, 0.10), transparent);
   pointer-events: none;
 }
+/* 按压并入全局刻度（0.97 与全局 0.975 仅差 0.005，统一后删去一套参数）；
+   描边加深保留为本页独有的「确认」补充 */
 .pos-press {
-  transform: scale(0.97);
+  opacity: $press-opacity;
+  transform: scale($press-scale);
   border-color: $border-glass-strong;
 }
 /* 序号：大号描边数字 + 极浅填充兜底（-webkit-text-stroke 在部分 Android 不渲染）。
@@ -353,13 +357,13 @@ onUnmounted(() => { if (inputTimer) clearTimeout(inputTimer) })
 .pos-count-label {
   font-size: 20rpx;
   font-weight: $weight-medium;
-  color: #A6A6A6;
+  color: $text-3;
   margin-right: 6rpx;
   font-family: inherit;
 }
 .pos-desc {
   font-size: 24rpx;
-  color: #8C8C8C;
+  color: $text-3;
   line-height: 1.55;
   display: block;
   margin-bottom: 16rpx;
@@ -381,7 +385,7 @@ onUnmounted(() => { if (inputTimer) clearTimeout(inputTimer) })
   line-height: 1.3;
 }
 .pos-skill-more {
-  color: #A6A6A6;
+  color: $text-3;
   background: transparent;
 }
 .pos-foot {
@@ -412,23 +416,27 @@ onUnmounted(() => { if (inputTimer) clearTimeout(inputTimer) })
   background: #D8D8D8;
   border-radius: 1rpx;
 }
+/* v23：每行一颗黑渐变钮会把"点睛"稀释成"噪点"（列表 10 项 10 个黑色实体）。
+   改白底 hairline 描边 + 墨色图标，黑色只留给真正的强调。 */
 .pos-go-arrow {
   width: 44rpx;
   height: 44rpx;
   border-radius: 50%;
-  background: linear-gradient(180deg, #333333, #161616);
+  background: #FFFFFF;
+  border: 1rpx solid $border-glass;
   display: flex;
   align-items: center;
   justify-content: center;
-  box-shadow: inset 0 0 0 1rpx rgba(255, 255, 255, 0.14), 0 3rpx 8rpx rgba(26, 26, 26, 0.22);
   flex-shrink: 0;
+  transition: border-color $motion-fast $ease-out;
 }
 .pos-go-icon {
   width: 22rpx;
   height: 22rpx;
   transform: rotate(45deg);
 }
-.pos-press .pos-go-line { background: #1A1A1A; }
+.pos-press .pos-go-line { background: $ink; }
+.pos-press .pos-go-arrow { border-color: $border-glass-strong; }
 
 .state-block {
   display: flex;
@@ -437,16 +445,9 @@ onUnmounted(() => { if (inputTimer) clearTimeout(inputTimer) })
   padding: 120rpx 0;
 }
 .state-title { font-size: 32rpx; color: #1A1A1A; font-weight: 700; }
-.state-tip { font-size: 24rpx; color: #888888; margin-top: 10rpx; }
-.retry-btn {
-  margin-top: 32rpx;
-  padding: 20rpx 64rpx;
-  border-radius: 50rpx;
-  background: #1A1A1A;
-  color: #FFFFFF;
-  font-size: 28rpx;
-  font-weight: 700;
-}
+.state-tip { font-size: 24rpx; color: $text-3; margin-top: 10rpx; }
+/* 重试按钮改用全局 .btn-retry（见 App.vue）；原按钮自带的 32rpx 上间距移到这里 */
+.state-block .btn-retry { margin-top: 32rpx; }
 
-.loading { text-align: center; padding: 100rpx; color: #888888; font-size: 26rpx; }
+.loading { text-align: center; padding: 100rpx; color: $text-3; font-size: 24rpx; }
 </style>

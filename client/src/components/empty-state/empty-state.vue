@@ -24,10 +24,12 @@ defineProps({ text: { type: String, default: '暂无数据' } })
   align-items: center;
   justify-content: center;
   padding: 96rpx 40rpx;
+  /* 空态出现不再硬切，与全站入场语言一致 */
+  animation: fadeUp $motion-base $ease-out both;
 
   .empty-frame {
-    width: 220rpx;
-    height: 220rpx;
+    width: 200rpx;
+    height: 200rpx;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -45,7 +47,7 @@ defineProps({ text: { type: String, default: '暂无数据' } })
     color: $text-2;
     text-align: center;
     line-height: 1.7;
-    letter-spacing: 0.5rpx;
+    /* v22：中文加正字距显松散，删 0.5rpx 字距 */
   }
 
   .empty-slot {

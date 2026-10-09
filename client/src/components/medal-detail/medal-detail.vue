@@ -2,7 +2,7 @@
   <!-- 勋章详情抽屉：点击展柜里的勋章卡片时从底部升起。
        刻意不做成全屏遮罩——那是「解锁仪式」专属的，复用会稀释成就感。
        锁定态显示进度环 + 当前数值，让死勋章变成看得见的目标。 -->
-  <view v-if="visible" class="md-mask" @click="onClose">
+  <view v-if="visible" class="md-mask" @click="onClose" catchtouchmove="noop">
     <view class="md-sheet" @click.stop>
       <view class="md-handle"></view>
 
@@ -62,6 +62,10 @@ const emit = defineEmits(['close'])
 
 const onClose = () => emit('close')
 
+/* 遮罩上的 catchtouchmove 需要有一个处理函数占位（与 confirm-sheet / day-detail-sheet 同做法）：
+   本组件此前漏了这层防护，profile 页是长列表且未锁滚动，真机上下滑抽屉会穿透到背景列表。 */
+const noop = () => {}
+
 const progressPct = computed(() => Math.round((props.medal.progress || 0) * 100))
 
 /* 进度环：120×120 viewBox，半径 52，周长 ≈ 326.7。
@@ -117,11 +121,11 @@ const progressHint = computed(() => {
   border-radius: $radius-2xl $radius-2xl 0 0;
   padding: 20rpx 48rpx calc(44rpx + env(safe-area-inset-bottom));
   box-sizing: border-box;
-  box-shadow: 0 -12rpx 40rpx rgba(0, 0, 0, 0.14);
+  box-shadow: $shadow-sheet;
   display: flex;
   flex-direction: column;
   align-items: center;
-  animation: mdUp 0.3s cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: mdUp $motion-slow $ease-out both;
 }
 @keyframes mdUp {
   from { transform: translateY(100%); }

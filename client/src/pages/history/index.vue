@@ -12,13 +12,13 @@
     <!-- 未登录（主动退出过）：给登录入口，而不是「加载失败」死循环 -->
     <view v-if="needLogin" class="error-block">
       <text class="error-tip">登录后可查看你的面试记录与评分报告</text>
-      <view class="error-btn" @click="onLogin">去登录</view>
+      <view class="btn-retry" hover-class="hover-press" @click="onLogin">去登录</view>
     </view>
 
     <!-- 失败重试 -->
     <view v-else-if="loadError && list.length === 0" class="error-block">
       <text class="error-tip">加载失败，请检查网络</text>
-      <view class="error-btn" @click="loadData">重新加载</view>
+      <view class="btn-retry" hover-class="hover-press" @click="loadData">重新加载</view>
     </view>
 
     <template v-else>
@@ -210,7 +210,7 @@ onPullDownRefresh(async () => { await loadData(true); uni.stopPullDownRefresh() 
   border-bottom: 1rpx solid #EBEBEB;
   transition: opacity $motion-fast $ease-out, transform $motion-fast $ease-out;
 }
-.record:active { opacity: 0.6; transform: scale(0.99); }
+.record:active { opacity: $press-opacity; transform: scale($press-scale); }
 
 .record-left {
   flex: 1;
@@ -258,7 +258,8 @@ onPullDownRefresh(async () => { await loadData(true); uni.stopPullDownRefresh() 
 .grade-badge {
   width: 38rpx;
   height: 38rpx;
-  border-radius: 11rpx;
+  /* 圆角收进刻度（11 是野生值），38rpx 方块上 12rpx 方圆感与 icon-tile 同源 */
+  border-radius: 12rpx;
   background: #1A1A1A;
   display: flex;
   align-items: center;
@@ -303,7 +304,7 @@ onPullDownRefresh(async () => { await loadData(true); uni.stopPullDownRefresh() 
   100% { box-shadow: 0 0 0 0 rgba(26, 26, 26, 0); }
 }
 
-.loading { text-align: center; padding: 60rpx; color: #888888; font-size: 24rpx; }
+.loading { text-align: center; padding: 60rpx; color: $text-3; font-size: 24rpx; }
 /* 到底提示：细线夹文字，编辑式收尾 */
 .end-tip {
   display: flex;
@@ -328,12 +329,5 @@ onPullDownRefresh(async () => { await loadData(true); uni.stopPullDownRefresh() 
   padding: 120rpx 40rpx;
 }
 .error-tip { font-size: 26rpx; color: #888888; margin-bottom: 32rpx; }
-.error-btn {
-  padding: 20rpx 64rpx;
-  border-radius: 50rpx;
-  background: #1A1A1A;
-  color: #FFFFFF;
-  font-size: 28rpx;
-  font-weight: 700;
-}
+/* 重试按钮已改用全局 .btn-retry（见 App.vue），此处不再重复定义 */
 </style>

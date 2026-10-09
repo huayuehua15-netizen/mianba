@@ -311,12 +311,32 @@ view, text { -webkit-user-select: none; user-select: none; }
 
 /* ===== 按压反馈（全站唯一实现，页面不得再各自覆写） =====
  * 进入有过渡；配合基础类上的 transition，回弹同速 → 手感一致不生硬。
+ * v23：参数收敛到 $press-* 变量（此前散见 8 组野生值）。
  */
 .hover-press {
-  opacity: 0.72;
-  transform: scale(0.975);
+  opacity: $press-opacity;
+  transform: scale($press-scale);
   transition: opacity $motion-fast $ease-out, transform $motion-fast $ease-out;
 }
+
+/* ===== 重试 / 错误按钮（全站统一） =====
+ * 此前 history / history-detail / stats / positions 四处拷贝 50rpx 野生圆角、无按压态。
+ * 四页现已统一引用本类（配合 hover-class="hover-press"）。
+ */
+.btn-retry {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 88rpx;
+  padding: 0 $sp-7;
+  border-radius: $radius-btn;
+  background: $ink;
+  color: #FFFFFF;
+  font-size: 28rpx;
+  font-weight: $weight-bold;
+  transition: opacity $motion-fast $ease-out, transform $motion-fast $ease-out;
+}
+.btn-retry:active { opacity: $press-opacity; transform: scale($press-scale); }
 
 /* ===== 选择芯片 ===== */
 .chip {
@@ -461,6 +481,13 @@ view, text { -webkit-user-select: none; user-select: none; }
 @keyframes fadeUp {
   from { opacity: 0; transform: translateY(12rpx); }
   to   { opacity: 1; transform: none; }
+}
+/* 纯淡入：遮罩/浮层不该有位移（v23，此前遮罩错用 fadeUp）。
+ * 定义在全局 app.wxss，页面/组件可直接 animation: fadeIn 引用
+ * （实现：report 海报遮罩、loading-overlay 白屏） */
+@keyframes fadeIn {
+  from { opacity: 0; }
+  to   { opacity: 1; }
 }
 
 .anim-in { animation: fadeUp $motion-base $ease-out both; }

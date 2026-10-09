@@ -433,7 +433,8 @@ onPullDownRefresh(async () => {
   margin-right: 22rpx;
   background: #F5F5F5;
   flex-shrink: 0;
-  border: 3rpx solid #1A1A1A;
+  /* v23：3rpx 纯黑粗描边是全站孤例（像贴了圈黑胶带），改 hairline */
+  border: 1rpx solid $border-glass;
 }
 .user-detail { display: flex; flex-direction: column; min-width: 0; flex: 1; }
 .greeting-row { display: flex; align-items: baseline; gap: 10rpx; max-width: 100%; }
@@ -660,7 +661,8 @@ onPullDownRefresh(async () => {
 .grade-badge {
   width: 44rpx;
   height: 44rpx;
-  border-radius: 13rpx;
+  /* 圆角收进刻度（13 是全站唯一野生值） */
+  border-radius: $radius-sm;
   background: #1A1A1A;
   display: flex;
   align-items: center;
@@ -708,9 +710,10 @@ onPullDownRefresh(async () => {
   border-radius: 50%;
   background: #1A1A1A;
   border: 3rpx solid #FFFFFF;
-  box-shadow: 0 2rpx 8rpx rgba(26, 26, 26, 0.25);
+  /* 游标投影减半（18rpx 小点扛不住重影）；过渡收进刻度（0.8s 像卡住爬行） */
+  box-shadow: 0 1rpx 4rpx rgba(26, 26, 26, 0.16);
   transform: translate(-50%, -50%);
-  transition: left 0.8s $ease-out;
+  transition: left $motion-slow $ease-out;
 }
 .metric-tip {
   display: block;
@@ -758,7 +761,8 @@ onPullDownRefresh(async () => {
   background: #FAFAFA;
   transition: opacity $motion-fast $ease-out, transform $motion-fast $ease-out;
 }
-.resume:active { opacity: 0.6; transform: scale(0.985); }
+/* 按压并入全局刻度（原 0.6/0.985 是同页 4 套野生参数之一） */
+.resume:active { opacity: $press-opacity; transform: scale($press-scale); }
 /* 脉冲点：黑点 + 向外扩散的波纹，是"进行中"最直观的状态语言 */
 .resume-dot {
   width: 16rpx;
@@ -799,7 +803,7 @@ onPullDownRefresh(async () => {
   border: 1rpx solid $border-glass;
   transition: opacity $motion-fast $ease-out, transform $motion-fast $ease-out;
 }
-.sub-action:active { opacity: 0.6; transform: scale(0.985); }
+.sub-action:active { opacity: $press-opacity; transform: scale($press-scale); }
 /* 黑材质图标块：与 Hero 大黑卡同源语言（渐变 + 受光面内亮边 + 小落影），尺度缩小不抢戏。
  * 外层一圈缓慢呼吸的阴影：静态页面上的"活气"，幅度极小不抢戏 */
 .sub-icon {
@@ -866,7 +870,7 @@ onPullDownRefresh(async () => {
   display: flex;
   flex-direction: column;
 }
-.hot-card:active { opacity: 0.6; }
+.hot-card:active { opacity: $press-opacity; transform: scale($press-scale); }
 /* 编辑式序号：描边大数字压在右上角，描边比实心更"期刊"，且不与卡面抢重量。
    -webkit-text-stroke 在小程序 iOS 稳定、部分 Android 版本不渲染描边——
    所以保留一个极淡的填充色作兜底：有描边时描边为主、填充近乎不可见；

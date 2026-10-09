@@ -100,8 +100,8 @@ const noop = () => {}
   border-radius: $radius-2xl $radius-2xl 0 0;
   padding: 20rpx 48rpx calc(40rpx + env(safe-area-inset-bottom));
   box-sizing: border-box;
-  box-shadow: 0 -12rpx 40rpx rgba(0, 0, 0, 0.14);
-  animation: csUp 0.3s cubic-bezier(0.16, 1, 0.3, 1) both;
+  box-shadow: $shadow-sheet;
+  animation: csUp $motion-slow $ease-out both;
 }
 @keyframes csUp {
   from { transform: translateY(100%); }
@@ -167,12 +167,13 @@ const noop = () => {}
   padding: 8rpx 0;
   margin-bottom: 28rpx;
 }
-.cs-check-press { opacity: 0.6; }
+.cs-check-press { opacity: $press-opacity; }
 .cs-box {
   width: 40rpx;
   height: 40rpx;
-  border-radius: 12rpx;
-  border: 2rpx solid #C8C8C8;
+  /* 圆角收进刻度（12 不在 8/16 刻度上） */
+  border-radius: $radius-sm;
+  border: 2rpx solid $ash;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -180,7 +181,7 @@ const noop = () => {}
   margin-right: 16rpx;
   margin-top: 2rpx;
   box-sizing: border-box;
-  transition: background 0.2s ease, border-color 0.2s ease;
+  transition: background-color $motion-fast $ease-out, border-color $motion-fast $ease-out;
 }
 .cs-box.on {
   background: #1A1A1A;
@@ -230,8 +231,8 @@ const noop = () => {}
   transition: background 0.25s $ease-out, color 0.25s $ease-out, box-shadow 0.25s $ease-out;
 }
 .cs-btn-danger.ready {
-  background: #1A1A1A;
+  background: $ink;
   color: #FFFFFF;
-  box-shadow: 0 8rpx 20rpx rgba(26, 26, 26, 0.22);
+  /* v23：删唯一例外的按钮阴影——"升黑"本身已是确认，全站按钮无阴影口径统一 */
 }
 </style>

@@ -230,7 +230,7 @@ const navBarStyle = computed(() => ({
 .qa-item:first-child { border-radius: $radius-xl $radius-xl 0 0; }
 .qa-item:last-child { border-bottom: none; border-radius: 0 0 $radius-xl $radius-xl; }
 .qa-item::after { border: none; }
-.qa-item:active { opacity: 0.6; background: #FAFAFA; }
+.qa-item:active { opacity: $press-opacity; background: #FAFAFA; }
 /* 图标块：黑材质托座 + 白色图标，与全站深色点睛语言一致 */
 .qa-icon {
   width: 80rpx;
@@ -292,7 +292,7 @@ const navBarStyle = computed(() => ({
 }
 .faq-item:first-child { border-radius: $radius-xl $radius-xl 0 0; }
 .faq-item:last-child { border-bottom: none; border-radius: 0 0 $radius-xl $radius-xl; }
-.faq-item:active { opacity: 0.6; }
+.faq-item:active { opacity: $press-opacity; }
 /* 展开项：整行底色微沉，状态变化可被余光感知 */
 .faq-item.is-open { background: #FAFAFA; }
 

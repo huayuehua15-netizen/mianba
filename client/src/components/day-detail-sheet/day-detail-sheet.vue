@@ -647,10 +647,8 @@ const onScroll = (e) => {
   display: flex;
   flex-direction: column;
   border-radius: 40rpx;
-  box-shadow:
-    0 2rpx 8rpx rgba(26, 26, 26, 0.06),
-    0 12rpx 32rpx rgba(26, 26, 26, 0.10),
-    0 32rpx 80rpx rgba(26, 26, 26, 0.20);
+  /* 浮层阴影上限刻度（原三层字面值上收到 $shadow-dialog，全站浮层不得重于它） */
+  box-shadow: $shadow-dialog;
   pointer-events: auto;
 }
 
@@ -676,8 +674,8 @@ const onScroll = (e) => {
   justify-content: center;
   transition: opacity $motion-fast $ease-out, transform $motion-fast $ease-out;
 }
-.dds-close-press { opacity: 0.55; }
-.dds-close-press .dds-close-btn { transform: scale(0.92); }
+.dds-close-press { opacity: $press-opacity; }
+.dds-close-press .dds-close-btn { transform: scale($press-scale); }
 /* v28：原为文字字符 ✕（font-size 22rpx + color $mauve），换成 close 图标。
    ⚠️ 图标色必须与按钮底色匹配：按钮底是 $bg-fill（浅灰 #F5F5F5），
    故用墨色 close（#1A1A1A）—— 若误用 close-white 会在浅底上"隐身"。

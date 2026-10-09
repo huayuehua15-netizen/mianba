@@ -613,7 +613,7 @@ onMounted(() => {
   margin-bottom: $sp-3;
   transition: opacity $motion-fast $ease-out, transform $motion-fast $ease-out;
 }
-.avatar-wrap:active { transform: scale(0.97); }
+/* v23：模板已挂 hover-class="hover-press"（scale 0.975），删这份 :active 避免双份叠加 */
 /* 图片本身要裁进圆里，所以单独给 image 加圆角：
    父级用 overflow:hidden 会把右下角标一起裁掉。 */
 .avatar-img { width: 100%; height: 100%; border-radius: 50%; }
@@ -836,15 +836,12 @@ onMounted(() => {
   background: $ink;
   transition: width $motion-base $ease-out;
 }
-/* 黑材质主按钮：明度渐变 + 内亮边倒角 + 落影，与首页主按钮/段位卡同配方 */
+/* 黑材质主按钮：与首页主按钮/段位卡同配方。高度对齐基座刻度（96→104）。 */
 .save-btn {
-  height: 96rpx;
+  height: 104rpx;
   border-radius: $radius-btn;
-  background: linear-gradient(180deg, #333333 0%, #161616 100%);
-  box-shadow:
-    inset 0 0 0 1rpx rgba(255, 255, 255, 0.13),
-    inset 0 2rpx 0 rgba(255, 255, 255, 0.30),
-    0 10rpx 24rpx rgba(26, 26, 26, 0.30);
+  background-image: $ink-gradient;
+  box-shadow: $ink-edge, 0 10rpx 24rpx rgba(26, 26, 26, 0.30);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -856,10 +853,13 @@ onMounted(() => {
   color: #FFFFFF;
   letter-spacing: 0.5rpx;
 }
+/* 禁用态：黑按钮降透明会透出底部白底发脏，换全局"浅填充底+灰字"语言 */
 .save-btn.disabled {
-  opacity: 0.32;
-  box-shadow: inset 0 0 0 1rpx rgba(255, 255, 255, 0.08);
+  background-image: none;
+  background: $bg-fill-strong;
+  box-shadow: none;
 }
+.save-btn.disabled .save-btn-text { color: $text-4; }
 
 /* 底部要给 sticky 行动条留出高度：96 按钮 + 22 完成度行 + 上下 padding 48 + 安全区 */
 .safe-bottom { height: calc(220rpx + env(safe-area-inset-bottom)); }

@@ -84,12 +84,13 @@ const ringSvg = computed(() => {
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    border: 1rpx solid $border-glass;
+    /* v23：去描边——环 track 已起分界作用，内圆再叠 hairline 是"灰圈套灰圈"的浊感 */
   }
 
   .score {
     font-family: $font-display;
-    font-size: 62rpx;
+    /* 归位展示字阶（62 不在刻度内），对齐 num-lg 口径 */
+    font-size: 56rpx;
     font-weight: $weight-heavy;
     color: $text-1;
     line-height: 1;

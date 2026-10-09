@@ -708,7 +708,8 @@ onMounted(() => {
   border-bottom: 1rpx solid #EBEBEB;
 }
 .menu-item:last-child { border-bottom: none; }
-.menu-item:active { opacity: 0.6; background: #FAFAFA; }
+/* 按压并入全局刻度（原 0.6 野生值）；保留底色变化作 iOS 式行反馈 */
+.menu-item:active { opacity: $press-opacity; background: #FAFAFA; }
 .menu-item.column { flex-direction: column; align-items: stretch; }
 
 .row-lead { display: flex; align-items: center; }
@@ -775,7 +776,7 @@ onMounted(() => {
   gap: 16rpx;
   border: 1rpx solid #EBEBEB;
 }
-.logout-card:active { opacity: 0.6; background: $bg-fill; }
+.logout-card:active { opacity: $press-opacity; transform: scale($press-scale); background: $bg-fill; }
 .logout-icon { width: 36rpx; height: 36rpx; }
 .logout-text {
   font-size: 28rpx;

@@ -1,6 +1,31 @@
 # 面霸AI — 开发交接文档
 
-> ## ⏫ 最新：图标系统升级会话（2026-10-09，见 `PROGRESS.md` §5–§7）
+> ## ⏫ 最新：UI 质感收口会话 v23（2026-10-09 晚，「高级感+优雅感」全面提升）
+> 在不改功能与信息架构前提下，对全站 13 页 + 17 组件做了一次**设计系统纪律收口**。
+> 核心：把散落的「野生值」全部归并到 v22 基座的收敛刻度上。
+>
+> **基座新增（`uni.scss` / `App.vue`）**：
+> - 按压变量 `$press-opacity:0.72` / `$press-scale:0.975`（+soft 档 0.85/0.985）——全站按压唯一来源
+> - 黑材质配方 `$ink-gradient`（155°斜向）/`$ink-edge`（双内亮边）/`$ink-shadow`（贴地落影）+ 全局类 `.ink-material` / `.ink-material-press`
+> - 全局类 `.btn-retry`（重试钮）/`.loading-tip`（加载提示）/`.text-danger`（危险文字）/`.anim-fade`（纯淡入）/`.hover-press-soft`
+> - `$shadow-dialog` 浮层阴影上限刻度
+>
+> **四类系统性问题修复**：
+> 1. **按压反馈碎片化 6→1 套**：此前散见 0.6/0.68/0.78/0.88/0.55/0.94/0.96/0.99 等 8 组野生参数，全部归并 `$press-*`；medal-card / interview-card / avatar-wrap 三处「hover-class+:active 双份叠加」删掉多余 `:active`
+> 2. **黑材质 8+ 处拷贝归一**：hero/回答泡/选中岗位格/难度卡/start-btn/save-btn/提交钮/勋章盘/resume-card 全部改 `$ink-gradient+$ink-edge`，消灭 180° vs 155°、0.28 vs 0.30 的配方漂移
+> 3. **越刻度值对齐**：圆角 6/11/12/13/24/50rpx→刻度；按钮高 96→104rpx；动效 0.28/0.32/0.4/0.8s→0.16/0.24/0.36 刻度；缓动 Material 曲线/裸 ease→`$ease-out`
+> 4. **底栏三套并一套**：report 0.78 毛玻璃 + config 0.94 → 统一实色白 + hairline（即 `.glass`）
+>
+> **其他高优**：状态点彩色（绿/琥珀/$blue别名灰）→单色阶墨/灰/浅灰；计时红点孤岛→墨点；删除按钮灰→`$danger` 危险语义；禁用态黑钮降透明发脏→「浅填充底+灰字」；quick-practice 禁用态按压反馈关闭；positions 每行黑渐变钮噪点→白底 hairline；stats 白底小徽章违规落影删除；头像 3rpx 黑胶带描边→hairline；空态/loading 遮罩补 fadeIn 防硬切；重试钮 4 处拷贝（50rpx 野生圆角无按压）→统一。
+>
+> **验证**：`npm run build:mp-weixin` 通过；产物 wxss 扫描旧野生值（opacity:.6/.78/.88、scale(.94/.96)、radius:11/13/24/50rpx、0.78/0.94 底栏）**0 残留**，新 token（.72/.975/155deg）全量编译进 wxss。剩余 5 处 opacity:.55/.78 均为图标默认透明度/声波呼吸等非按压合法用途。
+>
+> **待真机走查**：① 各页面按压手感是否统一顺滑 ② 黑材质卡片观感是否一致 ③ report/config 底栏是否不再透出滚动内容 ④ 删除/危险项是否统一红色语义。
+> 注意：components 层 voice-button 白键渐变、medal-detail/unlock 渐变、share-poster canvas 渐变**暂未改**（组件审计建议改实色，但黑材质属已确认设计语言，且 poster 为打印物豁免——如需进一步收口见 PROGRESS 待定项）。
+
+---
+
+> ## ⏫ 图标系统升级会话（2026-10-09，见 `PROGRESS.md` §5–§7）
 > 全站图标 100% Lucide 单一血统 + 光学尺寸归一化（离散度 40.9%→0.00%）+ 5 对 morphicons 变形动画。
 > 关键坑：退役图标前查引用必须**两种记法都查**（`ICONS['x']` 和 `ICONS.x`），
 > 漏了点记法导致设置页 volume 图标空白。新增守卫：`check_icon_refs.mjs`（引用完整）、

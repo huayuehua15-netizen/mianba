@@ -1028,9 +1028,10 @@ onUnmounted(() => {
   letter-spacing: 1rpx;
   line-height: 1.2;
 }
+/* 按压并入全局刻度（原 0.55/0.96 是第 5 套野生参数，白色描边钮上半消失感） */
 .nav-end-press {
-  opacity: 0.55;
-  transform: scale(0.96);
+  opacity: $press-opacity;
+  transform: scale($press-scale);
 }
 .nav-back-icon {
   width: 44rpx;
@@ -1095,7 +1096,8 @@ onUnmounted(() => {
   height: 100%;
   background: $accent;
   border-radius: $radius-pill;
-  transition: width 0.4s cubic-bezier(0.4, 0, 0.2, 1);
+  /* 时长收进动效刻度（原 0.4s 越界），缓动换全站 $ease-out */
+  transition: width $motion-slow $ease-out;
 }
 /* mono 轮次读数：数字是本页唯一需要精确读取的信息，
    tabular-nums 防跳动，total 退一档色做层级 */
@@ -1150,9 +1152,11 @@ onUnmounted(() => {
    所以必须用复合选择器，不能用后代选择器 `.status-active .status-mark`
    —— 后者永远匹配不到，圆点会一直是没有 background 的透明方块
    （已核对编译产物 wxml/wxss 确认）。 */
-.status-mark.status-active { background: $success; }
-.status-mark.status-thinking { background: $warning; animation: pulse 1.2s infinite ease-in-out; }
-.status-mark.status-done { background: $blue; }
+/* v23 单色化：$blue 已是指向灰的兼容别名，"已完成"落灰与"中断"语义混淆。
+   三态改单色阶——进行中墨点、思考中灰点脉冲、已完成浅灰点，与全站 status-dot 口径一致。 */
+.status-mark.status-active { background: $ink; }
+.status-mark.status-thinking { background: $mauve; animation: pulse 1.2s infinite ease-in-out; }
+.status-mark.status-done { background: $ash; }
 
 @keyframes pulse {
   0%, 100% { transform: scale(1); opacity: 1; }
@@ -1350,12 +1354,9 @@ onUnmounted(() => {
 /* 播放中：黑材质（与首页主按钮同语言），视觉锚点一眼可寻 */
 .tts-pill.playing {
   border-color: transparent;
-  background: linear-gradient(155deg, #3A3A3A 0%, #161616 100%);
-  box-shadow:
-    inset 0 0 0 1rpx rgba(255, 255, 255, 0.13),
-    inset 0 2rpx 0 rgba(255, 255, 255, 0.30),
-    0 8rpx 20rpx rgba(26, 26, 26, 0.25);
-  animation: chipPop 0.36s cubic-bezier(0.34, 1.56, 0.64, 1);
+  background-image: $ink-gradient;
+  box-shadow: $ink-edge, 0 8rpx 20rpx rgba(26, 26, 26, 0.25);
+  animation: chipPop $motion-base $ease-bounce;
 }
 .tts-pill.playing .tts-pill-text { color: #FFFFFF; }
 /* 暂停态：白底但描边加深，与"可继续"语义区分 */
@@ -1376,10 +1377,11 @@ onUnmounted(() => {
   animation: msgIn 0.44s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 .a-content {
-  background: linear-gradient(155deg, #3A3A3A 0%, #1B1B1B 52%, #121212 100%);
+  background-image: $ink-gradient;
   color: #FFFFFF;
-  border-radius: $radius-md $radius-md 6rpx $radius-md;
-  padding: 22rpx 28rpx;
+  /* 尾角收进刻度（6→$radius-xs），视觉无差、刻度合规 */
+  border-radius: $radius-md $radius-md $radius-xs $radius-md;
+  padding: $sp-3 $sp-4;
   max-width: 82%;
   font-size: 28rpx;
   line-height: 1.72;
@@ -1388,11 +1390,7 @@ onUnmounted(() => {
   box-sizing: border-box;
   word-break: break-word;
   white-space: pre-wrap;
-  box-shadow:
-    inset 0 0 0 1rpx rgba(255, 255, 255, 0.13),
-    inset 0 2rpx 0 rgba(255, 255, 255, 0.28),
-    0 10rpx 24rpx rgba(26, 26, 26, 0.18),
-    0 2rpx 4rpx rgba(26, 26, 26, 0.12);
+  box-shadow: $ink-edge, $ink-shadow;
 }
 /* 答题计时：mono 数字，与泡体拉开距离，是「这张泡」的注脚而非内容 */
 .a-meta {
@@ -1506,7 +1504,8 @@ onUnmounted(() => {
   width: 10rpx;
   height: 10rpx;
   border-radius: 50%;
-  background: $danger;
+  /* 计时不是错误：红色在单色页是最高注目度孤岛，改墨点（与 thinking dots 同色） */
+  background: $ink;
   display: inline-block;
   animation: pulse 1.2s infinite ease-in-out;
 }
@@ -1655,12 +1654,9 @@ onUnmounted(() => {
 }
 .send-btn.active {
   /* 输入栏里唯一的主行动：墨材质圆钮（斜向受光，与回答气泡同一种「墨」） */
-  background: linear-gradient(155deg, #3A3A3A 0%, #161616 100%);
+  background-image: $ink-gradient;
   border-color: rgba(0, 0, 0, 0.45);
-  box-shadow:
-    inset 0 0 0 1rpx rgba(255, 255, 255, 0.13),
-    inset 0 2rpx 0 rgba(255, 255, 255, 0.30),
-    0 4rpx 12rpx rgba(26, 26, 26, 0.28);
+  box-shadow: $ink-edge, 0 4rpx 12rpx rgba(26, 26, 26, 0.28);
 }
 .send-btn.active:active {
   transform: scale(0.92);

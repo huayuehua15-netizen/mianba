@@ -57,6 +57,8 @@ onUnmounted(() => timers.forEach(clearTimeout))
   display: flex;
   align-items: center;
   justify-content: center;
+  /* 白屏不再瞬闪，纯淡入衔接 */
+  animation: fadeIn $motion-fast $ease-out both;
 }
 
 .loading-card {
@@ -69,12 +71,13 @@ onUnmounted(() => timers.forEach(clearTimeout))
 .loading-mascot {
   width: 180rpx;
   height: 180rpx;
-  animation: loadingFloat 1.8s ease-in-out infinite;
+  /* 浮动幅度收窄（16 偏大易显晃），周期与圆点成 2:1 拍点 */
+  animation: loadingFloat 2.4s ease-in-out infinite;
 }
 
 @keyframes loadingFloat {
   0%, 100% { transform: translateY(0); }
-  50%      { transform: translateY(-16rpx); }
+  50%      { transform: translateY(-12rpx); }
 }
 
 .loading-dots {

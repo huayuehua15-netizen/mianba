@@ -876,7 +876,7 @@ onHide(() => { pageVisible.value = false })
   letter-spacing: 0.5rpx;
 }
 
-/* 底部操作：玻璃托盘（替代旧 fixed 白底） */
+/* 底部操作：实色白托盘 + 顶 hairline（与全局 .glass 一致；0.78 毛玻璃会透出滚动正文，已废） */
 .footer {
   position: fixed;
   bottom: 0;
@@ -886,11 +886,12 @@ onHide(() => { pageVisible.value = false })
   flex-wrap: wrap;
   gap: 16rpx;
   padding: 20rpx 32rpx calc(24rpx + env(safe-area-inset-bottom));
-  background: rgba(255, 255, 255, 0.78);
+  background: #FFFFFF;
   border-top: 1rpx solid $border-glass;
 }
 
-/* footer 三按钮：统一高度 */
+/* footer 三按钮：统一高度与圆角；按压交还全局 hover-press（不再自写 :active，
+   避免 hover-class 与 :active 双份叠加的两段式闪变）。背景/阴影交给全局 .btn-primary。 */
 .footer .btn-primary,
 .footer .btn-secondary {
   flex: 1;
@@ -903,22 +904,10 @@ onHide(() => { pageVisible.value = false })
   font-size: 28rpx;
   transition: opacity $motion-fast $ease-out, transform $motion-fast $ease-out;
 }
-.footer .btn-primary:active,
-.footer .btn-secondary:active { opacity: 0.88; transform: scale(0.985); }
-/* 主按钮：黑材质，与配置页开始按钮 / 首页 Hero CTA 同源 */
-.footer .btn-primary {
-  background: linear-gradient(180deg, #333333 0%, #161616 100%);
-  box-shadow:
-    inset 0 0 0 1rpx rgba(255, 255, 255, 0.13),
-    inset 0 2rpx 0 rgba(255, 255, 255, 0.30),
-    0 12rpx 32rpx rgba(26, 26, 26, 0.26);
-  color: #FFFFFF;
-  font-weight: $weight-bold;
-}
-/* 次级按钮：白底 + hairline（$bg-muted 落在白底只差 2%，边界等于没有） */
+/* 次级按钮：白底 + hairline（与全局 .btn-outline 同描边，不用更深的 border-strong） */
 .footer .btn-secondary {
   background: #FFFFFF;
-  border: 1rpx solid $border-strong;
+  border: 1rpx solid $border-glass;
   color: $ink;
   font-weight: $weight-medium;
 }
@@ -937,6 +926,7 @@ onHide(() => { pageVisible.value = false })
 .state-title { font-size: 32rpx; font-weight: $weight-bold; color: $text-1; }
 .state-tip { font-size: 24rpx; color: $text-3; margin-top: 12rpx; line-height: 1.6; }
 .state-btns { display: flex; gap: 16rpx; margin-top: 40rpx; flex-wrap: wrap; justify-content: center; }
+/* 错误态按钮：并入全局按钮语言（方圆刻度 + hairline / 实黑），不再自造皮肤 */
 .state-btn {
   height: 88rpx;
   min-width: 200rpx;
@@ -946,13 +936,17 @@ onHide(() => { pageVisible.value = false })
   font-size: 28rpx;
   color: $text-1;
   font-weight: $weight-medium;
-  background: $bg-card;
-  border-radius: $radius-xl;
+  background: #FFFFFF;
+  border: 1rpx solid $border-glass;
+  border-radius: $radius-btn;
   padding: 0 32rpx;
   box-sizing: border-box;
+  transition: opacity $motion-fast $ease-out, transform $motion-fast $ease-out;
 }
+.state-btn:active { opacity: $press-opacity; transform: scale($press-scale); }
 .state-btn.primary {
-  background: $accent;
+  background: $ink;
+  border-color: transparent;
   color: #fff;
   font-weight: $weight-bold;
 }
@@ -972,6 +966,8 @@ onHide(() => { pageVisible.value = false })
   align-items: center;
   justify-content: center;
   z-index: 999;
+  /* 纯淡入：遮罩不该带位移（v23），避免全屏黑色瞬开瞬关的硬切 */
+  animation: fadeIn $motion-base $ease-out both;
 }
 .poster-panel {
   /* 宽度与海报画布精确对齐：660rpx(330px) - 左右内边距 30rpx(15px)×2 = 300px = 画布 W，

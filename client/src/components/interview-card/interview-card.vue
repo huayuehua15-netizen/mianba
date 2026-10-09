@@ -53,7 +53,7 @@ const formatTime = (d) => formatDate(d)
   transition: opacity $motion-fast $ease-smooth, transform $motion-fast $ease-smooth;
 }
 
-.interview-card:active { opacity: 0.6; transform: scale(0.985); }
+/* v23：模板已挂 hover-class="hover-press"，删这份 :active 避免双份按压叠加 */
 
 .card-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 10rpx; }
 
@@ -92,7 +92,8 @@ const formatTime = (d) => formatDate(d)
 .grade-badge {
   width: 38rpx;
   height: 38rpx;
-  border-radius: 11rpx;
+  /* 圆角收进刻度（11 是野生值） */
+  border-radius: 12rpx;
   background: $ink;
   display: flex;
   align-items: center;
@@ -105,13 +106,13 @@ const formatTime = (d) => formatDate(d)
   color: #FFFFFF;
   line-height: 1;
 }
-/* 段位灰阶：S 纯黑最重，依次变淡，与历史页 record-grade 同源 */
-.grade-badge.g-S { background: #1A1A1A; }
-.grade-badge.g-A { background: #3D3D3D; }
-.grade-badge.g-B { background: #888888; }
-.grade-badge.g-C { background: #C8C8C8; }
-.grade-badge.g-D { background: #EBEBEB; }
-.grade-badge.g-D .grade-badge-text { color: #1A1A1A; }
+/* 段位灰阶：S 纯黑最重，依次变淡，与历史页 record-grade 同源（走变量防漂移） */
+.grade-badge.g-S { background: $ink; }
+.grade-badge.g-A { background: $ink-soft; }
+.grade-badge.g-B { background: $mauve; }
+.grade-badge.g-C { background: $ash; }
+.grade-badge.g-D { background: $hint; }
+.grade-badge.g-D .grade-badge-text { color: $ink; }
 
 /* 无分数时的状态点：进行中脉冲，与首页 resume 条目同源 */
 .card-state { display: flex; align-items: center; gap: 12rpx; flex-shrink: 0; }

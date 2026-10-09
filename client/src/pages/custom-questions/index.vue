@@ -177,7 +177,7 @@ onMounted(loadData)
     0 12rpx 28rpx rgba(26, 26, 26, 0.20);
   transition: opacity $motion-fast $ease-out, transform $motion-fast $ease-out;
 }
-.add-btn:active { opacity: 0.78; transform: scale(0.975); }
+.add-btn:active { opacity: $press-opacity; transform: scale($press-scale); }
 .add-btn-text {
   font-size: 30rpx;
   font-weight: $weight-bold;
@@ -240,8 +240,13 @@ onMounted(loadData)
   font-size: 28rpx;
   color: #1A1A1A;
   font-weight: 600;
+  /* 扩热区：纯文字 28rpx 热区远低于指尖标准 */
+  padding: $sp-2 0;
+  transition: opacity $motion-fast $ease-out;
 }
-.action-btn.delete { color: #888888; }
+.action-btn:active { opacity: $press-opacity; }
+/* 删除是破坏性操作，危险语义色与 history-detail / confirm-sheet 口径一致（原灰色抹掉了语义） */
+.action-btn.delete { color: $danger; }
 
 /* 弹窗 */
 .mask {
@@ -259,7 +264,7 @@ onMounted(loadData)
   border-radius: $radius-2xl $radius-2xl 0 0;
   padding: 20rpx 48rpx calc(40rpx + env(safe-area-inset-bottom));
   box-sizing: border-box;
-  box-shadow: 0 -12rpx 40rpx rgba(0, 0, 0, 0.12);
+  box-shadow: $shadow-sheet;
   animation: sheetUp $motion-base $ease-out both;
 }
 /* 抽屉顶部的小把手：比标题更先告诉用户「这是个可下滑关闭的抽屉」 */
@@ -267,7 +272,7 @@ onMounted(loadData)
   width: 64rpx;
   height: 8rpx;
   border-radius: $radius-pill;
-  background: #E0E0E0;
+  background: $border-strong;
   margin: 0 auto 24rpx;
 }
 .popup-title {

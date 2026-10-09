@@ -659,8 +659,9 @@ page::before { display: none !important; }
   overflow: hidden;
   display: flex;
   flex-direction: column;
-  /* 硬质偏移投影：实心、右下、不模糊——卡片被按在纸面上的重量感 */
-  box-shadow: 12rpx 12rpx 0 rgba(26, 26, 26, 0.10);
+  /* 硬质偏移投影：实心、右下、不模糊——卡片被按在纸面上的重量感。
+     v23：透明度 0.10→0.06、偏移 12→8rpx，减轻白底上的"贴纸脏感"，藏书票隐喻保留 */
+  box-shadow: 8rpx 8rpx 0 rgba(26, 26, 26, 0.06);
 }
 /* 噪点层：独立 view 而非 background-image 叠加，是为了 opacity 精确可控，
    且不干扰卡片的背景过渡。pointer-events 保证点击穿透到编辑按钮。
@@ -968,7 +969,7 @@ page::before { display: none !important; }
   align-items: center;
   gap: 14rpx;
 }
-.medal-card:active { opacity: 0.6; transform: scale(0.97); }
+/* v23：模板已挂 hover-class="hover-press"，删掉这份 :active 避免双份按压叠加过压 */
 .medal-locked { background: #FAFAFA; }
 /* 徽章盘：未解锁是浅灰平面，已解锁是黑材质半球（渐变 + 受光面 + 落影） */
 .medal-disc {
@@ -982,11 +983,8 @@ page::before { display: none !important; }
   justify-content: center;
 }
 .medal-disc-on {
-  background: linear-gradient(180deg, #333333 0%, #161616 100%);
-  box-shadow:
-    inset 0 0 0 1rpx rgba(255, 255, 255, 0.14),
-    inset 0 3rpx 0 rgba(255, 255, 255, 0.32),
-    0 10rpx 22rpx rgba(26, 26, 26, 0.24);
+  background-image: $ink-gradient;
+  box-shadow: $ink-edge, 0 10rpx 22rpx rgba(26, 26, 26, 0.24);
 }
 .medal-img { width: 52rpx; height: 52rpx; }
 .medal-locked .medal-img { opacity: 0.32; }
@@ -1040,8 +1038,9 @@ page::before { display: none !important; }
     0 12rpx 28rpx rgba(26, 26, 26, 0.22);
 }
 .main-btn:active {
-  opacity: 0.78;
-  transform: scale(0.975);
+  /* 按压并入全局刻度（原 0.78 与全局 0.72 并存）；投影随按压收近 */
+  opacity: $press-opacity;
+  transform: scale($press-scale);
   box-shadow: inset 0 1rpx 0 rgba(255, 255, 255, 0.10);
 }
 .main-btn-text {
@@ -1066,7 +1065,7 @@ page::before { display: none !important; }
   border-bottom: 1rpx solid #EBEBEB;
 }
 .list-row:last-child { border-bottom: none; }
-.list-row:active { opacity: 0.55; }
+.list-row:active { opacity: $press-opacity; transform: scale($press-scale); }
 .list-icon {
   width: 40rpx;
   height: 40rpx;
@@ -1106,9 +1105,10 @@ page::before { display: none !important; }
   border: 1rpx solid $border-glass;
 }
 .logout-card:active {
+  /* 按压并入全局刻度（原 0.6 与 settings 页同名卡片的另一套参数并存） */
   background: #F5F5F5;
-  opacity: 0.6;
-  transform: scale(0.975);
+  opacity: $press-opacity;
+  transform: scale($press-scale);
 }
 .logout-icon {
   width: 36rpx;
