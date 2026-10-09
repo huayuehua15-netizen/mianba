@@ -1,13 +1,14 @@
 # -*- coding: utf-8 -*-
 """验证线上库与接口：题库集合、题量、岗位接口返回。只读。"""
-import paramiko, sys, json, urllib.request
+import json, os, sys, urllib.request
 
 sys.stdout.reconfigure(encoding="utf-8")
-HOST, USER, PWD = "47.102.152.63", "root", "***REMOVED***"
 
-ssh = paramiko.SSHClient()
-ssh.set_missing_host_key_policy(paramiko.AutoAddPolicy())
-ssh.connect(HOST, username=USER, password=PWD, timeout=45, banner_timeout=45)
+# 凭据统一从 scripts/.deploy.env 读取（该文件已被 .gitignore 忽略，不进版本库）
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from deploy_config import CFG, connect  # noqa: E402
+
+ssh, _remote = connect()
 
 def run(cmd, timeout=60):
     i, o, e = ssh.exec_command(cmd, timeout=timeout)
@@ -30,7 +31,8 @@ ssh.close()
 # 打线上接口
 print("\n=== 线上接口 /positions ===")
 try:
-    with urllib.request.urlopen("http://47.102.152.63:3100/api/v1/positions", timeout=15) as r:
+    _api = CFG["DEPLOY_API_BASE"].rstrip("/") or "http://%s:3100/api/v1" % CFG["DEPLOY_HOST"]
+    with urllib.request.urlopen(_api + "/positions", timeout=15) as r:
         data = json.loads(r.read().decode())
     names = [p["name"] for p in data.get("data", [])]
     print("接口岗位数:", len(names))

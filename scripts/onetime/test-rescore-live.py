@@ -1,13 +1,14 @@
 # -*- coding: utf-8 -*-
 """在线上容器内用真实 AI 跑一次补评，验证 prompt 产出的格式能被正确解析。只读（不写库）。"""
-import paramiko, sys, json
+import json, os, sys
 
 sys.stdout.reconfigure(encoding="utf-8")
-HOST, USER, PWD = "47.102.152.63", "root", "***REMOVED***"
 
-ssh = paramiko.SSHClient()
-ssh.set_missing_host_key_policy(paramiko.AutoAddPolicy())
-ssh.connect(HOST, username=USER, password=PWD, timeout=45, banner_timeout=45)
+# 凭据统一从 scripts/.deploy.env 读取（该文件已被 .gitignore 忽略，不进版本库）
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from deploy_config import connect  # noqa: E402
+
+ssh, _remote = connect()
 
 def run(c, timeout=150):
     i, o, e = ssh.exec_command(c, timeout=timeout)

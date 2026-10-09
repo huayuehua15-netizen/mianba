@@ -1,13 +1,14 @@
 # -*- coding: utf-8 -*-
 """验证线上题库题量（集合名 positionquestions）。只读。"""
-import paramiko, sys
+import os, sys
 
 sys.stdout.reconfigure(encoding="utf-8")
-HOST, USER, PWD = "47.102.152.63", "root", "***REMOVED***"
 
-ssh = paramiko.SSHClient()
-ssh.set_missing_host_key_policy(paramiko.AutoAddPolicy())
-ssh.connect(HOST, username=USER, password=PWD, timeout=45, banner_timeout=45)
+# 凭据统一从 scripts/.deploy.env 读取（该文件已被 .gitignore 忽略，不进版本库）
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from deploy_config import connect  # noqa: E402
+
+ssh, _remote = connect()
 
 def run(cmd, timeout=60):
     i, o, e = ssh.exec_command(cmd, timeout=timeout)
