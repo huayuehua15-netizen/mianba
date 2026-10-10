@@ -17,6 +17,9 @@
     </view>
 
     <template v-else>
+    <!-- 加载中（v24 上移到所有内容之前）：原先这行在页面最末尾、三个 section 之下，
+         首屏根本看不到，而那时三个 section 会各自渲染「没数据」的空态。 -->
+    <view v-if="!stats && !loadError" class="loading">加载中...</view>
     <!-- 数据总览：平均分是这页的主角，用编辑式栏目承载段位刻度尺；
          其余指标是配角，退成一条细分隔带，主次一眼可分。 -->
     <view class="overview" v-if="stats">
@@ -103,7 +106,12 @@
     </view>
 
     <!-- 能力雷达 -->
-    <view class="section anim-in d2">
+    <!-- v24：三个 section 原先无条件渲染，而它们的空态判据都基于 stats 的派生值。
+         冷启动接口往返期间 stats 为 null，于是首屏会同时打出三条「你没数据」——
+         「还没有有效评分」「暂无足够数据」「还没有练习记录」——对一个练了 20 场
+         的用户是事实错误，且整页被撑成 1000rpx 的空态版面后又要整体重排。
+         统一用 v-if="stats" 守住：数据到位后才可能命中各自的空态。 -->
+    <view class="section anim-in d2" v-if="stats">
       <view class="section-head">
         <text class="section-index">01</text>
         <text class="section-title">能力雷达</text>
@@ -129,7 +137,7 @@
     <!-- 分数趋势：严格近30天。窗口内没数据时不回退历史，
           但空态文案必须说清是「没练过」还是「练过但太久」——否则用户看着
           上面的平均分有值、这里却说「暂无数据」，会以为是 bug。 -->
-    <view class="section anim-in d3">
+    <view class="section anim-in d3" v-if="stats">
       <view class="section-head">
         <text class="section-index">02</text>
         <text class="section-title">分数趋势 · 近30天</text>
@@ -143,7 +151,7 @@
     </view>
 
     <!-- 练习日历 -->
-    <view class="section anim-in d4">
+    <view class="section anim-in d4" v-if="stats">
       <view class="section-head">
         <text class="section-index">03</text>
         <text class="section-title">练习日历 · {{ heatmapRangeLabel }}</text>
@@ -166,11 +174,19 @@
       @select-session="onSelectSession"
     />
 
-    <view v-if="loadError" class="error-block">
+    <!-- 错误态分两种（v24）：
+         ① 从没有过数据（首屏失败）→ 整块错误态占位，给重试；
+         ② 已有数据但这次刷新失败 → 只给一条轻提示，旧数据继续显示。
+         这个区分很重要：v24 之前 fetchStats 失败会把 stats 置空，用户下拉刷新一次
+         就看到"辛苦积累的数据当场消失"；现在数据保住了，但若仍用整块错误态，
+         会出现「顶部报加载失败、下面数据都在」的自相矛盾观感。 -->
+    <view v-if="loadError && !stats" class="error-block">
       <text class="error-tip">统计加载失败，请检查网络</text>
       <view class="btn-retry" hover-class="hover-press" @click="loadData">重新加载</view>
     </view>
-    <view v-else-if="!stats" class="loading">加载中...</view>
+    <view v-else-if="loadError && stats" class="refresh-fail" hover-class="hover-press" @click="loadData">
+      <text class="refresh-fail-text">刷新失败，显示的是上次数据 · 点击重试</text>
+    </view>
     </template>
   </view>
 </template>
@@ -216,9 +232,18 @@ const loadData = async (force = false) => {
   }
   needLogin.value = false
   try {
-    stats.value = await userStore.fetchStats(force)
-    // fetchStats 失败不抛错（内部吞掉只返回 null）→ 显式判空进错误态
-    if (!stats.value) loadError.value = true
+    /* v24 修复「下拉刷新失败 → 整页数据凭空消失」：
+       原写法 `stats.value = await fetchStats()`，而 fetchStats 的契约是失败返回 null，
+       于是地铁里下拉刷新一次，总览/雷达/趋势/日历四块会被一个错误块整体替换 ——
+       用户看到的是「辛苦积累的数据当场没了」，比不刷新糟得多。
+       改为：只在拿到新数据时覆盖，失败时保留旧数据并单独标注（顶部错误条）。 */
+    const next = await userStore.fetchStats(force)
+    if (next) {
+      stats.value = next
+      loadError.value = false
+    } else {
+      loadError.value = true
+    }
   } catch (e) { loadError.value = true }
 }
 
@@ -775,6 +800,16 @@ watch(avgScore, (v) => {
   padding: 140rpx 40rpx;
 }
 .error-tip { font-size: 26rpx; color: $text-3; margin-bottom: 32rpx; }
+/* 刷新失败轻提示（v24）：已有数据时不让整块错误态覆盖真实内容，
+   只在顶部压一条发丝下划线的窄条，点它重试。克制、不抢数据。 */
+.refresh-fail {
+  padding: 20rpx 40rpx;
+  margin-bottom: 24rpx;
+  border-radius: $radius-md;
+  background: $bg-muted;
+  text-align: center;
+}
+.refresh-fail-text { font-size: 24rpx; color: $text-3; }
 /* 重试/登录按钮已改用全局 .btn-retry（见 App.vue），此处不再重复定义 */
 
 /* 雷达图样本量脚注：贴在卡片内、图表正下方并居中，上方一条发丝分隔线，

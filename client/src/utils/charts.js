@@ -1,81 +1,49 @@
 /**
- * 图表配置（供 echart.vue Canvas 自绘组件消费结构字段）
- * 设计语言 v22 单色极简（对标：小鸡专注）——近纯黑主色 + 中性灰网格，无彩色点缀。
- * 注意：当前 echart.vue 为纯 Canvas 2D 自绘，仅读取 indicator/series 结构；
- * 下列颜色字段为备用配置，须与 uni.scss 单色板保持一致，避免误用回退出旧暖色。
- * 唯一例外：折线数据点使用低饱和红 #B4453F（强调"单点成绩"，与评分语义色一致）。
+ * 图表配置（供 echart.vue 的 SVG 自绘组件消费）
+ * ============================================================================
+ * ⚠️ 本文件只是「数据结构载体」，不是 ECharts 配置：
+ *    echart.vue 已改为 SVG 自绘（不再是 Canvas 2D、更不依赖 ECharts），
+ *    它只读取下面这几个字段——
+ *      getRadarOption → radar.indicator[]（name/max）、radar.showValue
+ *                       series[0].type、series[0].data[0].value
+ *      getLineOption  → xAxis.data、series[0].type、series[0].data
+ *    视觉样式（颜色、字重、网格、区域填充、平滑曲线）全部由 echart.vue 自己控制，
+ *    在那里与 uni.scss 的单色板对齐。
+ *
+ * 为什么删掉大量字段（2026-10-10）：
+ *    此前文件里留着 tooltip / grid / axisName / splitLine / splitArea / smooth /
+ *    lineStyle / itemStyle / areaStyle 等整套 ECharts 配置，以及一个从未被 import
+ *    的 getHeatmapOption —— 它们**从不被读取**，却让下一个改图表的人以为改这里有用
+ *    （这个文件比没有它更危险）。更糟的是旧注释写着「折线数据点使用低饱和红
+ *    #B4453F」——那是**从未实现过的**描述：echart.vue 的节点一直是白心墨环的纯单色，
+ *    一旦有人「按注释修复」，就会在黑白体系里引入唯一的彩色点。
+ *    现在只留真实被消费的字段，注释如实描述。
+ * ============================================================================
  */
 
-/* 与 uni.scss 对齐的单色常量（改动须同步 uni.scss） */
-const C_INK = '#1A1A1A'
-const C_MUTED = '#888888'
-const C_HAIRLINE = '#EBEBEB'
-const C_FILL = '#FAFAFA'
-const C_DOT = '#B4453F'
-
 /**
- * 初始化雷达图配置
+ * 雷达图配置
+ * @param indicators [{ name, max }]
+ * @param values     数值数组（与 indicators 同序）
  * @param opts.showValue true 时标签下附分值（统计页开启；报告页不传 → 行为不变）
  */
 export const getRadarOption = (indicators, values, opts = {}) => ({
-  tooltip: {},
   radar: {
-    indicator: indicators.map(i => ({ name: i.name, max: 10 })),
-    shape: 'polygon',
-    splitNumber: 5,
-    showValue: !!opts.showValue,
-    axisName: { color: C_MUTED, fontSize: 12 },
-    splitLine: { lineStyle: { color: C_HAIRLINE } },
-    splitArea: { areaStyle: { color: ['#FFFFFF', C_FILL] } }
+    indicator: indicators.map(i => ({ name: i.name, max: i.max || 10 })),
+    showValue: !!opts.showValue
   },
   series: [{
     type: 'radar',
-    data: [{
-      value: values,
-      name: '能力值',
-      areaStyle: { color: 'rgba(26,26,26,0.08)' },
-      lineStyle: { color: C_INK },
-      itemStyle: { color: C_INK }
-    }]
+    data: [{ value: values, name: '能力值' }]
   }]
 })
 
 /**
- * 初始化折线图配置（分数趋势）
+ * 折线图配置（分数趋势）
+ * xData: 日期标签数组；yData: 分数数组
+ * 注：y 轴量程由 echart.vue 决定（它按数据自适应，不读这里的 min/max）
  */
 export const getLineOption = (xData, yData) => ({
-  tooltip: { trigger: 'axis' },
-  grid: { left: 40, right: 20, top: 20, bottom: 30 },
-  xAxis: { type: 'category', data: xData, axisLabel: { fontSize: 10, color: C_MUTED } },
-  yAxis: { type: 'value', min: 0, max: 100, axisLabel: { fontSize: 10, color: C_MUTED } },
-  series: [{
-    type: 'line',
-    data: yData,
-    smooth: true,
-    lineStyle: { color: C_INK, width: 2 },
-    itemStyle: { color: C_DOT },
-    areaStyle: { color: 'rgba(26,26,26,0.06)' }
-  }]
-})
-
-/**
- * 初始化热力图配置（日历形式，当前由 calendar-heatmap 组件自绘，此配置备用）
- */
-export const getHeatmapOption = (data) => ({
-  tooltip: { position: 'top' },
-  visualMap: {
-    min: 0, max: 5,
-    calculable: true,
-    orient: 'horizontal',
-    left: 'center',
-    bottom: 0,
-    inRange: { color: ['#F5F5F5', '#DCDCDC', '#B4B4B4', '#6E6E6E', '#1A1A1A'] }
-  },
-  calendar: {
-    top: 30, left: 30, right: 30,
-    cellSize: ['auto', 13],
-    range: new Date().getFullYear() + '',
-    itemStyle: { borderWidth: 0.5 }
-  },
-  series: [{ type: 'heatmap', coordinateSystem: 'calendar', data }]
+  xAxis: { data: xData },
+  series: [{ type: 'line', data: yData }]
 })

@@ -135,6 +135,30 @@ export const useInterviewStore = defineStore('interview', {
       // 内容为空直接丢弃（服务端兜底流程会保证有 content，这里只防脏数据渲染出空气泡）
       if (!content || typeof content !== 'string') return
 
+      /* 本轮 AI 评分与点评（v24 新增）。
+       * 服务端 processAnswer 的返回值一直带着这两个字段（interviewService.js 的
+       * `return aiResult`，经 SSE 的 event: complete 整包下发），但此前前端只消费了
+       * feedback_type / content / question_type，把 AI 每轮的判断整个丢掉了 ——
+       * 用户在整场面试里看不到任何 AI 反馈，直到最后报告才一次性揭晓。
+       * 这恰是「与AI共生」最该被看见的一刻：AI 刚听完你的回答，正在给出评价。
+       *
+       * 挂载目标必须与 submitAnswer 里「回答挂在哪儿」用【同一组条件】：
+       *   awaitingFollowUp && followUpIndex >= 0 → 该追问；否则 → 本轮主回答。
+       * ⚠️ 不能改用 round.followUps.length 判断：下面的 push 还没执行，此刻它可能非空
+       * （已有历史追问），会导致点评错挂到上一个追问、并互相覆盖（已用脚本复现）。
+       * 自我介绍轮 round_score 五维全 0 且 comment 为空（见 prompts/firstQuestion.js），
+       * 页面按 avg>0 判断是否渲染，避免出现误导性的「0 分」。 */
+      const score = result.round_score && typeof result.round_score === 'object' ? result.round_score : null
+      const comment = typeof result.round_comment === 'string' ? result.round_comment.trim() : ''
+      if (score || comment) {
+        const isFuAnswer = this.awaitingFollowUp && this.followUpIndex >= 0
+        const target = isFuAnswer ? round.followUps?.[this.followUpIndex] : round
+        if (target) {
+          if (score) target.roundScore = score
+          if (comment) target.roundComment = comment
+        }
+      }
+
       if (type === 'follow_up') {
         // 追问：追加到当前轮的追问列表，用户继续作答同一轮
         // （不再依赖 should_follow_up：服务端已做追问上限钳制，漏返回该字段曾导致无人接盘、面试静默卡死）

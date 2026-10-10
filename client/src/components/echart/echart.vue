@@ -455,7 +455,10 @@ onUnmounted(() => {
 })
 </script>
 
-<style scoped>
+<!-- lang="scss" 必需：本块用到 $text-3 / $ink / $font-mono。
+     曾经漏写导致这些声明在构建产物里原样输出 `color:$text-3` 而失效，
+     图表所有刻度标签回落到 page 的近纯黑（「刻度比数据还重」）。 -->
+<style scoped lang="scss">
 .echart-svg {
   position: relative;
   width: 100%;
@@ -478,8 +481,11 @@ onUnmounted(() => {
 }
 /* 注：曾有一个 .is-radar-tick（图内刻度数字）样式，因真机观感太杂已移除，
    量程说明改由调用方在图表下方用一行小字呈现（见 score-radar.vue）。 */
+/* x 轴日期：原 9px 低于 11px 可读下限。提到 11px 后实测 30 个数据点在
+   320-430px 四档屏宽下标签净空仍有 8.2-9.3px 不重叠——防重叠算法
+   （buildLine 的 labelStep）本就按文字实宽算步长，会自动少放几个标签。 */
 .echart-label.is-xlabel {
-  font-size: 9px;
+  font-size: 11px;
   color: $text-3;
 }
 .echart-label.is-name {

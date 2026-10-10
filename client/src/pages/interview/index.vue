@@ -44,8 +44,19 @@
     >
       <view v-if="interviewStore.rounds.length === 0 && !interviewStore.isLoading" class="empty-state">
         <image class="empty-mascot" src="/static/ip_mianba_smile.png" mode="aspectFit" />
-        <text class="empty-title">准备开始</text>
-        <text class="empty-tip">面霸君正在准备开场白...</text>
+        <!-- 恢复失败（v24）：给明确出口，而不是停在「正在准备开场白...」假加载态 -->
+        <template v-if="resumeFailed">
+          <text class="empty-title">这场面试没能恢复</text>
+          <text class="empty-tip">会话可能已在别处结束，或网络暂时不可用</text>
+          <view class="empty-actions">
+            <view class="btn btn-primary btn-sm empty-btn" hover-class="hover-press" @click="goToConfigFromFail">重新开始一场</view>
+            <view class="btn btn-outline btn-sm empty-btn" hover-class="hover-press" @click="goHomeFromFail">返回首页</view>
+          </view>
+        </template>
+        <template v-else>
+          <text class="empty-title">准备开始</text>
+          <text class="empty-tip">面霸君正在准备开场白...</text>
+        </template>
       </view>
 
       <!-- AI 免责声明：置顶常驻，回答由大模型实时生成，仅供模拟练习参考 -->
@@ -70,7 +81,6 @@
             <view class="q-meta">
               <text class="q-name">面霸君</text>
               <text class="q-type" v-if="round.questionType && round.questionType !== '专业知识'">{{ round.questionType }}</text>
-              <text class="q-follow-up" v-if="round.isFollowUp">追问 {{ round.followUpIndex }}/2</text>
             </view>
             <view class="q-content" :class="'fs-' + fontSize">
               <text>{{ typedText('r' + (idx + 1), round.question) }}</text>
@@ -106,6 +116,19 @@
           </view>
           <view class="a-meta" v-if="round.answerDuration">
             <text>用时 {{ round.answerDuration }}秒</text>
+          </view>
+        </view>
+
+        <!-- 本轮 AI 点评：让「AI 刚听完我的回答、给出了判断」变成看得见的事。
+             黑卡上的浅色细条（不是气泡），左竖线 + 分数 + 一句点评，克制不抢题面。 -->
+        <view class="round-fb" v-if="round.userAnswer && hasRoundFeedback(round)">
+          <view class="round-fb-mark"></view>
+          <view class="round-fb-body">
+            <view class="round-fb-head">
+              <text class="round-fb-label">AI 点评</text>
+              <text class="round-fb-score" v-if="roundAvg(round)">{{ roundAvg(round) }}<text class="round-fb-score-max"> / 10</text></text>
+            </view>
+            <text class="round-fb-text" v-if="round.roundComment">{{ round.roundComment }}</text>
           </view>
         </view>
 
@@ -145,6 +168,17 @@
           <view class="a-bubble" v-if="fu.userAnswer">
             <view class="a-content" :class="'fs-' + fontSize">
               <text>{{ fu.userAnswer }}</text>
+            </view>
+          </view>
+          <!-- 追问的 AI 点评：与主回答同一语言 -->
+          <view class="round-fb" v-if="fu.userAnswer && hasRoundFeedback(fu)">
+            <view class="round-fb-mark"></view>
+            <view class="round-fb-body">
+              <view class="round-fb-head">
+                <text class="round-fb-label">AI 点评</text>
+                <text class="round-fb-score" v-if="roundAvg(fu)">{{ roundAvg(fu) }}<text class="round-fb-score-max"> / 10</text></text>
+              </view>
+              <text class="round-fb-text" v-if="fu.roundComment">{{ fu.roundComment }}</text>
             </view>
           </view>
         </template>
@@ -563,6 +597,26 @@ const statusText = computed(() => {
   return '进行中'
 })
 
+/* ===== 本轮 AI 点评（v24）=====
+ * 服务端每轮都返回 round_score（五维 1-10）与 round_comment（≤50 字），并已通过
+ * SSE 的 complete 帧整包下发；但前端此前只消费 feedback_type/content/question_type，
+ * 把 AI 每轮的判断整个丢掉了 —— 用户在整场面试里看不到任何 AI 反馈。
+ * 这两个函数供模板渲染点评条使用，并在 WXML 能力受限的前提下把计算留在 JS 侧。 */
+const roundAvg = (round) => {
+  const s = round && round.roundScore
+  if (!s || typeof s !== 'object') return ''
+  // 只统计有效分（自我介绍轮五维全 0，见 prompts/firstQuestion.js，不能当成「0 分」展示）
+  const vals = Object.keys(s)
+    .map(k => Number(s[k]))
+    .filter(v => Number.isFinite(v) && v > 0)
+  if (!vals.length) return ''
+  return (vals.reduce((a, b) => a + b, 0) / vals.length).toFixed(1)
+}
+const hasRoundFeedback = (round) => {
+  if (!round) return false
+  return !!(roundAvg(round) || round.roundComment)
+}
+
 const statusClass = computed(() => {
   if (interviewStore.isLoading) return 'status-thinking'
   if (interviewStore.interviewEnded) return 'status-done'
@@ -728,6 +782,14 @@ const isEnding = ref(false)
    ⚠️ 跳转前不关闭——页面随 redirectTo 销毁时遮罩自动消失；
    提前关会露出被 resetInterview 清空的「准备开始」空态，产生闪烁。 */
 const isGenerating = ref(false)
+/* 会话恢复失败（v24）：带 id 进来但服务端重建失败，或压根没有可继续的会话。
+   原来这种情况会停在兜底空态「面霸君正在准备开场白...」——一个永远在等待、
+   实际什么都没发生的假加载态，用户只能靠左上角返回自救。 */
+const resumeFailed = ref(false)
+/* 恢复失败态的两个出口（v24）。用 redirectTo 而非 navigateTo：
+   失败的面试页留在栈里没有意义，返回它只会再次看到同一屏错误。 */
+const goToConfigFromFail = () => uni.redirectTo({ url: '/pages/interview-config/index' })
+const goHomeFromFail = () => uni.switchTab({ url: '/pages/index/index' })
 const reportStages = [
   [6000, '正在回顾你的作答'],
   [14000, '正在五维评分'],
@@ -884,7 +946,13 @@ onLoad(async (options = {}) => {
   const routeId = options.id || ''
   if (routeId) {
     if (interviewStore.currentInterview?.interview_id !== routeId) {
-      await resumeFromServer(routeId)
+      /* v24：resumeFromServer 失败时只弹 toast 并返回 false，调用方原先不处理 ——
+         此时 rounds=[]、isLoading=false，页面会渲染出兜底空态
+         「准备开始 / 面霸君正在准备开场白...」，一个永远在等待、实际什么都没
+         发生的假加载态；输入框还亮着，用户能对着空气作答。这里记下失败标记，
+         由模板换成带出口的错误态。 */
+      const ok = await resumeFromServer(routeId)
+      if (!ok) resumeFailed.value = true
     } else {
       // 本地进度与目标场次一致：仍要校验服务端状态——该场可能已在别端结束，
       // 拿陈旧进度继续作答提交必报错（幽灵会话）。已结束直接带去报告页
@@ -907,6 +975,13 @@ onLoad(async (options = {}) => {
     const t = interviewStore.lastTyped
     if (t.key && t.text) startTyping(t.key, t.text)
     interviewStore.lastTyped = null
+  }
+
+  /* 无 id、无本地进度、也没有会话（分享链接进来 / 清缓存后重进 / 从带 id 的
+     入口掉了参数）：同样不能停在「正在准备开场白...」的假加载态上，
+     否则用户只能靠左上角返回自救。 */
+  if (!routeId && !interviewStore.currentInterview && interviewStore.rounds.length === 0) {
+    resumeFailed.value = true
   }
 })
 
@@ -1194,6 +1269,13 @@ onUnmounted(() => {
 .empty-mascot { width: 220rpx; height: 220rpx; margin-bottom: 36rpx; }
 .empty-title { font-size: 34rpx; font-weight: $weight-semibold; color: $text-1; margin-bottom: 14rpx; }
 .empty-tip { font-size: 26rpx; color: $text-3; }
+/* 恢复失败态的两个出口按钮：并排、等宽、不抢戏（这是错误分支，不是主流程） */
+.empty-actions {
+  display: flex;
+  gap: 20rpx;
+  margin-top: 40rpx;
+}
+.empty-btn { min-width: 240rpx; }
 
 /* ===== 提问：无气泡，编辑式排版（v14「纸面与墨」）=====
    非对称语法保留（ChatGPT iOS 的 model 侧无 bubble），但把「裸文字」
@@ -1402,6 +1484,68 @@ onUnmounted(() => {
   letter-spacing: 0.5rpx;
 }
 
+/* ===== 本轮 AI 点评（v24）=====
+   白画布上「AI 刚给出了判断」的证据条。刻意比回答气泡轻得多：
+   - 不用黑材质泡（那是「我的作答」的专属身份），改用左竖线 + 浅填充
+   - 竖线取半透明墨色而非实心黑：它是「旁注」不是「发言人」
+   - 分数用 mono + tabular-nums，与全站读数语言一致
+   这一条把「AI 每轮都在评分」从后端日志变成用户可见的事实。 */
+.round-fb {
+  display: flex;
+  align-items: stretch;
+  margin: 0 0 20rpx 0;
+  padding: 18rpx 22rpx 18rpx 0;
+  background: #FAFAFA;
+  border-radius: $radius-md;
+  overflow: hidden;
+  /* 复用本页 msgIn，让「点评」读作面试官的一次发言 */
+  animation: msgIn 0.4s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.round-fb-mark {
+  width: 3rpx;
+  border-radius: 3rpx;
+  background: linear-gradient(180deg, rgba(26, 26, 26, 0.42) 0%, rgba(26, 26, 26, 0.14) 100%);
+  margin: 2rpx 18rpx 2rpx 16rpx;
+  flex-shrink: 0;
+}
+.round-fb-body { flex: 1; min-width: 0; }
+.round-fb-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12rpx;
+}
+.round-fb-label {
+  font-size: 20rpx;
+  font-weight: $weight-bold;
+  color: $text-3;
+  letter-spacing: 2rpx;
+}
+.round-fb-score {
+  font-family: $font-mono;
+  font-size: 32rpx;
+  font-weight: $weight-heavy;
+  color: $ink;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.5rpx;
+}
+.round-fb-score-max {
+  font-size: 20rpx;
+  font-weight: $weight-medium;
+  color: $text-4;
+  letter-spacing: 0;
+}
+.round-fb-text {
+  display: block;
+  margin-top: 8rpx;
+  font-size: 25rpx;
+  color: $text-2;
+  line-height: 1.65;
+  letter-spacing: 0.3rpx;
+  word-break: break-word;
+}
+
 /* v14 入场：位移更克制(14rpx)、缓动更柔（cubic-bezier(0.22,1,0.36,1)），
    弹性收尾不夸张——「内容稳稳落定」比「飞入」更符合纸面气质 */
 @keyframes msgIn {
@@ -1460,9 +1604,11 @@ onUnmounted(() => {
   text-align: center;
 }
 .ai-disclaimer text {
-  font-size: 20rpx;
-  /* 白画布上回到 $text-4：它本就是「存在但不抢戏」的注脚 */
-  color: $text-4;
+  /* v24：原 20rpx/$text-4(#C8C8C8) 在白底上仅 1.67:1 对比度、10px 字号 ——
+     这是 AI 生成内容的合规标识，做成"几乎看不见"会被判定为形式合规、实质规避。
+     改 24rpx/$text-3(#888888, 3.54:1)：视觉重量几乎不变，但真正可读。 */
+  font-size: 24rpx;
+  color: $text-3;
   line-height: 1.5;
   letter-spacing: 1rpx;
 }

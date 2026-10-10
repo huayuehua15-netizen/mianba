@@ -264,9 +264,12 @@ view, text { -webkit-user-select: none; user-select: none; }
   color: #FFFFFF;
   box-shadow: none;
 }
+/* 禁用态（v24 对比度修复）：原 $bg-fill-strong(#EBEBEB) 底 + $text-4(#C8C8C8) 字
+   = 1.4:1，读作「界面坏了」而不是「还没选岗位」。改用浅填充底 + $text-3，
+   既保留「明显不可点」的灰，又让按钮上的字真正可读（灰底 3.5:1）。 */
 .btn-primary.disabled {
   background: $bg-fill-strong;
-  color: $text-4;
+  color: $text-3;
   box-shadow: none;
   transform: none;
 }

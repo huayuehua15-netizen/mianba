@@ -40,7 +40,7 @@
           </view>
         </view>
         <view class="hero-score-row">
-          <text class="hero-score">{{ totalDisplay }}</text>
+          <text class="hero-score">{{ totalAnim }}</text>
           <text class="hero-unit">分</text>
         </view>
         <view class="hero-divider"></view>
@@ -58,6 +58,12 @@
           <text>用时 {{ durationText }}</text>
         </view>
         <text class="hero-tip" v-if="gradeTip">{{ gradeTip }}</text>
+        <!-- 进步对比（v24）：给孤立分数一个历史参照，回答「我这次比上次好还是差」。
+             数据来自本页 onLoad 已拉取的 stats.recent_trend，纯展示、不改口径。 -->
+        <view class="hero-delta" v-if="trendDelta">
+          <text class="hero-delta-text" :class="{ up: trendDelta.delta > 0 }">{{ trendDeltaText }}</text>
+          <text class="hero-delta-badge" v-if="trendDelta.isRecord">历史最佳</text>
+        </view>
         <!-- 降级说明：AI 全程不可用 → 一轮都没真正评上分。
              此时绝不能显示「0 分 D 级」——那是把我们的服务故障说成用户的能力问题 -->
         <view class="hero-degraded" v-if="scoringDegraded">
@@ -81,15 +87,23 @@
               卸载后关闭海报重新挂载，echart onMounted 会自动重绘 -->
         <score-radar v-if="!showPoster" :scores="dimensionScores" />
         <view class="dim-list">
-          <view v-for="(dim, idx) in dimensionBars" :key="dim.key" class="dim-row">
-            <text class="dim-name">{{ dim.name }}</text>
-            <view class="dim-track">
-              <view
-                class="dim-fill"
-                :style="{ width: dim.width, animationDelay: idx * 0.06 + 's' }"
-              ></view>
+          <!-- 每个维度：名称 + 轨道 + 分数；下方跟一句 AI 对该维度的评语。
+               comment 一直由后端生成（scoreService 把 dimension_comments 落进
+               dimension_scores[dim].comment），此前前端只取了 score —— AI 白写的点评
+               被丢掉，五维退化成「五个数字」，用户拿到 6.2 分也不知道为什么。
+               有评语才叫「诊断」，没有就只是「评分」。 -->
+          <view v-for="(dim, idx) in dimensionBars" :key="dim.key" class="dim-item">
+            <view class="dim-row">
+              <text class="dim-name">{{ dim.name }}</text>
+              <view class="dim-track">
+                <view
+                  class="dim-fill"
+                  :style="{ width: dim.width, animationDelay: idx * 0.06 + 's' }"
+                ></view>
+              </view>
+              <text class="dim-score">{{ dim.score.toFixed(1) }}</text>
             </view>
-            <text class="dim-score">{{ dim.score.toFixed(1) }}</text>
+            <text class="dim-comment" v-if="dim.comment">{{ dim.comment }}</text>
           </view>
         </view>
       </view>
@@ -208,8 +222,8 @@
             </view>
           </view>
           <share-poster
-            :score="report.total_score"
-            :grade="report.grade"
+            :score="scoringDegraded ? -1 : report.total_score"
+            :grade="scoringDegraded ? '' : report.grade"
             :position-name="interviewInfo?.position_name || ''"
             :dimension-scores="dimensionScores"
           />
@@ -228,7 +242,7 @@
 
 <script setup>
 import { ref, computed } from 'vue'
-import { onLoad, onShow, onHide, onUnload, onShareAppMessage } from '@dcloudio/uni-app'
+import { onLoad, onShow, onHide, onUnload, onShareAppMessage, onShareTimeline } from '@dcloudio/uni-app'
 import ScoreRadar from '@/components/score-radar/score-radar.vue'
 import LoadingOverlay from '@/components/loading-overlay/loading-overlay.vue'
 import MedalCeremonyHost from '@/components/medal-ceremony-host/medal-ceremony-host.vue'
@@ -238,6 +252,7 @@ import SharePoster from '@/components/share-poster/share-poster.vue'
 import { getReport } from '@/api/report'
 import { getInterviewDetail } from '@/api/interview'
 import { useUserStore } from '@/store/modules/user'
+import { useCountUp } from '@/composables/useCountUp'
 import { ICONS } from '@/utils/svg-icons'
 
 const userStore = useUserStore()
@@ -308,6 +323,11 @@ const totalDisplay = computed(() => {
   if (scoringDegraded.value) return '—'
   return safeScore.value === null ? '--' : safeScore.value
 })
+/* 分数揭晓（v24）：报告页是全流程的情绪最高点，原来 128rpx 巨分是「啪」地直接出现，
+   缺少仪式感。改为 0 → 目标值缓动滚上去（与统计页平均分同一套 composable）。
+   占位符（'—' / '--'）不是数字，useCountUp 会原样透传，降级口径不受影响。
+   900ms 比统计页的 800ms 略长：它是全页主角，值得多停一拍。 */
+const totalAnim = useCountUp(totalDisplay, { duration: 900, decimals: 1 })
 const gradeText = computed(() => {
   // 降级时不显示等级徽章：没有评分就不该有等级
   if (scoringDegraded.value) return ''
@@ -346,7 +366,10 @@ const dimensionBars = computed(() => {
       key,
       name: dimensionLabels[key] || key,
       score: raw,
-      width: (raw * 10) + '%'
+      width: (raw * 10) + '%',
+      // AI 对该维度的评语（后端 dimension_comments 落库，见 scoreService）。
+      // 兼容两种历史形态：字符串 / { comment } 对象。
+      comment: (typeof val?.comment === 'string' ? val.comment : (val?.comment?.comment || '')).trim()
     }
   })
 })
@@ -445,16 +468,95 @@ const pollReport = async () => {
   }, delay)
 }
 
+/* 再练一次（v24 修复）：原来是无参 redirectTo，用户刚看完报告、意愿最高的那一刻，
+   落到的是一个「岗位为空、开始按钮 disabled」的全新空表单，必须把 4 项配置重选一遍。
+   配置页 onLoad 早已支持这些 URL 参数（interview-config 的 hasUrlPosition 分支），
+   这里把本场配置原样带过去即可，让「针对刚才的短板再来一场」一步到位。
+   同时 redirectTo → navigateTo：保留返回路径，不再销毁刚看的报告。 */
 const practiceAgain = () => {
-  uni.redirectTo({ url: '/pages/interview-config/index' })
+  const info = interviewInfo.value || {}
+  const q = []
+  if (info.position_name) q.push(`position_name=${encodeURIComponent(info.position_name)}`)
+  if (info.interview_type) q.push(`interview_type=${encodeURIComponent(info.interview_type)}`)
+  if (info.difficulty) q.push(`difficulty=${encodeURIComponent(info.difficulty)}`)
+  const rounds = Number(info.total_rounds) || 0
+  if (rounds > 0) q.push(`total_rounds=${rounds}`)
+  uni.navigateTo({ url: '/pages/interview-config/index' + (q.length ? '?' + q.join('&') : '') })
 }
 const goToHistory = () => {
   uni.switchTab({ url: '/pages/history/index' })
 }
 
+/* 进步对比（v24 新增）：报告页是用户情绪最高的一屏，但此前只给一个孤立分数，
+   没有任何历史参照——「我这次比上次好还是差」是用户最自然的疑问。
+   数据早就在手：本页 onLoad 已调 fetchStats()（为勋章检测），userStore.stats
+   里的 recent_trend 就是按日期升序的近 30 天分数序列（见 userController.getStats）。
+   实现要点：
+     ① 必须排除本场自己 —— trend 是按日期聚合的（同日多场取平均），本场也在其中，
+        不排除的话「较上一场」永远是 0 分差；
+     ② 用日期比对：本场报告的日期（generated_at / 落库时间）与 trend 的 date 对齐；
+     ③ 只有「至少两场」且差值非 0 时才有意义，否则不显示这一行。
+   严格只做展示，不改任何统计口径。 */
+const trendDelta = computed(() => {
+  if (scoringDegraded.value || safeScore.value === null) return null
+  const trend = userStore.stats?.recent_trend
+  if (!Array.isArray(trend) || trend.length < 2) return null
+  /* 本场日期键。算法必须与后端 userController.toDateKey 逐字一致
+     （+8h 位移后取 UTC 年月日），否则会与 trend 的 date 对不上、排除失败。
+     后端 reportTime() 有「generated_at → ObjectId 时间戳」的兜底，
+     这里同样按「generated_at → _id 内嵌时间」顺序取，保证老数据也能算。 */
+  const stamp = report.value?.generated_at || report.value?._id
+  let curKey = ''
+  if (stamp) {
+    const d = new Date(stamp)
+    if (!Number.isNaN(d.getTime())) {
+      const shifted = new Date(d.getTime() + 8 * 60 * 60 * 1000)
+      curKey = `${shifted.getUTCFullYear()}-${String(shifted.getUTCMonth() + 1).padStart(2, '0')}-${String(shifted.getUTCDate()).padStart(2, '0')}`
+    }
+  }
+  // 排除本场后取最后一条作为「上一场」
+  const rest = curKey ? trend.filter(t => t.date !== curKey) : trend
+  if (rest.length === 0) return null
+  const prev = rest[rest.length - 1]
+  const prevScore = Number(prev?.score)
+  if (!Number.isFinite(prevScore)) return null
+  const delta = Math.round((safeScore.value - prevScore) * 10) / 10
+  // 差值 0 不值得占一行（「较上一场 +0 分」是噪音）
+  if (!delta) return null
+  const maxScore = Math.max(...trend.map(t => Number(t.score) || 0))
+  return { delta, prev: prevScore, isRecord: safeScore.value >= maxScore }
+})
+const trendDeltaText = computed(() => {
+  const d = trendDelta.value
+  if (!d) return ''
+  const sign = d.delta > 0 ? '+' : ''
+  return `较上一场 ${sign}${d.delta} 分`
+})
+
+/* 分享文案（v24 修复两处）：
+   ① 原文案「我在我的面试小屋的…」有重复措辞；
+   ② 用 `?? '--'` 时 0 会被保留，于是评分降级（AI 故障、总分为 0）的用户
+      转发出去的标题是「拿了 0 分」—— 把我们的服务故障说成用户的能力问题，
+      与页内 totalDisplay 的诚实口径（降级显示「—」）自相矛盾。
+      改用 totalDisplay：降级时它就是「—」，不会外泄 0 分。 */
+const shareTitle = () => {
+  const t = totalDisplay.value
+  if (!t || t === '—' || t === '--') {
+    return '来「面霸AI」练一场 AI 模拟面试，五维评分报告'
+  }
+  return `我在「面霸AI」的模拟面试拿了 ${t} 分，你也来试试`
+}
+
 onShareAppMessage(() => ({
-  title: `我在我的面试小屋的模拟面试拿了 ${report.value?.total_score ?? '--'} 分`,
+  title: shareTitle(),
   path: '/pages/index/index'
+}))
+
+/* 朋友圈分享（v24 新增）：全项目此前零 onShareTimeline。
+   注意朋友圈分享只能是单页模式，query 带 id 让点开的人看到同一场报告。 */
+onShareTimeline(() => ({
+  title: shareTitle(),
+  query: interviewId.value ? `id=${interviewId.value}` : ''
 }))
 
 onLoad((options) => {
@@ -636,6 +738,30 @@ onHide(() => { pageVisible.value = false })
   color: rgba(255, 255, 255, 0.75);
   font-weight: 600;
 }
+/* 进步对比（v24）：贴在「距 X 级还差 N 分」下方的一行小字。
+   正向差值提亮（白），负向保持灰 —— 不引入彩色，符合单色纪律。 */
+.hero-delta {
+  display: flex;
+  align-items: center;
+  gap: 14rpx;
+  margin-top: 12rpx;
+}
+.hero-delta-text {
+  font-size: 24rpx;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.62);
+  font-variant-numeric: tabular-nums;
+}
+.hero-delta-text.up { color: #FFFFFF; }
+.hero-delta-badge {
+  font-size: 20rpx;
+  font-weight: 700;
+  color: $ink;
+  background: #FFFFFF;
+  padding: 2rpx 14rpx;
+  border-radius: $radius-pill;
+  letter-spacing: 1rpx;
+}
 
 /* 降级说明：黑卡内的一小块「毛玻璃告警」，用半透明白描边区分于正文 */
 .hero-degraded {
@@ -698,12 +824,23 @@ onHide(() => { pageVisible.value = false })
  * 质感升级：填充由纯黑改为纵向明度渐变 + 顶部内亮边（受光面），
  * 与全站黑材质（Hero/按钮）同一套光的语言；轨道加刻度小点，仪表感。 */
 .dim-list { margin-top: 8rpx; }
+/* 每个维度一组：轨道行 + 下方评语（v24 新增评语） */
+.dim-item { margin-bottom: 20rpx; }
+.dim-item:last-child { margin-bottom: 0; }
 .dim-row {
   display: flex;
   align-items: center;
-  margin-bottom: 20rpx;
 }
-.dim-row:last-child { margin-bottom: 0; }
+/* AI 维度评语：缩进对齐轨道左端（144rpx 维度名宽 + 18rpx 间距），
+   让「评语属于这一行」的归属一目了然，而不是一段漂浮的小字 */
+.dim-comment {
+  display: block;
+  margin: 10rpx 0 0 162rpx;
+  font-size: 22rpx;
+  color: $text-3;
+  line-height: 1.6;
+  letter-spacing: 0.3rpx;
+}
 .dim-name { width: 144rpx; font-size: 24rpx; color: $text-2; flex-shrink: 0; }
 .dim-track {
   position: relative;
@@ -870,8 +1007,9 @@ onHide(() => { pageVisible.value = false })
   text-align: center;
 }
 .ai-disclaimer text {
-  font-size: 20rpx;
-  color: $text-4;
+  /* v24：20rpx/$text-4 在白底上仅 1.67:1 —— 合规标识必须可读，见面试页同处注释 */
+  font-size: 24rpx;
+  color: $text-3;
   line-height: 1.5;
   letter-spacing: 0.5rpx;
 }
@@ -968,6 +1106,13 @@ onHide(() => { pageVisible.value = false })
   z-index: 999;
   /* 纯淡入：遮罩不该带位移（v23），避免全屏黑色瞬开瞬关的硬切 */
   animation: fadeIn $motion-base $ease-out both;
+  /* v24 修复：375×667（微信开发者工具默认机型）下面板实高 ≈675px > 可用 603px，
+     原来 align-items:center 会把溢出部分「上下等比」裁掉，而「保存到相册」恰是
+     面板最后一个元素 —— 按钮整体落在屏外，遮罩又不可滚动，用户点完「分享成绩海报」
+     看到的就是「按钮不见了」且无任何出口。改为可滚动容器 + 面板 margin:auto。 */
+  overflow-y: auto;
+  box-sizing: border-box;
+  padding: 32rpx 0;
 }
 .poster-panel {
   /* 宽度与海报画布精确对齐：660rpx(330px) - 左右内边距 30rpx(15px)×2 = 300px = 画布 W，
@@ -977,6 +1122,10 @@ onHide(() => { pageVisible.value = false })
   border-radius: $radius-lg;
   padding: 30rpx;
   box-sizing: border-box;
+  /* 与 flex 居中配合：矮于视口时仍居中，高于视口时从顶部开始排，
+     不会像纯 align-items:center 那样把顶部内容也一起裁掉 */
+  margin: auto;
+  flex-shrink: 0;
 }
 .poster-head {
   display: flex;

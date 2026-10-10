@@ -109,8 +109,9 @@ const formatTime = (d) => formatDate(d)
 /* 段位灰阶：S 纯黑最重，依次变淡，与历史页 record-grade 同源（走变量防漂移） */
 .grade-badge.g-S { background: $ink; }
 .grade-badge.g-A { background: $ink-soft; }
-.grade-badge.g-B { background: $mauve; }
+.grade-badge.g-B { background: #6B6B6B; }
 .grade-badge.g-C { background: $ash; }
+.grade-badge.g-C .grade-badge-text { color: $ink; }
 .grade-badge.g-D { background: $hint; }
 .grade-badge.g-D .grade-badge-text { color: $ink; }
 

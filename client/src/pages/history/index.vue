@@ -272,13 +272,19 @@ onPullDownRefresh(async () => { await loadData(true); uni.stopPullDownRefresh() 
   color: #FFFFFF;
   line-height: 1;
 }
-/* 段位灰阶：S 纯黑最重，依次变淡 */
-.grade-badge.g-S { background: #1A1A1A; }
-.grade-badge.g-A { background: #3D3D3D; }
-.grade-badge.g-B { background: #888888; }
-.grade-badge.g-C { background: #C8C8C8; }
-.grade-badge.g-D { background: #EBEBEB; }
-.grade-badge.g-D .grade-badge-text { color: #1A1A1A; }
+/* 段位灰阶：S 纯黑最重，依次变淡。
+ * v24 对比度修复：B(白字 #888=3.54:1)、C(白字 #C8C8C8=1.67:1) 双双击穿 AA 4.5:1，
+ * C 级在真机上看就是「白字落在浅灰块上」＝像渲染错误。
+ * 解法：灰阶递到足够浅时翻转文字色（深字），靠底色深浅继续表达段位高低——
+ * 这是单色体系里唯一能同时保住「递减语义」与「可读性」的写法。
+ * 同一份样式在 components/interview-card 也有一份，两处必须同步。 */
+.grade-badge.g-S { background: $ink; }
+.grade-badge.g-A { background: $ink-soft; }
+.grade-badge.g-B { background: #6B6B6B; }
+.grade-badge.g-C { background: $ash; }
+.grade-badge.g-C .grade-badge-text { color: $ink; }
+.grade-badge.g-D { background: $hint; }
+.grade-badge.g-D .grade-badge-text { color: $ink; }
 
 /* 无分数：状态点（进行中脉冲，与首页 resume/最近面试卡同语言） */
 .record-state {

@@ -30,6 +30,36 @@
         <image class="resume-arrow" :src="ICONS['chevron-right-white']" mode="aspectFit" />
       </view>
 
+      <!-- 成绩卡 + 报告入口（v24 新增）：这是本页此前最大的缺口。
+           历史详情页原本只有「逐题回放」（题目/我的回答/AI 单轮点评/追问），
+           而 total_score、grade、strengths、weaknesses、suggestions、五维数据
+           在这页里 0 次出现 —— 报告页（pages/report/index）在全项目的入口只有
+           面试页的 4 处 redirectTo。结果：用户当场看完报告→退出→从历史点进来，
+           那份五维报告就再也找不回来了（只能重打一场）。
+           这里补一张成绩卡主操作，把「已完成」的场次接回报告页。
+           报告是异步生成的，detail.report 为空时不显示入口（避免点进去是错误态）。 -->
+      <view class="score-card" v-if="detail.status === 'completed' && detail.total_score != null">
+        <view class="score-main">
+          <text class="score-label">本场总分</text>
+          <view class="score-row">
+            <text class="score-num">{{ detail.total_score }}</text>
+            <text class="score-unit">分</text>
+            <view class="score-grade" :class="'g-' + (detail.grade || 'D')" v-if="detail.grade">
+              <text class="score-grade-text">{{ detail.grade }}</text>
+            </view>
+          </view>
+        </view>
+        <view
+          class="score-go"
+          :class="{ 'is-off': !detail.report }"
+          hover-class="hover-press"
+          @click="goReport"
+        >
+          <text class="score-go-text">{{ detail.report ? '查看完整报告' : '报告未生成' }}</text>
+          <image class="score-go-arrow" v-if="detail.report" :src="ICONS['chevron-right-white']" mode="aspectFit" />
+        </view>
+      </view>
+
       <!-- 轮次列表：编辑式对话流，去盒子、细线分隔。
            层级：问题（主角）> AI 点评（黑材质反色块，故事重点）> 我的回答（引述式弱化）> 追问 -->
       <view class="rounds">
@@ -121,6 +151,16 @@ const trashIcon = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(
 
 const goResume = () => {
   uni.navigateTo({ url: `/pages/interview/index?id=${interviewId.value}` })
+}
+
+/* 查看完整报告（v24 新增）：报告页入参是面试 id，与本页同一个 id。
+   报告未生成时（detail.report 为空）不做跳转，避免用户点进去只看到错误态。 */
+const goReport = () => {
+  if (!detail.value?.report) {
+    uni.showToast({ title: '这场报告尚未生成', icon: 'none' })
+    return
+  }
+  uni.navigateTo({ url: `/pages/report/index?id=${interviewId.value}` })
 }
 
 // 删除这条记录：服务端删除（接口自带归属校验）+ 本地进度属于该场时一并清掉，
@@ -229,7 +269,80 @@ onLoad((options = {}) => {
 /* v28：文字字符 → 已换成 chevron 图标，尺寸由 width/height 决定（不再是 font-size） */
 .resume-arrow { width: 15rpx; height: 15rpx; flex-shrink: 0; }
 
-/* 轮次：编辑式对话流，去盒子、细线分隔 */
+/* ===== 成绩卡（v24）=====
+   用黑材质（与首页 Hero / 报告页 Hero 同源），因为「查看完整报告」是本页最重要的
+   主操作——用户从历史进来，最想要的往往不是逐题回放，而是那份五维报告。
+   卡片同时给出总分与段位，让「有分数但详情页不提分数」的断层消失。 */
+.score-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24rpx;
+  padding: 28rpx 32rpx;
+  margin-bottom: 36rpx;
+  border-radius: $radius-xl;
+  background-image: $ink-gradient;
+  box-shadow: $ink-edge, 0 16rpx 40rpx rgba(26, 26, 26, 0.26);
+  overflow: hidden;
+}
+.score-main { display: flex; flex-direction: column; min-width: 0; }
+.score-label {
+  font-size: 22rpx;
+  font-weight: $weight-semibold;
+  color: rgba(255, 255, 255, 0.62);
+  letter-spacing: 2rpx;
+}
+.score-row { display: flex; align-items: baseline; gap: 10rpx; margin-top: 12rpx; }
+.score-num {
+  font-family: $font-display;
+  font-size: 72rpx;
+  font-weight: $weight-black;
+  color: #FFFFFF;
+  line-height: 1;
+  letter-spacing: -2rpx;
+  font-variant-numeric: tabular-nums;
+}
+.score-unit { font-size: 22rpx; color: rgba(255, 255, 255, 0.55); font-weight: $weight-medium; }
+/* 段位方块：黑卡上的反白徽章（与列表页的实心徽章区分开——这里是深底） */
+.score-grade {
+  width: 40rpx;
+  height: 40rpx;
+  border-radius: 12rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  background: #FFFFFF;
+  margin-left: 6rpx;
+}
+.score-grade-text {
+  font-family: $font-display;
+  font-size: 24rpx;
+  font-weight: 900;
+  color: $ink;
+  line-height: 1;
+}
+/* 主操作：白胶囊（黑卡上的唯一高对比实体，与首页 Hero CTA 同语言） */
+.score-go {
+  display: flex;
+  align-items: center;
+  gap: 10rpx;
+  padding: 18rpx 24rpx;
+  border-radius: $radius-pill;
+  background: #FFFFFF;
+  flex-shrink: 0;
+  transition: opacity $motion-fast $ease-out, transform $motion-fast $ease-out;
+}
+/* 报告未生成：降为描边态，不给「可以点」的错觉 */
+.score-go.is-off {
+  background: rgba(255, 255, 255, 0.12);
+  box-shadow: inset 0 0 0 1rpx rgba(255, 255, 255, 0.18);
+}
+.score-go-text { font-size: 28rpx; font-weight: $weight-bold; color: $ink; }
+.score-go.is-off .score-go-text { color: rgba(255, 255, 255, 0.62); }
+.score-go-arrow { width: 13rpx; height: 13rpx; flex-shrink: 0; }
+
+/* ===== 轮次列表 ===== */
 .rounds { display: flex; flex-direction: column; }
 .round {
   padding: 36rpx 0 34rpx;

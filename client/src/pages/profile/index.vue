@@ -16,9 +16,6 @@
 
       <view class="hero-top" :style="heroTopStyle">
         <text class="hero-eyebrow">个人中心</text>
-        <view class="hero-edit" @click.stop="onEditTap" v-if="userStore.isLoggedIn">
-          <image class="hero-edit-icon" :src="ICONS['edit-pen-white']" mode="aspectFit" />
-        </view>
       </view>
 
       <view class="hero-id">
@@ -36,6 +33,21 @@
         <view class="hero-id-text">
           <text class="hero-name">{{ userStore.isLoggedIn ? (userStore.userInfo?.nickname || '微信用户') : '点击头像登录' }}</text>
           <text class="hero-sub" v-if="userStore.isLoggedIn">{{ heroSubline }}</text>
+        </view>
+
+        <!-- 编辑入口：放在身份区右端（v29 位置调整）。
+             上一版在「个人中心」行右侧，而那一行必须给微信胶囊让出 paddingRight，
+             按钮被从卡片右边缘推进行中间 —— 既不在边上、也不挨着任何内容，悬空发怪。
+             移到身份区后：① 与头像/昵称同排，「编辑这份身份」的归属一目了然；
+             ② 该行在胶囊下方，不受胶囊避让挤压，可贴着卡片右内边距对齐（与卡片几何一致）；
+             ③ 垂直居中于两行文字，视觉重心稳。 -->
+        <view
+          class="hero-edit"
+          hover-class="hero-edit-press"
+          @click.stop="onEditTap"
+          v-if="userStore.isLoggedIn"
+        >
+          <image class="hero-edit-icon" :src="ICONS['edit-pen-white']" mode="aspectFit" />
         </view>
       </view>
     </view>
@@ -102,17 +114,17 @@
 
       <view class="data-stats">
         <view class="stat-item">
-          <text class="stat-num">{{ userStore.stats?.total_interviews || 0 }}</text>
+          <text class="stat-num">{{ statsLoadFailed ? '—' : (userStore.stats?.total_interviews || 0) }}</text>
           <text class="stat-label">场面试</text>
         </view>
         <view class="stat-divider"></view>
         <view class="stat-item">
-          <text class="stat-num">{{ practiceDuration.num }}</text>
-          <text class="stat-label">{{ practiceDuration.label }}</text>
+          <text class="stat-num">{{ statsLoadFailed ? '—' : practiceDuration.num }}</text>
+          <text class="stat-label">{{ statsLoadFailed ? '未加载' : practiceDuration.label }}</text>
         </view>
         <view class="stat-divider"></view>
         <view class="stat-item">
-          <text class="stat-num">{{ userStore.stats?.streak_days || 0 }}</text>
+          <text class="stat-num">{{ statsLoadFailed ? '—' : (userStore.stats?.streak_days || 0) }}</text>
           <text class="stat-label">连续天数</text>
         </view>
       </view>
@@ -240,6 +252,9 @@ import MedalDetail from '@/components/medal-detail/medal-detail.vue'
 
 const userStore = useUserStore()
 const avatarError = ref(false)
+/* 统计数据是否没拉到（v24）：失败时数据卡显示「—」而不是 0 —— 详见 onShow 注释。
+ * 弱网下把「没加载出来」说成「0 场面试」会让用户以为历史数据被清空。 */
+const statsLoadFailed = ref(false)
 /* 本页是否前台：tabBar 页切走后仍挂在内存里，仪式宿主靠它避免后台偷偷播完。 */
 const pageVisible = ref(false)
 const ceremonyRef = ref(null)
@@ -471,11 +486,17 @@ const onLogout = () => {
 onMounted(() => {})
 /* 只需拉最新 stats：成就检测已挂在 userStore.fetchStats 内部（全局化），
    仪式由本页的 <medal-ceremony-host :visible="pageVisible"> 播。
-   pageVisible 让后台页不抢播（详见宿主组件注释）。 */
+   pageVisible 让后台页不抢播（详见宿主组件注释）。
+   v24：fetchStats 失败返回 null（契约），原来 `.catch(() => {})` 把它咽掉，
+   于是弱网冷启动时页面会如实渲染成「0 场面试 / 0 分钟 / 0 连续天数」——
+   本页没有任何 loadError 态，用户看到的是「我练了十几场，全没了？」，
+   这是最伤信任的一类误报。现在记下失败标记，让数据卡显示「未加载」而不是 0。 */
 onShow(() => {
   pageVisible.value = true
   if (!userStore.isLoggedIn) return
-  userStore.fetchStats().catch(() => {})
+  userStore.fetchStats()
+    .then((res) => { statsLoadFailed.value = !res })
+    .catch(() => { statsLoadFailed.value = true })
 })
 onHide(() => { pageVisible.value = false })
 </script>
@@ -543,11 +564,15 @@ page::before { display: none !important; }
   color: rgba(255, 255, 255, 0.50);
   letter-spacing: 4rpx;
 }
-/* 编辑按钮：深底上的玻璃态圆钮（填充 + 内描边），与白底页的实心灰钮区分开 */
+/* 编辑按钮：深底上的玻璃态圆钮（填充 + 内描边），与白底页的实心灰钮区分开。
+   v29 位置调整：从「个人中心」行右侧移到身份区右端。
+   尺寸取 72rpx——与首页 header-settings 圆钮同一基准，也是本页可点圆钮的
+   触控下限（48rpx 折真机仅 24px，低于 44pt 最小触控标准，手指容易点不中）。
+   该行位于胶囊下方，不需要胶囊避让，因此可以真正贴住卡片右内边距。 */
 .hero-edit {
   transition: opacity $motion-fast $ease-out, transform $motion-fast $ease-out, background-color $motion-fast $ease-out;
-  width: 52rpx;
-  height: 52rpx;
+  width: 72rpx;
+  height: 72rpx;
   border-radius: 50%;
   background: rgba(255, 255, 255, 0.10);
   box-shadow: inset 0 0 0 1rpx rgba(255, 255, 255, 0.16);
@@ -556,8 +581,12 @@ page::before { display: none !important; }
   justify-content: center;
   flex-shrink: 0;
 }
-.hero-edit:active { background: rgba(255, 255, 255, 0.18); transform: scale(0.94); }
-.hero-edit-icon { width: 24rpx; height: 24rpx; }
+.hero-edit-press {
+  background: rgba(255, 255, 255, 0.20);
+  transform: scale(0.94);
+}
+/* 图标约占钮的一半——与首页设置钮(72/36)、面试页模式钮(64/34)、发送键(76/36) 同一比例 */
+.hero-edit-icon { width: 34rpx; height: 34rpx; }
 
 .hero-id {
   position: relative;

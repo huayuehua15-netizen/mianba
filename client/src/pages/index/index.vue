@@ -5,7 +5,7 @@
 
     <!-- 问候头部：右侧为胶囊让位（paddingRight = 胶囊宽度 + 边距） -->
     <view class="header anim-in" :style="{ paddingRight: capsuleGap + 'px' }">
-      <view class="user-info" @click="onUserInfoTap">
+      <view class="user-info" hover-class="hover-press" @click="onUserInfoTap">
         <image class="avatar" :src="userStore.userInfo?.avatar_url || '/static/default-avatar.png'" mode="aspectFill" @error="onAvatarError" />
         <view class="user-detail">
           <view class="greeting-row">
@@ -102,7 +102,7 @@
           <text class="metric-side-label">答题</text>
         </view>
         <view class="metric-item">
-          <text class="metric-side-num">{{ practiceHours }}<text class="metric-side-unit">h</text></text>
+          <text class="metric-side-num">{{ practiceDuration.value }}<text class="metric-side-unit">{{ practiceDuration.unit }}</text></text>
           <text class="metric-side-label">时长</text>
         </view>
       </view>
@@ -195,7 +195,7 @@
     <view v-else-if="needLogin" class="load-error" hover-class="hover-press" @click="onUserInfoTap">
       <text class="load-error-text">点击登录，同步你的面试记录与评分报告</text>
     </view>
-    <empty-state v-else-if="recentInterviews.length === 0" text="还没有面试记录，来一场真实的模拟面试吧" />
+    <empty-state v-else-if="!loading && recentInterviews.length === 0" text="还没有面试记录，来一场真实的模拟面试吧" />
 
     <!-- 成就解锁仪式：快速练习完回首页 / 下次打开时补播。
          :visible 由页面传（组件里写 onShow 收不到分发，见宿主组件注释）。 -->
@@ -241,6 +241,13 @@ const loadError = ref(false)
 // 未登录（用户主动退出后不再静默重登）：与「暂无记录」区分开，给登录引导。
 // 三者互斥优先级：loadError > needLogin > 空态（见模板）。
 const needLogin = ref(false)
+/* 首屏加载标记（v24 新增）：本页此前没有任何 loading 态，空态判据直接是
+   recentInterviews.length === 0，而它的初值就是 []。冷启动/切回 tab 时接口
+   往返的 200-800ms 里，页面会先渲染出一屏「还没有面试记录，来一场真实的
+   模拟面试吧」—— 对一个有几十场记录的老用户是直接的事实错误。
+   与项目既有原则一致：「列表失败 ≠ 空列表」「未登录 ≠ 没练过」，这里补上
+   「加载中 ≠ 没有数据」这一态。初值 true，loadData 的 finally 里置 false。 */
+const loading = ref(true)
 
 const greeting = computed(() => {
   const h = new Date().getHours()
@@ -251,16 +258,28 @@ const greeting = computed(() => {
   return '晚上好'
 })
 
-const practiceHours = computed(() => {
-  const minutes = userStore.stats?.total_practice_minutes || 0
-  return Math.round(minutes / 60) || 0
+/* 练习时长：不足 1 小时显示分钟（v24 口径统一）。
+ * 原实现 Math.round(minutes/60) 会把 20 分钟显示成「0h」——统计页与我的页
+ * 早已改用分钟口径并写了注释（「像功能坏了」），首页是唯一漏网的，导致
+ * 同一份数据在首页显示 0h、在统计页显示 20 分钟，两个 tab 互相打脸。 */
+const practiceDuration = computed(() => {
+  const m = Math.round(userStore.stats?.total_practice_minutes || 0)
+  if (m < 60) return { value: m, unit: 'min' }
+  const h = m / 60
+  // 1 位小数（10.5h）；整数时省掉 .0，读数更干净
+  return { value: Number.isInteger(h) ? h : Math.round(h * 10) / 10, unit: 'h' }
 })
 
 /* 平均分主角：段位与目标文案与统计页同源（S90/A80/B70/C60），保持产品口径统一；
- * 无数据时给"完成一场后显示"的引导而不是显示 0 分。 */
+ * 无数据时给"完成一场后显示"的引导而不是显示 0 分。
+ * v24 判据统一：原来用 `s > 0`，会把「真的考了 0 分」也显示成「还没练过」——
+ * 这正是统计页注释里明令废弃的旧判据（见 stats/index.vue 的 avgNum）。
+ * 改用 scored_interview_count（服务端已返回）区分「没参与过」与「参与过但 0 分」。 */
 const avgScore = computed(() => {
   const s = userStore.stats?.average_score
-  return typeof s === 'number' && s > 0 ? Math.round(s * 10) / 10 : null
+  if (typeof s !== 'number') return null
+  const counted = Number(userStore.stats?.scored_interview_count) || 0
+  return counted > 0 ? Math.round(s * 10) / 10 : null
 })
 const avgDisplay = computed(() => (avgScore.value === null ? '—' : avgScore.value))
 const gradeText = computed(() => {
@@ -365,12 +384,18 @@ const loadData = async (force = false) => {
   } catch (e) {
     loadError.value = true
     console.error('加载首页数据失败', e)
+  } finally {
+    /* 无论成功、失败还是未登录提前 return，都要撤掉 loading——
+       否则空态被 v-if="!loading" 永久挡住，页面会停在空白上。 */
+    loading.value = false
   }
   loadResume()
 }
 
 const onUserInfoTap = () => {
-  if (userStore.isLoggedIn) return
+  // 已登录：与「我的」页 hero 一致，进编辑资料（v24 修复）。
+  // 原来是无声 return —— 而小程序启动就静默登录，等于 99% 的用户点头像毫无反应。
+  if (userStore.isLoggedIn) return uni.navigateTo({ url: '/pages/profile-edit/index' })
   uni.showLoading({ title: '登录中...', mask: true })
   userStore.wxLogin(true)
     .then(() => userStore.fetchStats())

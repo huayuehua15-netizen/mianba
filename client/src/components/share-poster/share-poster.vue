@@ -181,7 +181,12 @@ const draw = (canvas) => {
     ctx.fillStyle = 'rgba(26,26,26,0.22)'
     ctx.fill()
   }
-  const pct = Math.max(0, Math.min(100, Number(props.score) || 0)) / 100
+  /* score < 0：评分降级（AI 故障，总分不可信）。此时绝不能画「0 分 + D 级」——
+     页面内 totalDisplay 已经诚实地显示「—」，海报作为对外传播物更不该把
+     我们的服务故障印成用户的能力结论。改为环内一句「未完成评分」。
+     （调用方报告页传 scoringDegraded ? -1 : total_score） */
+  const degraded = Number(props.score) < 0
+  const pct = degraded ? 0 : Math.max(0, Math.min(100, Number(props.score) || 0)) / 100
   if (pct > 0) {
     const start = -Math.PI / 2
     // 进度弧用纵向渐变（深→浅），单一光源在上的语言
@@ -193,15 +198,25 @@ const draw = (canvas) => {
     ctx.strokeStyle = arcGrad
     ctx.stroke()
   }
-  ctx.fillStyle = INK
-  ctx.font = 'bold 42px sans-serif'
-  ctx.fillText(String(props.score), cx, cy - 4)
-  ctx.font = '10px sans-serif'
-  ctx.fillStyle = FAINT
-  ctx.fillText('综合评分', cx, cy + 22)
+  if (degraded) {
+    ctx.fillStyle = SUB
+    ctx.font = 'bold 20px sans-serif'
+    ctx.fillText('未完成评分', cx, cy - 4)
+    ctx.font = '10px sans-serif'
+    ctx.fillStyle = FAINT
+    ctx.fillText('本次 AI 评分服务未响应', cx, cy + 22)
+  } else {
+    ctx.fillStyle = INK
+    ctx.font = 'bold 42px sans-serif'
+    ctx.fillText(String(props.score), cx, cy - 4)
+    ctx.font = '10px sans-serif'
+    ctx.fillStyle = FAINT
+    ctx.fillText('综合评分', cx, cy + 22)
+  }
 
   // ===== 4. 等级胶囊：实心墨色 + 顶部内亮边，像一枚印章 =====
-  if (props.grade) {
+  // 降级时不盖章：没有评分就没有等级（与页内"不显示等级徽章"同一口径）
+  if (props.grade && !degraded) {
     const pw = 60
     const ph = 24
     const px = cx - pw / 2

@@ -27,6 +27,17 @@
       <text class="q-content">{{ question }}</text>
     </view>
     <view v-else-if="questionLoading" class="loading">正在出题…</view>
+    <!-- 出题失败态（v24 新增）：原先只有「有题目」和「出题中」两个分支，
+         而 loadQuestion 失败时只弹 toast、question 保持空串、questionLoading 变 false
+         —— 两个分支都不成立，题目区整块消失（连同里面唯一的「换一题」按钮一起消失）。
+         用户此时写答案点提交，会被拦下提示「暂无题目，请先获取题目」，
+         让他去点一个界面上不存在的按钮。这里补第三个分支给出真实出口。
+         用 questionFailed 显式判定，不用「否则即失败」——后者会让首帧闪烁。 -->
+    <view v-else-if="questionFailed" class="question-error">
+      <text class="qe-title">题目没拿到</text>
+      <text class="qe-tip">可能是网络波动，也可能这个岗位暂时没有题</text>
+      <view class="qe-btn" hover-class="hover-press" @click="loadQuestion">重新出题</view>
+    </view>
 
     <!-- 作答区 -->
     <view class="answer-area">
@@ -117,6 +128,9 @@ import { ICONS } from '@/utils/svg-icons'
 import { onLoad } from '@dcloudio/uni-app'
 import VoiceButton from '@/components/voice-button/voice-button.vue'
 import { quickAnswer, getPracticeQuestion } from '@/api/interview'
+import { useUserStore } from '@/store/modules/user'
+
+const userStore = useUserStore()
 
 const question = ref('')
 const questionType = ref('')
@@ -124,7 +138,14 @@ const positionName = ref('')
 const answer = ref('')
 const result = ref(null)
 const loading = ref(false)
-const questionLoading = ref(false)
+/* 出题中：初值 true（v24）。
+   本页 onLoad 会立刻调 loadQuestion()，若初值为 false，首帧会命中「题目没拿到」的
+   错误态闪一下再切到「正在出题…」——正是本轮在首页/统计页修掉的那类"假状态闪烁"。
+   初值 true 让首帧直接是"出题中"，语义也正确：进页面本来就在出题。 */
+const questionLoading = ref(true)
+/* 出题失败标记：与 questionLoading 分开，避免"没在加载"被误读为"加载失败"。
+   失败时展示错误态 + 重新出题出口。 */
+const questionFailed = ref(false)
 
 const voiceAvailable = ref(false)
 const onVoiceError = (e) => {
@@ -140,9 +161,11 @@ const initVoice = () => {
 }
 
 const loadQuestion = async () => {
+  // 只在「正在加载」时防重入；失败态下允许点「重新出题」重试
   if (questionLoading.value) return
   try {
     questionLoading.value = true
+    questionFailed.value = false
     const res = await getPracticeQuestion({
       position_name: positionName.value,
       question_type: questionType.value === '面试题' ? '' : questionType.value
@@ -151,9 +174,12 @@ const loadQuestion = async () => {
       question.value = res.question
       questionType.value = res.question_type || ''
     } else {
+      // 服务端返回空题（题库为空且 AI 未生成）：同样进错误态，给出「重新出题」出口
+      questionFailed.value = true
       uni.showToast({ title: '暂无可用题目', icon: 'none' })
     }
   } catch (e) {
+    questionFailed.value = true
     uni.showToast({ title: '获取题目失败，请重试', icon: 'none' })
   } finally {
     questionLoading.value = false
@@ -174,7 +200,7 @@ const submit = async () => {
      发一个 question: '' 的请求出去，换回一段无意义的点评（或服务端 400）。
      题目是点评的前提，没题目就不该让请求发出去。 */
   if (!question.value.trim()) {
-    uni.showToast({ title: '暂无题目，请先获取题目', icon: 'none' })
+    uni.showToast({ title: '题目未加载，请点上方「重新出题」', icon: 'none' })
     return
   }
   if (!answer.value.trim() || loading.value) return
@@ -185,6 +211,14 @@ const submit = async () => {
       answer: answer.value,
       position_name: positionName.value
     })
+    /* 答完刷新一次 stats（v24）：快速练习本身不落库（服务端 practiceController
+       只调 AI、不写任何记录，见该文件注释——这是有意的轻量设计，不是缺陷），
+       所以它不会改变连击/热力图。但刷新的意义在于：
+         · 若本次恰好触发了勋章条件（例如此前已练够场次，本次是同一 onShow 周期的
+           最后一击），勋章墙与「我的」页能立刻反映，不必等用户切页；
+         · 保持与首页/统计页一致的数据新鲜度。
+       失败静默：它只是加分项，任何异常都不能影响「已拿到点评」这个主结果。 */
+    userStore.fetchStats().catch(() => {})
   } catch (e) {
     uni.showToast({ title: e?.message || '点评失败', icon: 'none' })
   } finally {
@@ -250,12 +284,40 @@ onMounted(initVoice)
   padding: 36rpx 40rpx 34rpx;
   margin-bottom: 24rpx;
   border-radius: $radius-xl;
-  background: linear-gradient(180deg, #333333 0%, #161616 100%);
-  box-shadow:
-    inset 0 0 0 1rpx rgba(255, 255, 255, 0.13),
-    inset 0 2rpx 0 rgba(255, 255, 255, 0.30),
-    0 16rpx 40rpx rgba(26, 26, 26, 0.26);
+  /* 归位基座黑材质配方（原为手写 180° 双色标，与全站 155° 三色标光向相反） */
+  background-image: $ink-gradient;
+  box-shadow: $ink-edge, 0 16rpx 40rpx rgba(26, 26, 26, 0.26);
 }
+/* 出题失败态：与题目卡同高（min-height 对齐卡片量级），避免布局塌陷成一行字 */
+.question-error {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 260rpx;
+  padding: 40rpx;
+  margin-bottom: 24rpx;
+  border-radius: $radius-xl;
+  background: $bg-muted;
+  border: 1rpx solid $border-glass;
+}
+.qe-title { font-size: 30rpx; font-weight: $weight-bold; color: $text-1; }
+.qe-tip { font-size: 24rpx; color: $text-3; margin-top: 12rpx; line-height: 1.6; text-align: center; }
+.qe-btn {
+  margin-top: 28rpx;
+  height: 76rpx;
+  padding: 0 48rpx;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: $radius-btn;
+  background: $ink;
+  color: #FFFFFF;
+  font-size: 28rpx;
+  font-weight: $weight-bold;
+  transition: opacity $motion-fast $ease-out, transform $motion-fast $ease-out;
+}
+.qe-btn:active { opacity: $press-opacity; transform: scale($press-scale); }
 .q-head {
   display: flex;
   justify-content: space-between;
