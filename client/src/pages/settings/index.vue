@@ -1,4 +1,11 @@
 <template>
+  <!-- 弹层期间锁掉页面滚动（v25 滚动穿透修复 · 真机实测同类问题）。
+       设置页是长列表，弹层打开后在面板上滑动最容易带动背景 ——
+       真机实测勋章详情抽屉就有此问题，这里同源处理。
+       ⚠️ page-meta 必须是页面内第一个节点、且不能被 wx:if/wx:for 动态增删，
+       故写在页面里，用 style 绑定切换而非 v-if。 -->
+  <page-meta :page-style="sheetLockStyle" />
+
   <view class="page">
     <!-- 自定义导航栏 -->
     <view class="nav" :style="navBarStyle">
@@ -597,6 +604,15 @@ const onLogoutConfirm = () => {
     uni.showToast({ title: '操作失败', icon: 'none' })
   }
 }
+
+/* 弹层期间的页面级滚动锁（见模板顶部 page-meta 处说明）。
+   覆盖本页全部 4 个弹层：注销账号、清空数据、清缓存、退出登录。
+   定义在四个 SheetVisible 之后。 */
+const sheetLockStyle = computed(() => {
+  const anyOpen = clearCacheSheetVisible.value || clearSheetVisible.value ||
+                  accountSheetVisible.value || logoutSheetVisible.value
+  return anyOpen ? 'overflow:hidden;' : ''
+})
 
 const goEditProfile = () => uni.navigateTo({ url: '/pages/profile-edit/index' })
 

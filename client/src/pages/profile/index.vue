@@ -1,4 +1,16 @@
 <template>
+  <!-- 弹层期间锁掉页面滚动（v25 滚动穿透修复 · 真机实锤）。
+       实测：勋章详情抽屉展开后，手指在抽屉上滑动会带动背后的「我的」页一起滚。
+       根因与 day-detail-sheet 同源：抽屉是遮罩的**子节点**，手指落在内容上时
+       touchmove 冒泡到遮罩被 catchtouchmove 吞掉，但页面滚动**已被启动**，
+       事件拦截拦不住「已经开始的滚动」。
+       与 day-detail-sheet 同一解法：catchtouchmove 拦事件，
+       page-meta 在页面层把滚动彻底锁死（兜住惯性续滚）。
+       ⚠️ page-meta 必须是页面内第一个节点、且不能被 wx:if/wx:for 动态增删，
+       故只能写在页面里（不能塞进 medal-detail 组件），
+       用 style 绑定切换而非 v-if，挂载位置始终不变。 -->
+  <page-meta :page-style="sheetLockStyle" />
+
   <view class="page">
 
     <!-- 状态栏 -->
@@ -438,6 +450,7 @@ const nextMedalHint = computed(() => {
    展示中的卡片可能是解锁也可能锁定，两副面孔由组件内部按状态切换。 */
 const medalDetailVisible = ref(false)
 const medalDetailData = ref({})
+
 const onMedalTap = (m) => {
   medalDetailData.value = m
   medalDetailVisible.value = true
@@ -489,6 +502,13 @@ const goAbout = () => uni.navigateTo({ url: '/pages/about/index' })
 // （云端记录仍在，下次进入重新登录即可看到）。红色确认键会让「可逆的登录态切换」
 // 读起来像「不可逆的删数据」，反而制造错误紧张感。黑色 = 中性但仍属确认动作。
 const logoutSheetVisible = ref(false)
+
+/* 弹层期间的页面级滚动锁（见模板顶部 page-meta 处的说明）。
+   覆盖本页两个弹层：勋章详情抽屉 + 退出登录确认。
+   定义在两个 ref 之后，避免前向引用影响阅读。 */
+const sheetLockStyle = computed(() =>
+  (medalDetailVisible.value || logoutSheetVisible.value) ? 'overflow:hidden;' : ''
+)
 
 const onLogout = () => { logoutSheetVisible.value = true }
 

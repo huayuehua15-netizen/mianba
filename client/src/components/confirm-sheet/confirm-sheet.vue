@@ -10,7 +10,11 @@
        本组件此前漏了。加在遮罩上安全（抽屉内部无滚动区域，
        且不能加到祖先上否则会连带禁掉内部滚动）。 -->
   <view v-if="visible" class="cs-mask" :class="{ light: isLight }" @click="onCancel" catchtouchmove="noop">
-    <view class="cs-sheet" :class="{ light: isLight }" @click.stop>
+    <!-- 抽屉本体也挂 catchtouchmove：mask 是本节点的父级，手指落在面板内容上时
+         touchmove 要冒泡到遮罩才被吞掉，而**页面滚动此时往往已经被启动**，
+         事件拦截拦不住「已经在滚的页面」（真机实测同类问题，见 medal-detail）。
+         这里在内容层再挡一次，与宿主页面的 page-meta 滚动锁构成双保险。 -->
+    <view class="cs-sheet" :class="{ light: isLight }" catchtouchmove="noop" @click.stop>
       <view class="cs-handle"></view>
 
       <view class="cs-head">

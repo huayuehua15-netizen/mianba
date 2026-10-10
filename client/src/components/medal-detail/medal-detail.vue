@@ -3,7 +3,11 @@
        刻意不做成全屏遮罩——那是「解锁仪式」专属的，复用会稀释成就感。
        锁定态显示进度环 + 当前数值，让死勋章变成看得见的目标。 -->
   <view v-if="visible" class="md-mask" @click="onClose" catchtouchmove="noop">
-    <view class="md-sheet" @click.stop>
+    <!-- 抽屉本体也挂 catchtouchmove：mask 是本节点的父级，手指落在抽屉内容上时
+         touchmove 会冒泡到遮罩才被吞掉，而**页面滚动此时往往已经被启动**，
+         事件拦截拦不住「已经在滚的页面」（真机实测：勋章详情展开后滑动会带动背后的我的页）。
+         这里在内容层再挡一次，配合宿主页面的 page-meta 滚动锁，三层防护。 -->
+    <view class="md-sheet" catchtouchmove="noop" @click.stop>
       <view class="md-handle"></view>
 
       <view class="md-stage">

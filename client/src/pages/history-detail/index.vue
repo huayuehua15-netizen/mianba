@@ -1,4 +1,9 @@
 <template>
+  <!-- 弹层期间锁掉页面滚动（v25 滚动穿透修复 · 与 medal-detail 同源实测）。
+       ⚠️ page-meta 必须是页面内第一个节点、不能被 wx:if/wx:for 动态增删，
+       故写在页面里，用 style 绑定切换。 -->
+  <page-meta :page-style="sheetLockStyle" />
+
   <view class="page">
     <template v-if="detail">
       <!-- 页头：岗位大标题 + meta 一行 + 继续按钮 -->
@@ -198,6 +203,9 @@ const goReport = () => {
 // 原生弹窗的红色确认键与 app 黑白语言脱节，且一段小字不可扫读；light 变体
 // 在保留「视觉统一 + 红色破坏语义」的同时去掉了多余的确认摩擦。
 const delSheetVisible = ref(false)
+
+/* 弹层期间的页面级滚动锁（见模板顶部 page-meta 处说明） */
+const sheetLockStyle = computed(() => (delSheetVisible.value ? 'overflow:hidden;' : ''))
 
 const onDelete = () => { delSheetVisible.value = true }
 
