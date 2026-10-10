@@ -1,4 +1,11 @@
 <template>
+  <!-- 弹层期间锁掉页面滚动（v25 滚动穿透修复）。
+       ⚠️ page-meta 必须是**页面内第一个节点**，且不能被 wx:if / wx:for 动态增删。
+       它不能写在 .page 这层 view 里面（编译后仍算「不是第一个节点」，
+       会报「<page-meta>: 只能是页面内的第一个节点」），所以必须与 .page 平级、
+       放在模板最开头。用 style 绑定切换而非 v-if，挂载位置始终不变。 -->
+  <page-meta :page-style="sheetLockStyle" />
+
   <view class="page">
     <view class="status-bar" :style="{ height: statusBar + 'px' }"></view>
 
@@ -311,7 +318,18 @@ const CLOSE_MS = 320
 const emptyDay = () => ({ date: '', md: 0, d: 0, week: '', sessions: [], count: 0, minutes: 0 })
 const dayDetail = ref(emptyDay())
 const sheetVisible = ref(false)
+/* 页面滚动锁（v25 滚动穿透修复）：与 sheetVisible 分开维护。
+   sheetVisible 在「收回动画播完后」才置 false，而滚动锁必须覆盖
+   「弹层已可见 → 用户开始滚 → 收到 close → 动画收完」整个区间 ——
+   若直接用 sheetVisible 驱动，锁会在动画刚开始时就松开，用户快速点击关闭的
+   那一瞬间仍能带动背景页。因此独立成一个 ref，由 open/close 成对置位。 */
+const sheetLocked = ref(false)
 let sheetHideTimer = null
+
+/* 弹层期间的页面级滚动锁。
+   用 style 绑定（而不是 v-if）切换：page-meta 不能被 wx:if / wx:for 动态增删，
+   它必须常驻在模板里、只改 page-style 的内容。 */
+const sheetLockStyle = computed(() => (sheetLocked.value ? 'overflow:hidden;' : ''))
 
 const weekdayName = (d) => ['日', '一', '二', '三', '四', '五', '六'][d]
 // 返回该日期在统计原始 heatmap 里的 sessions 明细（[{ time, minutes, position, interview_id }]）
@@ -335,6 +353,7 @@ const openDayDetail = (date) => {
     count: sessions.length,
     minutes: sessions.reduce((s, x) => s + (Number(x.minutes) || 0), 0)
   }
+  sheetLocked.value = true
   sheetVisible.value = true
 }
 
@@ -344,6 +363,8 @@ const closeDayDetail = () => {
   // 组件内部收到 visible=false 后播 320ms 收回动画，这里等它播完再卸载
   sheetHideTimer = setTimeout(() => {
     sheetVisible.value = false
+    // 锁到动画真正结束才解：提前解会让「点关闭的瞬间」成为穿透窗口
+    sheetLocked.value = false
     dayDetail.value = emptyDay()
     sheetHideTimer = null
   }, CLOSE_MS)

@@ -238,6 +238,17 @@
     <!-- 勋章详情抽屉：点击展柜卡片升起，z-index 低于仪式（150 < 200），
          解锁动画进行中点不了卡片，详情不会盖住仪式。 -->
     <medal-detail :visible="medalDetailVisible" :medal="medalDetailData" @close="onMedalDetailClose" />
+
+    <!-- 退出登录确认：light 变体，黑色确认键（退出不删数据，非破坏性） -->
+    <confirm-sheet
+      v-model:visible="logoutSheetVisible"
+      variant="light"
+      title="退出登录？"
+      desc="本机会话将结束，云端的面试记录与评分报告不会删除。"
+      confirm-text="退出"
+      cancel-text="取消"
+      @confirm="onLogoutConfirm"
+    />
   </view>
 </template>
 
@@ -245,6 +256,7 @@
 import { ref, computed, onMounted, watch } from 'vue'
 import { onShow, onHide, onBackPress } from '@dcloudio/uni-app'
 import { useUserStore } from '@/store/modules/user'
+import ConfirmSheet from '@/components/confirm-sheet/confirm-sheet.vue'
 import { ICONS } from '@/utils/svg-icons'
 import { MEDAL_DEFS, buildMedals } from '@/utils/medals'
 import MedalCeremonyHost from '@/components/medal-ceremony-host/medal-ceremony-host.vue'
@@ -471,16 +483,24 @@ const goSettings = () => uni.navigateTo({ url: '/pages/settings/index' })
 const goHelp = () => uni.navigateTo({ url: '/pages/help/index' })
 const goAbout = () => uni.navigateTo({ url: '/pages/about/index' })
 
-const onLogout = () => {
-  uni.showModal({ title: '退出登录', content: '确定退出当前账号吗？', success: (res) => {
-    if (!res.confirm) return
-    try {
-      userStore.logout()
-      uni.removeStorageSync('wxUserInfo')
-      uni.reLaunch({ url: '/pages/index/index' })
-    } catch (e) { uni.showToast({ title: '操作失败', icon: 'none' })
-    }
-  }})
+// 退出登录 → 自研确认弹层（light 变体 + 黑色确认键）。
+// v25：原生 showModal → confirm-sheet。
+// 为什么是 light + 黑色键而非 danger 红色键：退出登录**不删数据**，只是结束本机会话
+// （云端记录仍在，下次进入重新登录即可看到）。红色确认键会让「可逆的登录态切换」
+// 读起来像「不可逆的删数据」，反而制造错误紧张感。黑色 = 中性但仍属确认动作。
+const logoutSheetVisible = ref(false)
+
+const onLogout = () => { logoutSheetVisible.value = true }
+
+const onLogoutConfirm = () => {
+  try {
+    userStore.logout()
+    uni.removeStorageSync('wxUserInfo')
+    logoutSheetVisible.value = false
+    uni.reLaunch({ url: '/pages/index/index' })
+  } catch (e) {
+    uni.showToast({ title: '操作失败', icon: 'none' })
+  }
 }
 
 onMounted(() => {})

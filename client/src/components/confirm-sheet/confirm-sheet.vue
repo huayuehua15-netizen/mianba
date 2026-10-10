@@ -9,8 +9,8 @@
        同项目的 day-detail-sheet 与 profile-edit 遮罩都显式加了同样的防护并留了说明，
        本组件此前漏了。加在遮罩上安全（抽屉内部无滚动区域，
        且不能加到祖先上否则会连带禁掉内部滚动）。 -->
-  <view v-if="visible" class="cs-mask" @click="onCancel" catchtouchmove="noop">
-    <view class="cs-sheet" @click.stop>
+  <view v-if="visible" class="cs-mask" :class="{ light: isLight }" @click="onCancel" catchtouchmove="noop">
+    <view class="cs-sheet" :class="{ light: isLight }" @click.stop>
       <view class="cs-handle"></view>
 
       <view class="cs-head">
@@ -18,7 +18,8 @@
         <text class="cs-desc">{{ desc }}</text>
       </view>
 
-      <!-- 清单：把「会删什么」逐条列出，比一段长文字可扫读得多 -->
+      <!-- 清单：把「会删什么」逐条列出，比一段长文字可扫读得多。
+           light 模式下可选（轻量确认不强制清单） -->
       <view class="cs-list" v-if="items?.length">
         <view class="cs-item" v-for="(t, i) in items" :key="i">
           <text class="cs-dot"></text>
@@ -27,8 +28,10 @@
       </view>
 
       <!-- 勾选确认：必须主动勾选才允许提交，是「确认键」之外的二次门槛。
-           高危操作只用一个按钮确认太轻，连环弹窗又太烦——勾选是中间解 -->
-      <view class="cs-check" hover-class="cs-check-press" @click="checked = !checked">
+           高危操作只用一个按钮确认太轻，连环弹窗又太烦——勾选是中间解。
+           light 模式（轻量确认）不需要这层门槛：它用于「结束面试 / 删除一条记录」
+           这类后果明确但不至于毁数据的操作，强上勾选只会让人烦躁。 -->
+      <view class="cs-check" v-if="needCheck" hover-class="cs-check-press" @click="checked = !checked">
         <view class="cs-box" :class="{ on: checked }">
           <view class="cs-box-fill" v-if="checked"></view>
         </view>
@@ -36,10 +39,10 @@
       </view>
 
       <view class="cs-actions">
-        <view class="cs-btn cs-btn-cancel" hover-class="hover-press" @click="onCancel">取消</view>
+        <view class="cs-btn cs-btn-cancel" hover-class="hover-press" @click="onCancel">{{ cancelText }}</view>
         <view
           class="cs-btn cs-btn-danger"
-          :class="{ ready: checked }"
+          :class="{ ready: canConfirm, tone: dangerTone }"
           hover-class="hover-press"
           @click="onConfirm"
         >{{ confirmText }}</view>
@@ -49,7 +52,7 @@
 </template>
 
 <script setup>
-import { ref, watch } from 'vue'
+import { ref, computed, watch } from 'vue'
 
 const props = defineProps({
   visible: { type: Boolean, default: false },
@@ -57,9 +60,23 @@ const props = defineProps({
   desc: { type: String, default: '' },
   items: { type: Array, default: () => [] },
   checkLabel: { type: String, default: '我已了解后果' },
-  confirmText: { type: String, default: '确认' }
+  confirmText: { type: String, default: '确认' },
+  cancelText: { type: String, default: '取消' },
+  /* variant: 'danger'（默认，重操作：清单+勾选+红色门槛） | 'light'（轻确认：无勾选门槛，一句话+两个按钮）
+     为什么要两种：重操作（注销/清空数据）需要「勾选+清单」这种强门槛防止误触；
+     但「结束面试 / 删除一条记录」这类后果明确、不至于毁数据的操作，
+     强上勾选只会让人烦躁 —— 这是之前它们一直用原生弹窗的原因。
+     light 模式让「视觉统一」与「不惹人烦」可以同时成立。 */
+  variant: { type: String, default: 'danger' },
+  /* dangerTone: light 模式下确认键的色 —— true=破坏性（红），false=中性（黑）。
+     删除记录用 true（红色，与危险语义一致）；结束面试这种非破坏性操作用 false（黑）。 */
+  dangerTone: { type: Boolean, default: true }
 })
 const emit = defineEmits(['confirm', 'cancel', 'update:visible'])
+
+const isLight = computed(() => props.variant === 'light')
+const needCheck = computed(() => !isLight.value)   // light 不需要勾选门槛
+const canConfirm = computed(() => (needCheck.value ? checked.value : true))
 
 const checked = ref(false)
 
@@ -67,7 +84,7 @@ const checked = ref(false)
 watch(() => props.visible, (v) => { if (v) checked.value = false })
 
 const onConfirm = () => {
-  if (!checked.value) return
+  if (!canConfirm.value) return
   emit('confirm')
 }
 const onCancel = () => emit('update:visible', false)
@@ -235,4 +252,29 @@ const noop = () => {}
   color: #FFFFFF;
   /* v23：删唯一例外的按钮阴影——"升黑"本身已是确认，全站按钮无阴影口径统一 */
 }
+/* 破坏性确认键（dangerTone=true）：红色实心，明确「这一步不可逆」 */
+.cs-btn-danger.ready.tone {
+  background: $danger;
+  color: #FFFFFF;
+}
+
+/* ===== light 变体（v25）=====
+   轻量确认：给「结束面试 / 删除一条记录」这类后果明确但不至于毁数据的操作。
+   与 danger 的差异只在「门槛」与「体量」，视觉语言完全一致（同一套单色 + 红/黑语义）。 */
+.cs-mask.light { align-items: center; }        /* 轻量确认居中，更像 iOS 动作表 */
+.cs-sheet.light {
+  width: auto;
+  margin: 0 64rpx;
+  border-radius: $radius-2xl;
+  padding: 48rpx 40rpx 40rpx;
+  box-shadow: $shadow-pop;
+  animation: csPop $motion-base $ease-out both;
+}
+@keyframes csPop {
+  from { opacity: 0; transform: translateY(24rpx) scale(0.97); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+.cs-sheet.light .cs-handle { display: none; }
+.cs-sheet.light .cs-title { font-size: 34rpx; margin-bottom: 10rpx; }
+.cs-sheet.light .cs-btn { height: 88rpx; }
 </style>

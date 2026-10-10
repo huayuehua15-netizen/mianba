@@ -18,10 +18,22 @@
        父级在 320ms 后把 visible 置 false 卸载即可；组件被父级单方面收回时
        也会自己播满 320ms 再卸载。
        居中卡没有跟手下拉（那是抽屉的手势），关闭走遮罩点击 / 右上 ×。
-       结构：根节点只是定位坐标系，**遮罩与卡片是兄弟节点** —— 遮罩上挂
-       `@touchmove.stop.prevent` 拦页面滚动穿透，这个 preventDefault 绝不能出现在
-       卡片的任何祖先上，否则会把内部 scroll-view 的滚动一起拦死
-       （实锤见 pages/profile-edit/index.vue:161-162）。
+       结构：根节点只是定位坐标系，**遮罩与卡片是兄弟节点**。
+       【滚动穿透修复 · v25】遮罩上的 `@touchmove.stop.prevent` 只能拦住**落在遮罩上**的
+       手指，而弹窗打开后，用户的手指落在**卡片内那条 scroll-view** 上
+       （scroll-view 是 scroll-y，touchmove 会被它消费掉，不会冒泡到遮罩，
+       `.prevent` 因此根本没机会执行）—— 于是页面照旧被拖动，
+       表现为「弹窗里滚明细，背后整页跟着滑」。
+       修法（与 confirm-sheet / medal-detail 同思路，三处一起上）：
+         ① 遮罩用 `catchtouchmove`（比 stop+prevent 更底层，直接吞掉事件）；
+         ② scroll-view 加 `catchtouchmove`，把内部滚动**限定在自己身上**，
+            不让它冒泡去带动页面；
+         ③ 由**宿主页面**（pages/stats）在本弹层挂载期间用 `page-meta` 的
+            `disable-scroll` 锁掉页面滚动 —— 这是唯一能兜住「惯性续滚 /
+            个别机型内核仍放行 touchmove」的根手段，与事件拦截互为双保险。
+            ⚠️ page-meta 只能写在**页面**里、且必须是页面内第一个节点、
+            不能被 wx:if/wx:for 动态增删（本组件内放它会直接报
+            「<page-meta> 只能是页面内的第一个节点」）。故由宿主页面负责。
        【打孔的实现约束】卡片拆成 stub / body 两段连续白面（圆角各管半边，
        阴影挂在不透明白的外层 dialog 上），打孔 mask 分别挂在两段自己的
        边缘角上（stub 的 100% 高 / body 的 0 高）——孔的位置永远跟着撕裂线走，
@@ -32,7 +44,7 @@
       class="dds-mask"
       :style="maskStyle"
       @click="requestClose"
-      @touchmove.stop.prevent="noop"
+      catchtouchmove="noop"
     ></view>
     <view class="dds-dialog" :style="dialogStyle" @click.stop="noop">
       <!-- 关闭钮：右上角圆形填充钮（居中卡惯例，不抢视觉） -->
@@ -84,31 +96,39 @@
           </view>
         </view>
 
-        <!-- 24h 横向时间轴：轨道从左划出 → 练习区间墨段（首末之间） →
-             白晕墨环节点按时间次序落位 → 刻度/端点读数 → 「现在」细标（仅今天） -->
+        <!-- 24h 时间轴：轨道 → 练习区间墨段 → 白晕墨环节点（并簇挂 ×N）→ 刻度线 → 端点读数
+     → 「现在」细标（仅今天）。
+     v25 重做标签层：原实现用 flex + space-between 排 00/06/12/18/24 五个标签，
+     标签有自身宽度，两端中心落在 0%/100% 之外、中间三个也与 25/50/75% 刻度线错开，
+     「标签对着刻度」这件事其实是假的。现在改成绝对定位按百分比居中，
+     标签中心严格对齐刻度（见 .dds-tl-ends / .dds-tl-end 的 left+translateX）。 -->
         <view class="dds-tl" v-if="countValue > 0">
           <view class="dds-tl-track"></view>
           <view class="dds-tl-span" v-if="spanStyle" :style="spanStyle"></view>
           <view class="dds-tl-tick" style="left: 25%"></view>
           <view class="dds-tl-tick" style="left: 50%"></view>
           <view class="dds-tl-tick" style="left: 75%"></view>
+          <!-- 节点：重叠时刻已并簇（count>1），簇下方挂 ×N 角标表达「这里叠了几场」 -->
           <view
             v-for="(n, i) in timelineNodes"
             :key="i"
             class="dds-tl-node"
+            :class="{ 'is-cluster': n.count > 1 }"
             :style="{ left: n.x + '%', animationDelay: 400 + i * 60 + 'ms' }"
           >
             <view class="dds-tl-node-core"></view>
+            <text class="dds-tl-node-n" v-if="n.count > 1">×{{ n.count }}</text>
           </view>
           <!-- 「现在」细标（仅今天）：竖线落在轨道真实时刻 -->
           <view v-if="isToday" class="dds-tl-now" :style="{ left: nowX + '%' }"></view>
         </view>
+        <!-- 端点读数：绝对定位按百分比居中，与刻度线严格对齐（v25 修正 space-between 的假对齐） -->
         <view class="dds-tl-ends" v-if="countValue > 0">
-          <text>00</text>
-          <text>06</text>
-          <text>12</text>
-          <text>18</text>
-          <text>24</text>
+          <text class="dds-tl-end" style="left: 0%">00</text>
+          <text class="dds-tl-end" style="left: 25%">06</text>
+          <text class="dds-tl-end" style="left: 50%">12</text>
+          <text class="dds-tl-end" style="left: 75%">18</text>
+          <text class="dds-tl-end" style="left: 100%">24</text>
         </view>
 
         <!-- 撕裂线：细密虚线横贯全幅，与两枚打孔共同组成可撕的票缝 -->
@@ -129,7 +149,7 @@
               scroll-y
               :show-scrollbar="false"
               @scroll="onScroll"
-              @touchmove.stop="noop"
+              catchtouchmove
             >
               <view class="dds-scroll-inner">
                 <view
@@ -223,22 +243,49 @@ const NAV_BEAT_MS = 200                               // 行内转圈的最短�
 /* ===== 24h 横向时间轴 =====
  * 节点位置 = 开始时刻（分钟/1440），相邻节点最小间距 3.5%；
  * 「现在」细标只画在今天。纯 view 实现，无 SVG/图片。 */
-const NODE_GAP = 3.5     // 相邻节点最小间距（占轨道宽 %）
+/* 时间轴节点：按真实时刻落位，重叠则「合并」而非「推挤」。
+ *
+ * 【为什么改】旧实现对过近的点做右推（x < prev + NODE_GAP 就把 x 顶到 prev+3.5），
+ * 视觉上解决了重叠，但把点挪离了它的真实时刻：实测 00:28 / 00:42 两场
+ * （真实 1.94% / 2.92%）被画成 1.94% / 5.44%，第二个点读起来像 01:18。
+ * 这是一张「练习数据票」，点位即事实 —— 点画错位置比两点重叠更严重：
+ * 用户会以为自己在 01:18 又练了一次。
+ *
+ * 【现在的做法】距离小于阈值就并成一个簇：簇心取组内真实时刻的均值，
+ * 位置仍然落在真实区间内，只是用「一点 + ×N」表达"这里叠了 N 场"。
+ * 位置不失真，重叠也消失。
+ */
+const CLUSTER_GAP = 3.5   // 相邻节点小于此间距（占轨道宽 %）视为同一簇
 
 const timelineNodes = computed(() => {
-  const out = []
-  let prev = -999
-  sessionList.value.forEach((s) => {
+  const items = []
+  for (const s of sessionList.value) {
     const m = /^(\d{1,2}):(\d{2})/.exec(s.time)
-    if (!m) return
+    if (!m) continue
     const hh = Number(m[1])
     const mm = Number(m[2])
-    if (hh > 23 || mm > 59) return
-    let x = ((hh * 60 + mm) / 1440) * 100
-    if (x < prev + NODE_GAP) x = Math.min(prev + NODE_GAP, 97)
-    prev = x
-    out.push({ x: Math.round(x * 100) / 100 })
-  })
+    if (hh > 23 || mm > 59) continue
+    items.push(((hh * 60 + mm) / 1440) * 100)
+  }
+  if (!items.length) return []
+  items.sort((a, b) => a - b)
+
+  const out = []
+  let group = [items[0]]
+  const flush = () => {
+    // 簇心 = 组内真实时刻均值（仍是真实位置，不做任何外推）
+    const center = group.reduce((a, b) => a + b, 0) / group.length
+    out.push({ x: Math.round(center * 100) / 100, count: group.length })
+  }
+  for (let i = 1; i < items.length; i++) {
+    if (items[i] - group[group.length - 1] < CLUSTER_GAP) {
+      group.push(items[i])
+    } else {
+      flush()
+      group = [items[i]]
+    }
+  }
+  flush()
   return out
 })
 /* 练习区间墨段：首末节点之间的轨道上墨，一眼读出「练集中在哪个时段」。
@@ -949,6 +996,30 @@ const onScroll = (e) => {
   border-radius: 50%;
   background: #FFFFFF;
 }
+/* 并簇节点：该时刻叠了多场（count>1）。
+   点略放大 + 加一圈实墨环，与单场节点一眼可辨；下方挂 ×N 角标说明叠了几场。 */
+.dds-tl-node.is-cluster {
+  width: 20rpx;
+  height: 20rpx;
+  margin: -10rpx 0 0 -10rpx;
+  box-shadow: 0 0 0 4rpx $bg-card, 0 0 0 5rpx rgba(26, 26, 26, 0.28);
+}
+.dds-tl-node.is-cluster .dds-tl-node-core {
+  width: 7rpx;
+  height: 7rpx;
+}
+.dds-tl-node-n {
+  position: absolute;
+  top: 20rpx;
+  left: 50%;
+  transform: translateX(-50%);
+  font-family: $font-mono;
+  font-size: 16rpx;
+  font-weight: 700;
+  color: $mauve;
+  line-height: 1;
+  white-space: nowrap;
+}
 /* 「现在」细标（仅今天）：竖线落在轨道真实时刻，最后浮现 */
 .dds-tl-now {
   position: absolute;
@@ -960,15 +1031,26 @@ const onScroll = (e) => {
   background: rgba(26, 26, 26, 0.35);
   animation: ddsFadeUp 0.3s 0.62s $ease-out backwards;
 }
-/* 端点时刻读数：00 / 06 / 12 / 18 / 24，mono 轴标 */
+/* 端点时刻读数：00 / 06 / 12 / 18 / 24，mono 轴标。
+   v25：由 flex + space-between 改为绝对定位（每项 left 百分比 + translateX(-50%)）。
+   旧写法的对齐是假的：五个标签等距铺满，但标签有自身宽度，两端中心落在 0%/100% 之外，
+   中间三个也和 25/50/75% 刻度线错开 —— 看起来「标签对着刻度」，实际对不齐。 */
 .dds-tl-ends {
-  display: flex;
-  justify-content: space-between;
-  margin-top: 10rpx;
+  position: relative;
+  height: 24rpx;
+  margin-top: 8rpx;
+}
+.dds-tl-end {
+  position: absolute;
+  top: 0;
+  transform: translateX(-50%);
   font-family: $font-mono;
   font-size: 18rpx;
-  color: $ash;
+  /* $ash(#C8C8C8) 在白底仅 1.67:1，几乎不可读；提到 $text-3(#888) 3.54:1。
+     刻度是「读数」不是装饰，必须可辨认。 */
+  color: $mauve;
   line-height: 1;
+  white-space: nowrap;
   animation: ddsFadeUp 0.3s 0.5s $ease-out backwards;
 }
 
@@ -1289,7 +1371,7 @@ const onScroll = (e) => {
   .dds-tl-tick,
   .dds-tl-node,
   .dds-tl-now,
-  .dds-tl-ends,
+  .dds-tl-end,
   .dds-perf,
   .dds-list-head,
   .dds-row,

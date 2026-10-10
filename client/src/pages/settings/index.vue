@@ -247,6 +247,28 @@
       confirm-text="确认清空"
       @confirm="onClearMyDataConfirm"
     />
+
+    <!-- 清除缓存确认：light 变体 + 黑键（清本机缓存，可恢复，非破坏性） -->
+    <confirm-sheet
+      v-model:visible="clearCacheSheetVisible"
+      variant="light"
+      title="清除缓存？"
+      desc="将清理本机临时数据，不影响登录态与面试记录。"
+      confirm-text="清除"
+      cancel-text="取消"
+      @confirm="onClearCacheConfirm"
+    />
+
+    <!-- 退出登录确认：light 变体 + 黑键（退出不删云端数据，非破坏性） -->
+    <confirm-sheet
+      v-model:visible="logoutSheetVisible"
+      variant="light"
+      title="退出登录？"
+      desc="本机的面试进度与该账号的本地数据将一并清除，云端记录不受影响。"
+      confirm-text="退出"
+      cancel-text="取消"
+      @confirm="onLogoutConfirm"
+    />
   </view>
 </template>
 
@@ -352,43 +374,48 @@ const calcCacheSize = () => {
   }, 120)
 }
 
+// 清除缓存 → 自研确认弹层（light 变体 + 黑色确认键）。
+// v25：原生 showModal → confirm-sheet。
+// 为什么是 light + 黑色键：清缓存只清本机临时数据，不删云端面试记录/评分，
+// 属于「可恢复」操作（下次进入会重新拉取），红色键会制造过度的紧张感。
+// 真正的不可逆操作（清空数据/注销）仍走下方默认 danger 重模式（清单+勾选+红键）。
+const clearCacheSheetVisible = ref(false)
+
 const clearCache = () => {
   if (cacheLoading.value) return
   if (cacheSize.value === '0 B') {
     uni.showToast({ title: '暂无缓存可清理', icon: 'none' })
     return
   }
-  uni.showModal({
-    title: '清除缓存',
-    content: '将清理本机临时数据，不影响登录态与面试记录。',
-    success: (res) => {
-      if (!res.confirm) return
-      try {
-        /* safeKeys = 「清缓存不该动的东西」白名单（P2 修复，2026-10-08）。
-           `mianba_logged_out` 必须在内：它是「用户主动退出登录」的意愿标记
-           （store/modules/user.js），不在白名单就会被清掉 → wxLogin(false) 的
-           「已退出则拒绝静默重登」守卫失效 → **下次冷启动自动重新登录**。
-           用户点过「确定退出当前账号吗」再清一次缓存，退出状态就被静默撤销了，
-           而本弹窗文案承诺的是「不影响登录态」——它确实没删 token，但删掉了比 token
-           更关键的意愿标记，等于承诺没兑现。
-           api_base_url 也一并保护：它是联调用的后端地址覆盖，属开发态配置。 */
-        const safeKeys = [
-          'token', 'userInfo', 'voiceBroadcast', 'haptic', 'fontSize', 'keepProgress',
-          'current_custom_questions', 'custom_questions', 'mianba_privacy_agreed',
-          'interview_progress', 'wxUserInfo', 'lastTtsVoice', 'medalSeen',
-          'mianba_logged_out', 'api_base_url'
-        ]
-        const info = uni.getStorageInfoSync()
-        ;(info.keys || []).forEach(k => {
-          if (!safeKeys.includes(k)) { try { uni.removeStorageSync(k) } catch (e) {} }
-        })
-        calcCacheSize()
-        uni.showToast({ title: '已清除', icon: 'success' })
-      } catch (e) {
-        uni.showToast({ title: '清除失败', icon: 'none' })
-      }
-    }
-  })
+  clearCacheSheetVisible.value = true
+}
+
+const onClearCacheConfirm = () => {
+  try {
+    /* safeKeys = 「清缓存不该动的东西」白名单（P2 修复，2026-10-08）。
+       `mianba_logged_out` 必须在内：它是「用户主动退出登录」的意愿标记
+       （store/modules/user.js），不在白名单就会被清掉 → wxLogin(false) 的
+       「已退出则拒绝静默重登」守卫失效 → **下次冷启动自动重新登录**。
+       用户点过「确定退出当前账号吗」再清一次缓存，退出状态就被静默撤销了，
+       而本弹窗文案承诺的是「不影响登录态」——它确实没删 token，但删掉了比 token
+       更关键的意愿标记，等于承诺没兑现。
+       api_base_url 也一并保护：它是联调用的后端地址覆盖，属开发态配置。 */
+    const safeKeys = [
+      'token', 'userInfo', 'voiceBroadcast', 'haptic', 'fontSize', 'keepProgress',
+      'current_custom_questions', 'custom_questions', 'mianba_privacy_agreed',
+      'interview_progress', 'wxUserInfo', 'lastTtsVoice', 'medalSeen',
+      'mianba_logged_out', 'api_base_url'
+    ]
+    const info = uni.getStorageInfoSync()
+    ;(info.keys || []).forEach(k => {
+      if (!safeKeys.includes(k)) { try { uni.removeStorageSync(k) } catch (e) {} }
+    })
+    calcCacheSize()
+    clearCacheSheetVisible.value = false
+    uni.showToast({ title: '已清除', icon: 'success' })
+  } catch (e) {
+    uni.showToast({ title: '清除失败', icon: 'none' })
+  }
 }
 
 const showDataVisibility = () => {
@@ -547,26 +574,28 @@ const onAccountDeleteConfirm = async () => {
   }
 }
 
+// 退出登录 → 自研确认弹层（light 变体 + 黑色确认键）。与 profile 页同一套。
+// v25：原生 showModal → confirm-sheet。理由见 profile 页 onLogout 注释：
+// 退出只结束本机会话、云端记录不动，属可逆操作，红色确认键会制造错误紧张感。
+const logoutSheetVisible = ref(false)
 const loggingOut = ref(false)
+
 const onLogout = () => {
   if (loggingOut.value) return
-  uni.showModal({
-    title: '退出登录',
-    content: '确定退出当前账号吗？本机的面试进度与该账号的本地数据将一并清除，云端记录不受影响。',
-    confirmColor: '#1A1A1A',
-    success: (res) => {
-      if (!res.confirm) return
-      loggingOut.value = true
-      try {
-        userStore.logout()
-        uni.removeStorageSync('wxUserInfo')
-        uni.reLaunch({ url: '/pages/index/index' })
-      } catch (e) {
-        loggingOut.value = false
-        uni.showToast({ title: '操作失败', icon: 'none' })
-      }
-    }
-  })
+  logoutSheetVisible.value = true
+}
+
+const onLogoutConfirm = () => {
+  loggingOut.value = true
+  try {
+    userStore.logout()
+    uni.removeStorageSync('wxUserInfo')
+    logoutSheetVisible.value = false
+    uni.reLaunch({ url: '/pages/index/index' })
+  } catch (e) {
+    loggingOut.value = false
+    uni.showToast({ title: '操作失败', icon: 'none' })
+  }
 }
 
 const goEditProfile = () => uni.navigateTo({ url: '/pages/profile-edit/index' })

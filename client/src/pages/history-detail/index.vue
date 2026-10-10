@@ -8,9 +8,14 @@
           <view class="page-head-meta">
             <text>{{ detail.interview_type }}</text>
             <text class="dot">·</text>
-            <text>完成 {{ detail.completed_rounds }} 轮</text>
-            <text class="dot">·</text>
-            <text>用时 {{ formatDuration(detail.duration_seconds) }}</text>
+            <text>{{ progressText }}</text>
+            <!-- 用时只在有时长时才显示：进行中的面试 duration_seconds 为 0，
+                 原来会渲染成「用时 0 秒」——不是错，但读起来像数据没加载出来。
+                 已完成且确实 0 秒的极端情况也不至于误导（信息只是省略，未被改写）。 -->
+            <template v-if="detail.duration_seconds > 0">
+              <text class="dot">·</text>
+              <text>用时 {{ formatDuration(detail.duration_seconds) }}</text>
+            </template>
           </view>
         </view>
         <view class="status-tag">
@@ -91,13 +96,22 @@
 
       <view v-if="rounds.length === 0" class="empty-tip">这场面试暂无轮次记录</view>
 
-      <!-- 单条删除：数据控制权到「每一条记录」粒度（用户可删除任意自己的数据）。
-           破坏性次级操作：hairline 框架给出可点击的「形」，危险语义只交给图标与文字的红色——
-           不用淡红填充/淡红描边（低透明度红在白底发粉发脏），也不与「继续这场面试」
-           的黑材质主操作争抢视觉权重。 -->
-      <view class="delete-row" hover-class="hover-press" @click="onDelete">
-        <image class="del-icon" :src="trashIcon" mode="aspectFit" />
-        <text class="delete-text">删除这条记录</text>
+      <!-- 页尾危险操作（v25 重做 · 定稿）。
+           ① 图标归位：本页原先自己手搓了一个 data-URI 垃圾桶（简化形、描边 1.8、红色），
+              而注册表里早有 settings 页在用的 Lucide Trash2（描边 2.0）——手搓那个
+              形制不是同一套、描边更细，放进页面就是「看着不是一家的」。
+              现按项目规范新增 trash-danger 变体（#B4453F，与 man-delete 同档），
+              由 gen-icons.mjs 统一烘焙，页面只做引用。
+           ② 形态：不做按钮、不做卡片。破坏性低频操作在页尾只该是「一行安静的入口」——
+              满宽描边框会被读成主按钮（与「继续这场面试」那张黑卡抢注意力）；
+              整块浅灰卡又把它抬成独立区块（更像 B 端后台的危险操作面板）。
+           ③ 不写「将一并清除」这类后果说明：真正的后果已由二次确认弹窗承担
+              （onDelete 的 confirmColor 已是 #B4453F），页尾再重复像在求用户别删。 -->
+      <view class="danger-zone">
+        <view class="danger-row" hover-class="danger-row-press" @click="onDelete">
+          <image class="del-icon" :src="ICONS['trash-danger']" mode="aspectFit" />
+          <text class="delete-text">删除这条记录</text>
+        </view>
       </view>
     </template>
 
@@ -107,16 +121,29 @@
       <view class="btn-retry" hover-class="hover-press" @click="loadData">重新加载</view>
     </view>
     <view v-else class="loading">加载中...</view>
+
+    <!-- 删除确认：light 变体 + 红色确认键（破坏性语义） -->
+    <confirm-sheet
+      v-model:visible="delSheetVisible"
+      variant="light"
+      danger-tone
+      title="删除这场面试？"
+      desc="这场面试的作答、AI 点评与评分报告将无法找回。"
+      confirm-text="删除"
+      cancel-text="保留"
+      @confirm="onDeleteConfirm"
+    />
   </view>
 </template>
 
 <script setup>
-import { ref } from 'vue'
+import { ref, computed } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import { getInterviewDetail, deleteInterview } from '@/api/interview'
 import { getInterviewProgress, clearInterviewProgress } from '@/utils/interview'
 import { formatDuration } from '@/utils/format'
 import { ICONS } from '@/utils/svg-icons'
+import ConfirmSheet from '@/components/confirm-sheet/confirm-sheet.vue'
 
 const detail = ref(null)
 const rounds = ref([])
@@ -142,12 +169,12 @@ const loadData = async () => {
 
 const statusText = (s) => ({ completed: '已完成', in_progress: '进行中', interrupted: '已中断' }[s] || s)
 
-// 垃圾桶图标：SVG data-URI。不用文字字符 ×（那是「关闭」语义且字体里偏心），
-// 也不用淡红填充（白底发粉）。线性描边图标 + 红色文字，危险语义干净利落。
-const trashIcon = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(
-  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#B4453F" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">` +
-  `<path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M6 6l1 14h10l1-14"/></svg>`
-)
+/* 轮次文案按状态措辞（v25）：进行中的面试还没结束，写「完成 N 轮」不准确
+   （那是对已结束场次的说法）。两者都用 completed_rounds，不改口径、只改措辞。 */
+const progressText = computed(() => {
+  const n = Number(detail.value?.completed_rounds) || 0
+  return detail.value?.status === 'completed' ? `完成 ${n} 轮` : `已进行 ${n} 轮`
+})
 
 const goResume = () => {
   uni.navigateTo({ url: `/pages/interview/index?id=${interviewId.value}` })
@@ -164,28 +191,30 @@ const goReport = () => {
 }
 
 // 删除这条记录：服务端删除（接口自带归属校验）+ 本地进度属于该场时一并清掉，
-// 防止首页残留「继续」幽灵卡
-const onDelete = () => {
-  uni.showModal({
-    title: '删除记录',
-    content: '删除后这场面试的作答与评分将无法找回，确定删除吗？',
-    confirmColor: '#B4453F',
-    success: async (res) => {
-      if (!res.confirm) return
-      try {
-        uni.showLoading({ title: '删除中...', mask: true })
-        await deleteInterview(interviewId.value)
-        const saved = getInterviewProgress()
-        if (saved?.interview?.interview_id === interviewId.value) clearInterviewProgress()
-        uni.hideLoading()
-        uni.showToast({ title: '已删除', icon: 'success' })
-        setTimeout(() => uni.navigateBack(), 500)
-      } catch (e) {
-        uni.hideLoading()
-        uni.showToast({ title: e?.message || '删除失败，请重试', icon: 'none' })
-      }
-    }
-  })
+// 防止首页残留「继续」幽灵卡。
+// v25：原生 showModal → 自研 confirm-sheet 的 light 变体。
+// 为什么用 light 而非默认的 danger 重模式：删的是「这一场记录」，不是账号/全部数据，
+// 后果明确但不至于用「勾选 + 清单」那种强门槛（那是注销/清空数据才需要的重量）。
+// 原生弹窗的红色确认键与 app 黑白语言脱节，且一段小字不可扫读；light 变体
+// 在保留「视觉统一 + 红色破坏语义」的同时去掉了多余的确认摩擦。
+const delSheetVisible = ref(false)
+
+const onDelete = () => { delSheetVisible.value = true }
+
+const onDeleteConfirm = async () => {
+  try {
+    uni.showLoading({ title: '删除中...', mask: true })
+    await deleteInterview(interviewId.value)
+    const saved = getInterviewProgress()
+    if (saved?.interview?.interview_id === interviewId.value) clearInterviewProgress()
+    uni.hideLoading()
+    delSheetVisible.value = false
+    uni.showToast({ title: '已删除', icon: 'success' })
+    setTimeout(() => uni.navigateBack(), 500)
+  } catch (e) {
+    uni.hideLoading()
+    uni.showToast({ title: e?.message || '删除失败，请重试', icon: 'none' })
+  }
 }
 
 onLoad((options = {}) => {
@@ -247,9 +276,11 @@ onLoad((options = {}) => {
   padding: 30rpx 32rpx;
   margin-bottom: 36rpx;
   border-radius: $radius-xl;
-  /* 黑材质唯一配方收口（原 180deg 竖向渐变与全站 155deg 斜向不一致） */
+  /* 黑材质唯一配方收口（原 180deg 竖向渐变与全站 155deg 斜向不一致）；
+     落影从 0.28 收到 0.20：白页上单张卡不需要那么重的悬空感，
+     与首页 Hero / 报告页 Hero 的克制量级对齐 */
   background-image: $ink-gradient;
-  box-shadow: $ink-edge, 0 16rpx 40rpx rgba(26, 26, 26, 0.28);
+  box-shadow: $ink-edge, 0 12rpx 32rpx rgba(26, 26, 26, 0.20);
 }
 .resume-left { display: flex; align-items: center; gap: 18rpx; }
 .resume-dot {
@@ -367,11 +398,16 @@ onLoad((options = {}) => {
   font-weight: 500;
   letter-spacing: 1rpx;
 }
+/* 题面：本页主角，但不再用 700 字重压成长段黑墙。
+   面试题在真机上常有 4-6 行，700 字重 + 31rpx 会糊成一块；
+   降到 600 并把行高放开到 1.68，仍是全页最重的一档（与回答 27rpx 拉开层级），
+   但读起来是「一段话」而不是「一条标题」。 */
 .question {
-  font-size: 31rpx;
-  font-weight: 700;
-  color: #1A1A1A;
-  line-height: 1.6;
+  font-size: 30rpx;
+  font-weight: $weight-semibold;
+  color: $text-1;
+  line-height: 1.68;
+  letter-spacing: 0.2rpx;
   display: block;
   margin-bottom: 24rpx;
   word-break: break-word;
@@ -455,24 +491,34 @@ onLoad((options = {}) => {
 
 .loading { text-align: center; padding: 160rpx 0; color: $text-3; font-size: 24rpx; }
 
-/* 单条删除：hairline 框架 + 红色图标文字。危险色 #B4453F 是设计系统里唯一允许的
- * 语义红（仅状态/警示用，不作装饰）；框架保持中性，红色只在图标和文字上做点睛。 */
-.delete-row {
+/* ===== 页尾危险操作（v25 定稿）=====
+   形态：一行安静的入口，上方一条发丝线与内容分隔。
+   尺寸按项目图标库的光学等重刻度给（注册表统一 24 网格 / 描边 2 / round cap）。
+   图标 32rpx 与字号 30rpx 视觉等重。 */
+.danger-zone {
+  margin-top: 64rpx;
+  padding-top: 8rpx;
+  border-top: 1rpx solid $border-glass;
+}
+.danger-row {
   display: flex;
   align-items: center;
-  justify-content: center;
-  gap: 14rpx;
-  height: 88rpx;
-  margin-top: 28rpx;
-  border: 1rpx solid $border-strong;
-  border-radius: $radius-btn;
-  background: #FFFFFF;
+  /* 100rpx = 50px 触控高度：删除不可撤销，点小了就出事 */
+  min-height: 100rpx;
+  transition: opacity $motion-fast $ease-out;
 }
-.del-icon { width: 30rpx; height: 30rpx; flex-shrink: 0; }
+.danger-row-press { opacity: $press-opacity; }
+/* 图标放大到 36rpx：32rpx 下 Lucide trash-2 的桶身竖槽在真机上糊成一团，
+   认不出是删除。颜色与文字统一为 $danger —— 图标墨色 + 文字红色是两套色系，
+   放同一行像贴了两个不相干的东西；统一后是一个完整的「删除」语义单元。
+   （不用 CSS filter 反红：小程序 filter 支持不稳，易整块变黑） */
+.del-icon { width: 36rpx; height: 36rpx; flex-shrink: 0; margin-right: 18rpx; }
 .delete-text {
-  font-size: 27rpx;
-  color: #B4453F;
-  font-weight: 600;
+  flex: 1;
+  min-width: 0;
+  font-size: 30rpx;
+  color: $danger;
+  font-weight: $weight-semibold;
   letter-spacing: 0.5rpx;
 }
 </style>

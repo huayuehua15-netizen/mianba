@@ -147,7 +147,17 @@ const VARIANT_OF = {
   'chevron-right-gray': { base: 'chevron-right', color: '#888888' },
   'chevron-down-gray': { base: 'chevron-down', color: '#888888' },
   // 深色卡上的引导箭头（历史详情「继续这场面试」黑材质卡，原文字字符 → 为白 70%）
-  'chevron-right-white': { base: 'chevron-right', color: '#FFFFFF' }
+  'chevron-right-white': { base: 'chevron-right', color: '#FFFFFF' },
+  /* trash-danger —— 破坏性操作的垃圾桶（色 #B4453F）。
+   *
+   * 为什么新增：历史详情页原先**手搓**了一个 data-URI 版垃圾桶
+   * （简化形、stroke-width 1.8、红色）。问题有三层：
+   *   1. 形制不是 Lucide Trash2（缺桶身竖槽），和全站图标不是同一套；
+   *   2. 描边 1.8 ≠ 注册表统一的 2.0，破坏光学等重；
+   *   3. 绕过了生成器 —— 改图标库时它不会跟着更新，是「图标不同源」的典型。
+   * 现在落到生成器，与 man-delete 同为「唯一允许的红色图标」，
+   * 页面只做引用，颜色改版时随全库一起重烘。 */
+  'trash-danger': { base: 'trash', color: '#B4453F' }
 }
 
 /**
