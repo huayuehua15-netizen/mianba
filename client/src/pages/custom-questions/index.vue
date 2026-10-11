@@ -246,7 +246,6 @@ onMounted(loadData)
   padding: $sp-2 0;
   transition: opacity $motion-fast $ease-out;
 }
-.action-btn:active { opacity: $press-opacity; }
 /* 删除是破坏性操作，危险语义色与 history-detail / confirm-sheet 口径一致（原灰色抹掉了语义） */
 .action-btn.delete { color: $danger; }
 

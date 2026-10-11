@@ -183,7 +183,7 @@
 
     <!-- ===== 主按钮 ===== -->
     <view class="main-action anim-in d5">
-      <view class="main-btn" @click="onMainAction">
+      <view class="main-btn" hover-class="hover-press-strong" @click="onMainAction">
         <text class="main-btn-text">{{ userStore.isLoggedIn ? '开始今日练习' : '登录' }}</text>
       </view>
     </view>
@@ -192,35 +192,35 @@
          分开放时底部又碎又空：两个图标块 + 三行列表 = 五个零散入口。
          合并后是一张有分量的分组卡，视觉上撑起下半屏，信息层级也更清晰。 -->
     <view class="list anim-in d6">
-      <view class="list-row" @click="goPositions">
+      <view class="list-row" hover-class="hover-press" @click="goPositions">
         <view class="list-icon">
           <image class="list-icon-img" :src="ICONS['briefcase']" mode="aspectFit" />
         </view>
         <text class="list-text">岗位库</text>
         <image class="list-arrow" :src="ICONS['chevron-right-ash']" mode="aspectFit" />
       </view>
-      <view class="list-row" @click="goCustomQuestions">
+      <view class="list-row" hover-class="hover-press" @click="goCustomQuestions">
         <view class="list-icon">
           <image class="list-icon-img" :src="ICONS['square-pen']" mode="aspectFit" />
         </view>
         <text class="list-text">自定义题目</text>
         <image class="list-arrow" :src="ICONS['chevron-right-ash']" mode="aspectFit" />
       </view>
-      <view class="list-row" @click="goSettings">
+      <view class="list-row" hover-class="hover-press" @click="goSettings">
         <view class="list-icon">
           <image class="list-icon-img" :src="ICONS['setting']" mode="aspectFit" />
         </view>
         <text class="list-text">设置</text>
         <image class="list-arrow" :src="ICONS['chevron-right-ash']" mode="aspectFit" />
       </view>
-      <view class="list-row" @click="goHelp">
+      <view class="list-row" hover-class="hover-press" @click="goHelp">
         <view class="list-icon">
           <image class="list-icon-img" :src="ICONS['help-circle']" mode="aspectFit" />
         </view>
         <text class="list-text">帮助与反馈</text>
         <image class="list-arrow" :src="ICONS['chevron-right-ash']" mode="aspectFit" />
       </view>
-      <view class="list-row" @click="goAbout">
+      <view class="list-row" hover-class="hover-press" @click="goAbout">
         <view class="list-icon">
           <image class="list-icon-img" :src="ICONS['info-circle']" mode="aspectFit" />
         </view>
@@ -230,7 +230,7 @@
     </view>
 
     <!-- 退出登录：卡片式 -->
-    <view class="logout-card anim-in d7" @click="onLogout" v-if="userStore.isLoggedIn">
+    <view class="logout-card anim-in d7" hover-class="hover-press" @click="onLogout" v-if="userStore.isLoggedIn">
       <image class="logout-icon" :src="ICONS['log-out']" mode="aspectFit" />
       <text class="logout-text">退出登录</text>
     </view>
@@ -1112,12 +1112,8 @@ page::before { display: none !important; }
     inset 0 1rpx 0 rgba(255, 255, 255, 0.16),
     0 12rpx 28rpx rgba(26, 26, 26, 0.22);
 }
-.main-btn:active {
-  /* 按压并入全局刻度（原 0.78 与全局 0.72 并存）；投影随按压收近 */
-  opacity: $press-opacity;
-  transform: scale($press-scale);
-  box-shadow: inset 0 1rpx 0 rgba(255, 255, 255, 0.10);
-}
+  /* v31：删掉 .main-btn:active —— 小程序 WXSS 不支持 :active 伪类，
+   此前真机永不匹配（主 CTA 零按压反馈）。已改挂 hover-class="hover-press-strong"。 */
 .main-btn-text {
   font-size: 34rpx;
   font-weight: $weight-bold;
@@ -1140,7 +1136,6 @@ page::before { display: none !important; }
   border-bottom: 1rpx solid #EBEBEB;
 }
 .list-row:last-child { border-bottom: none; }
-.list-row:active { opacity: $press-opacity; transform: scale($press-scale); }
 .list-icon {
   width: 40rpx;
   height: 40rpx;
@@ -1179,12 +1174,8 @@ page::before { display: none !important; }
   gap: 16rpx;
   border: 1rpx solid $border-glass;
 }
-.logout-card:active {
-  /* 按压并入全局刻度（原 0.6 与 settings 页同名卡片的另一套参数并存） */
-  background: #F5F5F5;
-  opacity: $press-opacity;
-  transform: scale($press-scale);
-}
+/* v31：删掉 .logout-card:active —— 同上，小程序不支持 :active；
+   已改挂 hover-class="hover-press"。 */
 .logout-icon {
   width: 36rpx;
   height: 36rpx;

@@ -52,6 +52,12 @@ client/probe*.txt
 _preview/
 _tmp_deploy/
 
+# 排查用截图（小程序自动化截的页面图，属过程产物非交付物）
+docs/shots/
+# 根目录下的一次性排查脚本（_probe.py / _check*.py 等）
+_*.py
+_*.cjs
+
 # Python 缓存
 __pycache__/
 *.pyc

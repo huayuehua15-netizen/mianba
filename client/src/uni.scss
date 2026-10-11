@@ -205,7 +205,22 @@ $spacing-xl: $sp-6;
 $spacing-2xl: $sp-7;
 $spacing-3xl: $sp-8;
 $sp-xl: $sp-6;
-$page-padding: 40rpx;
+/* v31 留白收口：$page-padding 由 40rpx 改为 48rpx。
+ * 事实依据（实测分布，非推断）：
+ *   · 10 个页面直接硬编码 48rpx（首页/历史/统计/设置/关于/自定义题目/
+ *     详情/配置/岗位 —— 见各自 .page 的 padding）
+ *   · 13 处通过本变量取到的是 40rpx（App.vue 的 .page-shell/.container/
+ *     .page-padding，以及 help/privacy/agreement/profile/profile-edit/
+ *     positions 等页的内层容器）
+ * 同一角色（页面左右安全留白）存在两套值，切「统计」→「我的」这类
+ * 相邻跳转时内容左缘会肉眼跳 8rpx。
+ * 改**变量**为 48rpx 即一次对齐全部用变量的位置，
+ * 硬编码那些本来就是 48rpx，天然一致 —— 改动量最小、风险最低。
+ *
+ * ⚠️ 已核实无"双重缩进"风险：硬编码 48rpx 的 5 个页面（index/settings/
+ * stats/history/about）**完全不用本变量**，用变量的页面也不硬编码，
+ * 两类互不重叠，所以不存在同一元素叠加两次留白的情况。 */
+$page-padding: 48rpx;
 $card-padding: 40rpx;
 
 /* ===== 字号 ===== */

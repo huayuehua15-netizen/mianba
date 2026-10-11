@@ -22,19 +22,22 @@ const PROD_BASE_URL = 'https://api.ddntqts.cn/api/v1'
 const DEV_BASE_URL = 'http://47.102.152.63:3100/api/v1'
 
 const resolveBaseUrl = () => {
-  // 运行时覆盖优先（联调利器）
+  /* v31 上线安全闸：生产构建下**彻底忽略** storage 覆盖。
+   * 原来覆盖值优先级最高，且 api_base_url 会跨重新编译残留 ——
+   * 联调时 setStorageSync('api_base_url', 'http://47.102.152.63:3100') 忘了删，
+   * 就会让线上正式包把全部用户流量静默打到内网 IP 上（表现为所有人白屏/报错，
+   * 而开发者工具里因为 urlCheck:false 完全看不出来）。
+   * 文件头注释里「上线前务必 removeStorageSync」靠人记，这里从代码层堵死。 */
+  if (process.env.NODE_ENV !== 'development') return PROD_BASE_URL
+  // 运行时覆盖优先（仅开发构建生效，是联调利器）
   try {
     const override = uni.getStorageSync('api_base_url')
     if (override && typeof override === 'string' && override.trim()) {
-      // 覆盖值优先级最高且会跨重新编译残留，真机报网络错时必须能一眼看出用的是哪个地址，
-      // 否则很容易误判成「改了代码没生效」。非开发环境不打印，避免线上泄露内网地址。
-      if (process.env.NODE_ENV === 'development') {
-        console.warn(`[request] BASE_URL 来自 storage 覆盖（非编译值）：${override.trim()}`)
-      }
+      console.warn(`[request] BASE_URL 来自 storage 覆盖（非编译值）：${override.trim()}`)
       return override.trim()
     }
   } catch (e) { /* storage 异常时忽略，走编译期默认值 */ }
-  return process.env.NODE_ENV === 'development' ? DEV_BASE_URL : PROD_BASE_URL
+  return DEV_BASE_URL
 }
 
 const BASE_URL = resolveBaseUrl()

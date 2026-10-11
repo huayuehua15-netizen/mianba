@@ -80,6 +80,7 @@
 
 <script setup>
 import { ref, computed, watch } from 'vue'
+import { hapticLight } from '@/utils/haptic'
 
 // 点开某天时把日期交给父级，父级弹当日详情（场次 + 时刻明细）
 const emit = defineEmits(['select-day'])
@@ -218,7 +219,7 @@ const isTappable = (cell) => !!cell && cell.count > 0 && !cell.isFuture
 const onCellTap = (cell) => {
   if (!isTappable(cell)) return
   // 轻触震动：点中有数据的格给一次物理反馈，手感更扎实
-  try { uni.vibrateShort({ type: 'light' }) } catch (e) {}
+  hapticLight()
   selected.value = cell.date
   emit('select-day', cell.date)
 }
@@ -257,24 +258,37 @@ $hm-gap: 8rpx;
   .hm-scale-slots .hm-col.is-last-labelled { text-align: right; }
 
   /* ===== 坐标纸点阵 ===== */
-  .hm-grid { display: flex; align-items: flex-start; }
+  /* v31：改 align-items: stretch —— 让星期列被拉伸到与纸面同高，
+     这样内部 7 个 flex:1 的格子自然与 7 行格**逐行同心**，
+     不需要任何写死的行高（见 .hm-wd-cell 说明）。 */
+  .hm-grid { display: flex; align-items: stretch; }
 
   .hm-wd-col {
     width: $hm-wd-w;
     flex-shrink: 0;
     display: flex;
     flex-direction: column;
+    /* 与 .hm-row 的行间距同源，保证列与行用同一套垂直节奏 */
+    gap: $hm-gap;
     .hm-wd-cell {
-      /* v30：40 → 56rpx，必须与下面 .hm-slot 的 height 同步改。
-         原注释「= 一格高，星期标签与格行严格同心」说明这两个值是成对的，
-         只改一个会让星期标签与格行错位。
-         为什么加高：见 .hm-slot 的说明（热区 20pt）。 */
-      height: 56rpx;
+      /* ===== v31 修正：不再写死行高 =====
+       * 原来写 height: 56rpx 去"对齐"同样写死 56rpx 的 .hm-slot ——
+       * 两个硬编码值互相追着改，而格子本身还是长方形（37.8 宽 × 56 高）。
+       *
+       * 现在：格高由 .hm-slot 的 padding-top:100% 从列宽推导（≈37.8rpx），
+       * 星期列则靠 .hm-grid 的 align-items:stretch 被拉到与纸面同高，
+       * 内部 7 个 flex:1 的格子均分 → 每格高 = (纸面高 − 6×gap) / 7
+       * = 与每行格高完全相等。**两边同源，不再需要人工同步任何数值。**
+       *
+       * ⚠️ 成立前提（改任一条都会错位）：
+       *   ① 每行格等高 —— 由 .hm-slot 的正方形保证
+       *   ② 行间距与这里的 gap 同为 $hm-gap
+       *   ③ .hm-grid 必须是 align-items: stretch（不能用 flex-start） */
+      flex: 1;
       display: flex;
       align-items: center;
       justify-content: center;
     }
-    .hm-wd-cell + .hm-wd-cell { margin-top: $hm-gap; }
     .hm-wd {
       font-size: 20rpx;
       line-height: 1;
@@ -291,21 +305,22 @@ $hm-gap: 8rpx;
   .hm-row + .hm-row { margin-top: $hm-gap; }
 
   .hm-slot {
-    /* v30：40 → 56rpx。
-       格宽 ≈ 38rpx（内容宽 654 − 星期列 32 − 12×gap 8 ÷ 12），格高原 40rpx
-       → 热区只有 **20×20pt**，不到微信建议值 44pt 的一半。这是全站最小的可点目标，
-       而它恰好是「点某天看详情」的唯一入口 —— 误点旁边格子却毫无反馈，是真的难点中。
-
-       为什么不是 88rpx(44pt)：12 周 × 88rpx = 1056rpx，卡片会被撑到近屏高，
-       统计页的日历就变成一个需要滚动才能看完的巨物 —— 那是更大的代价。
-       56rpx(28pt) 是在「密度」与「可点性」之间取的折中：
-       总高 568 → 760rpx（+192rpx ≈ +100px），仍在统计页首屏可接受范围。
-
-       ⚠️ 改这里必须同步改 .hm-wd-cell 的 height（两处靠注释绑定）。 */
-    height: 56rpx;
+    /* ===== v31 修正：格子必须是正方形 =====
+     * 原来写死 height: 56rpx，而宽度由 flex 均分决定
+     * （内容宽 ~574 − 星期列 32 − 11×gap 8，÷12 列 ≈ 37.8rpx）。
+     * 于是实际渲染成 **37.8×56 的竖向长方形**，整张坐标纸像被纵向拉长 48% ——
+     * 网格类 UI 一旦不是正方，立刻显廉价。
+     *
+     * 用 padding-top: 100% 撑正方形（宽度的 100% 作为上内边距）。
+     * ⚠️ 刻意**不用 aspect-ratio**：本项目从未用过它，而它在旧版 iOS WebView /
+     * 低版本安卓内核不支持 —— 一旦不支持，高度会塌成 0，格子直接消失，
+     * 那比"长方形"严重得多。padding-top 百分比方案兼容所有 WebView，零风险。
+     * （百分比 padding 的基准是**包含块宽度**，所以 100% = 正方，这是 CSS 规范行为。）
+     *
+     * 高度由内容撑开，里面的 .hm-tile 用绝对定位铺满。 */
+    height: 0;
+    padding-top: 100%;
     position: relative;
-    display: flex;
-    align-items: stretch;
     transition: transform 0.16s $ease-out, opacity 0.16s $ease-out;
   }
   /* 按压：整格热区收缩，反馈干脆 */
@@ -315,8 +330,16 @@ $hm-gap: 8rpx;
    * 基准态 = 勾线空格（坐标纸的空格）：1rpx 发丝勾边、不填墨。
    * 练过的日子按场次上墨，勾边随墨面一起隐去。 */
   .hm-tile {
-    position: relative;
-    width: 100%;
+    /* v31：.hm-slot 改用 padding-top:100% 撑正方形后，slot 的可用高度
+       全部来自 padding —— 子元素若走正常流会被垫到 padding 之下。
+       所以格必须绝对定位铺满整块热区（inset: 0），这才是 padding 撑高方案的标准配套。
+       这样 .hm-tile 的外框 = 一个正方形，四档墨色、勾线、is-today 墨环、
+       选中放大全部照旧生效。 */
+    position: absolute;
+    left: 0;
+    top: 0;
+    right: 0;
+    bottom: 0;
     display: flex;
     align-items: center;
     justify-content: center;

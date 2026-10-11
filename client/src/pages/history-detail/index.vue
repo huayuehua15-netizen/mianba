@@ -65,7 +65,7 @@
             </template>
           </view>
         </view>
-        <view class="status-tag">
+        <view class="status-tag" :class="detail.status">
           <text class="status-text">{{ statusText(detail.status) }}</text>
         </view>
       </view>
@@ -267,7 +267,15 @@ const sheetLockStyle = computed(() => (delSheetVisible.value ? 'overflow:hidden;
 
 const onDelete = () => { delSheetVisible.value = true }
 
+/* v31 加提交锁：删除是破坏性操作，此前无任何守卫。
+   双击「确认删除」会连发两次 DELETE —— 第一次成功，第二次因记录已不存在
+   而报错，用户会同时看到「已删除」和「删除失败」，**报错与事实相反**。
+   settings 页的清空数据/注销账号已有同款锁（deletingAccount/loggingOut），
+   这里补齐，两处行为一致。 */
+const deleting = ref(false)
 const onDeleteConfirm = async () => {
+  if (deleting.value) return
+  deleting.value = true
   try {
     uni.showLoading({ title: '删除中...', mask: true })
     await deleteInterview(interviewId.value)
@@ -280,6 +288,8 @@ const onDeleteConfirm = async () => {
   } catch (e) {
     uni.hideLoading()
     uni.showToast({ title: e?.message || '删除失败，请重试', icon: 'none' })
+  } finally {
+    deleting.value = false
   }
 }
 
@@ -555,14 +565,55 @@ onReady(() => {
   color: #888888;
 }
 .page-head-meta .dot { color: #C8C8C8; }
+
+/* ===== 状态标识（v31 重做）=====
+ * 原来三态共用一颗纯黑实底胶囊（padding 6rpx 16rpx，扁而局促）。两个问题：
+ *   ① 白页上「黑胶囊 + 大黑字标题 + 下方整张黑材质 resume-card」三块黑叠在一起，
+ *      右下角那颗胶囊像贴在页头的一块重物，且与下方的黑卡抢重量；
+ *   ② 已完成/进行中/已中断长得一模一样，颜色不承担任何语义。
+ * 现在：
+ *   · 进行中 —— 浅填充胶囊 + 墨色呼吸点（唯一带「活」感的状态，且不与下方黑卡抢）
+ *   · 已完成 —— 墨色小字，克制的"归档"感
+ *   · 已中断 —— 灰字，最轻，明确表示这场没走完
+ * 呼吸点只动 transform + opacity（合成层），不引入重绘。 */
 .status-tag {
   flex-shrink: 0;
-  margin-top: 12rpx;
-  padding: 6rpx 16rpx;
-  background: #1A1A1A;
+  margin-top: 14rpx;
+  display: inline-flex;
+  align-items: center;
+  gap: 10rpx;
+  padding: 8rpx 20rpx;
   border-radius: $radius-pill;
+  background: $bg-fill;
 }
-.status-text { font-size: 22rpx; color: #FFFFFF; font-weight: 600; }
+.status-text {
+  font-size: 22rpx;
+  color: $text-2;
+  font-weight: $weight-semibold;
+  line-height: 1;
+}
+/* 进行中：墨点 + 浅填充底。点用伪元素做呼吸，不占 DOM */
+.status-tag.in_progress { background: $bg-fill; }
+.status-tag.in_progress::before {
+  content: '';
+  width: 12rpx;
+  height: 12rpx;
+  border-radius: 50%;
+  background: $ink;
+  flex-shrink: 0;
+  animation: statusBreath 1.6s $ease-smooth infinite;
+}
+.status-tag.in_progress .status-text { color: $ink; }
+@keyframes statusBreath {
+  0%, 100% { transform: scale(1);    opacity: 1; }
+  50%      { transform: scale(0.72); opacity: 0.45; }
+}
+/* 已完成：墨字无底，归档感；不留胶囊底避免与"进行中"混淆 */
+.status-tag.completed { background: transparent; padding-left: 0; padding-right: 0; }
+.status-tag.completed .status-text { color: $ink; }
+/* 已中断：最轻，灰字 */
+.status-tag.interrupted { background: transparent; padding-left: 0; padding-right: 0; }
+.status-tag.interrupted .status-text { color: $text-3; font-weight: $weight-medium; }
 
 /* 进行中：黑材质卡 + 脉冲点，与首页 Hero / resume 同源语言 */
 .resume-card {
@@ -580,17 +631,28 @@ onReady(() => {
 }
 .resume-left { display: flex; align-items: center; gap: 18rpx; }
 .resume-dot {
+  position: relative;
   width: 14rpx;
   height: 14rpx;
   border-radius: 50%;
   background: #FFFFFF;
   flex-shrink: 0;
+}
+/* v31：白点波纹同样移到伪元素（见 interview-card / 首页 / 历史列表的同源修正）。
+   这是黑材质底上的白色波纹，只能用 transform 扩散 —— box-shadow 在深色底上
+   额外多一层合成开销，且 spread 变化会触发重绘。 */
+.resume-dot::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.40);
   animation: pulseDotLight 1.8s $ease-out infinite;
 }
 @keyframes pulseDotLight {
-  0% { box-shadow: 0 0 0 0 rgba(255, 255, 255, 0.40); }
-  70% { box-shadow: 0 0 0 14rpx rgba(255, 255, 255, 0); }
-  100% { box-shadow: 0 0 0 0 rgba(255, 255, 255, 0); }
+  0%   { transform: scale(1);   opacity: 0.7; }
+  70%  { transform: scale(2.4); opacity: 0; }
+  100% { transform: scale(2.4); opacity: 0; }
 }
 .resume-text { font-size: 30rpx; font-weight: 700; color: #FFFFFF; }
 /* v28：文字字符 → 已换成 chevron 图标，尺寸由 width/height 决定（不再是 font-size） */

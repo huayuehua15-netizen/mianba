@@ -105,22 +105,8 @@
     "navigationBarTitleText": "我的面试小屋",
     "navigationBarBackgroundColor": "#FFFFFF",
     "backgroundColor": "#FFFFFF",
-    "usingComponents": {
-      "calendar-heatmap": "/components/calendar-heatmap/calendar-heatmap",
-      "confirm-sheet": "/components/confirm-sheet/confirm-sheet",
-      "day-detail-sheet": "/components/day-detail-sheet/day-detail-sheet",
-      "echart": "/components/echart/echart",
-      "empty-state": "/components/empty-state/empty-state",
-      "interview-card": "/components/interview-card/interview-card",
-      "loading-overlay": "/components/loading-overlay/loading-overlay",
-      "medal-ceremony-host": "/components/medal-ceremony-host/medal-ceremony-host",
-      "medal-detail": "/components/medal-detail/medal-detail",
-      "medal-unlock": "/components/medal-unlock/medal-unlock",
-      "morph-icon": "/components/morph-icon/morph-icon",
-      "score-radar": "/components/score-radar/score-radar",
-      "share-poster": "/components/share-poster/share-poster",
-      "voice-button": "/components/voice-button/voice-button"
-    }
+    "backgroundColorTop": "#FFFFFF",
+    "backgroundTextStyle": "dark"
   },
   "tabBar": {
     "color": "#8C8C8C",

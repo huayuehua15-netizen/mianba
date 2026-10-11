@@ -27,7 +27,15 @@
     </view>
 
     <view class="poster-actions">
-      <button class="pa-btn save" @click="saveToAlbum" hover-class="hover-press">保存到相册</button>
+      <!-- v31：saving 此前是个死变量（定义了、模板从没用），用户点了没有任何反馈，
+           只能靠"相册里有没有多一张图"判断成功。改成 disabled + 文案切换。 -->
+      <button
+        class="pa-btn save"
+        :class="{ busy: saving }"
+        :disabled="saving"
+        @click="saveToAlbum"
+        hover-class="hover-press"
+      >{{ saving ? '保存中…' : '保存到相册' }}</button>
     </view>
   </view>
 </template>
@@ -386,14 +394,37 @@ onUnmounted(() => {
 })
 
 const saveToAlbum = async () => {
+  if (saving.value) return   // 双击守卫：saving 已是现成变量，此前只是没在入口查
   if (!posterImage.value) {
     uni.showToast({ title: '海报生成中，请稍候', icon: 'none' })
     return
   }
-  // 隐私门禁：写相册属隐私接口，走分场景授权说明（首次使用时弹出，用途文案与行为一致）
-  const agreed = await ensurePrivacyAuthorize('poster')
-  if (!agreed) return
+  /* v31：锁必须在**第一个 await 之前**置位。
+   * 原来锁写在 `await ensurePrivacyAuthorize` 之后 —— 而隐私授权弹窗要等用户
+   * 点「同意/拒绝」才 resolve，这中间是可重入窗口：用户连点会并发起多次
+   * ensurePrivacyAuthorize，最终触发多次 saveImageToPhotosAlbum，
+   * 相册里会存下好几张同样的海报。 */
   saving.value = true
+  try {
+    // 隐私门禁：写相册属隐私接口，走分场景授权说明（首次使用时弹出，用途文案与行为一致）
+    const agreed = await ensurePrivacyAuthorize('poster')
+    if (!agreed) {
+      // 用户拒绝：给出明确回应而不是静默 return（否则像"点了没反应"）
+      uni.showToast({ title: '已取消保存', icon: 'none' })
+      saving.value = false
+      return
+    }
+  } catch (e) {
+    // 授权流程自身抛错（非用户拒绝）：必须解锁，否则按钮永久停在"保存中…"
+    saving.value = false
+    uni.showToast({ title: '保存失败，请重试', icon: 'none' })
+    return
+  }
+  /* ⚠️ 解锁必须放在 complete 回调里，不能用 finally ——
+   * uni.saveImageToPhotosAlbum 是**回调式** API，调用后 try 块同步结束，
+   * finally 会立刻执行，导致 saving 在真正保存完成前就被置回 false：
+   * 「保存中…」文案与 :disabled 守卫形同虚设，双击仍能存下多张。
+   * （HEAD 旧实现就是放在 complete 里的，本次重写一度改错，已改回。） */
   uni.saveImageToPhotosAlbum({
     filePath: posterImage.value,
     success: () => uni.showToast({ title: '已保存到相册', icon: 'success' }),
@@ -466,5 +497,15 @@ const saveToAlbum = async () => {
 }
 .pa-btn.save::after {
   border: none;
+}
+/* 保存中：降一档明度并禁止按压反馈，让"正在存"这件事本身成为可读状态。
+   不用 spinner —— 这个操作通常 1s 内结束，加转圈反而显得卡。 */
+.pa-btn.save.busy {
+  background: #4A4A4A;
+  color: rgba(255, 255, 255, 0.75);
+}
+.pa-btn.save.busy.hover-press {
+  opacity: 1;
+  transform: none;
 }
 </style>

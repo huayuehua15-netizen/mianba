@@ -103,12 +103,35 @@ export const currentAudioKey = () => currentKey
  */
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
+/**
+ * 把后端 job 的失败信息转成 Error（v31）
+ * 后端的 job.error 是给用户看的中文文案（字符串），过载标记单独放在 errorCode。
+ * 这里把 errorCode 挂到 Error.code 上，让上层（面试页 onError）能用
+ * isOverloadError 区分「上游人多限流」和「真的坏了」——
+ * 前者要提示"稍后再试/改用文字"，后者才该报错。
+ */
+const makeJobError = (job, fallback = '语音合成失败') => {
+  const err = new Error(job.error || fallback)
+  if (job.errorCode) err.code = job.errorCode
+  return err
+}
+
 export const playTts = async (text, opts = {}) => {
   // 本次播放的代际：stopAudio 会把全局代际打成 -1，循环里据此判断是否已作废。
   // 用局部 gen 快照而非每次读全局，是为了「同一次调用内部状态一致」。
   playGeneration++
   const gen = playGeneration
   const cancelled = () => gen !== playGeneration || (opts.isCancelled && opts.isCancelled())
+
+  /* v31 安全阀：两个轮询 while（等首段 / 等分段）必须有总时长上限。
+   * 旧版 textToSpeech（:194）有 60 次上限 = 30s，而升级后的 playTts
+   * 把这个上限丢了 —— 后端 job 若既不 done 也不带 error（合成卡死、
+   * 网关半开），这里就会每 500ms 无限打一次 /tts/job/:id，
+   * 直到用户离开面试页触发 stopAudio 才跳出：白白打满服务端 CPU 与带宽，
+   * 用户侧表现为「播报按钮一直转圈」。
+   * 取 45s：长题面的多段合成需要比旧版 30s 更宽，但仍是硬上限。 */
+  const deadline = Date.now() + (opts.maxWait || 45000)
+  const expired = () => Date.now() > deadline
 
   // 创建（或复用）合成 job；后端重启会丢内存 job，轮询 404 时自动重建一次
   const openJob = async () => {
@@ -125,7 +148,18 @@ export const playTts = async (text, opts = {}) => {
     if (!job.jobId) return job
     try {
       const j = await pollTtsJob(job.jobId)
-      job = { jobId: job.jobId, urls: j.urls || [], done: !!j.done, error: j.error }
+      /* v31：error_code 必须一起取回来。
+       * 后端在 job 失败时返回 { error: '中文文案', error_code: 'UPSTREAM_OVERLOAD' | null }，
+       * 而 error 是**字符串**（保留它是为了兼容下方 `new Error(job.error)` 的用法）。
+       * 若这里只取 error，过载标记就断在传输层，调用方无法区分
+       * 「上游人多限流」和「真的坏了」—— 两者给用户的提示应该完全不同。 */
+      job = {
+        jobId: job.jobId,
+        urls: j.urls || [],
+        done: !!j.done,
+        error: j.error,
+        errorCode: j.error_code || null
+      }
     } catch (e) {
       // 404 = 后端重启导致 job 丢失 → 重建一次（否则永久卡在轮询里无声无息）
       const notFound = e?.code === 'TTS_JOB_NOT_FOUND' || e?.statusCode === 404
@@ -139,8 +173,9 @@ export const playTts = async (text, opts = {}) => {
   await fetchState()
   while (!job.urls[0]) {
     if (cancelled()) { stopAudio(); return }
+    if (expired()) { stopAudio(); throw new Error('语音合成超时，请稍后重试') }
     if (job.done) {
-      throw new Error(job.error || 'TTS 首段缺失')
+      throw makeJobError(job, 'TTS 首段缺失')
     }
     await sleep(500)
     await fetchState()
@@ -152,11 +187,13 @@ export const playTts = async (text, opts = {}) => {
     if (cancelled()) { stopAudio(); return }
     while (!job.urls[i]) {
       if (job.done) {
-        if (job.error) throw new Error(job.error)
+        if (job.error) throw makeJobError(job)
         if (typeof opts.onEnded === 'function') opts.onEnded()
         return
       }
       if (cancelled()) { stopAudio(); return }
+      // 同上：同样必须有上限，否则分段轮询也是无限循环
+      if (expired()) { stopAudio(); throw new Error('语音合成超时，请稍后重试') }
       await sleep(500)
       await fetchState()
     }

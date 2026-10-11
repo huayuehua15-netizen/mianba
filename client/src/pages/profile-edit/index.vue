@@ -42,6 +42,11 @@
             placeholder="请输入昵称"
             maxlength="20"
             placeholder-class="field-ph"
+            confirm-type="done"
+            :show-confirm-bar="false"
+            :adjust-position="true"
+            :cursor-spacing="48"
+            @confirm="handleSave"
           />
         </view>
 
@@ -57,8 +62,10 @@
             maxlength="200"
             auto-height
             :show-confirm-bar="false"
+            :adjust-position="true"
             :cursor-spacing="32"
             placeholder-class="field-ph"
+            @confirm="handleSave"
           />
           <text class="field-hint">这段文字也会作为你的个性签名，展示在「我的」页</text>
         </view>
@@ -136,8 +143,14 @@
 
     <!-- ===== 底部主行动条 =====
          保存是本页唯一的动作，原来只是导航栏一行弱文字，权重还不如一个 chip。
-         提到整宽 sticky 黑键 + 完成度反馈，页面主行动才成立；脏检查驱动按钮态。 -->
-    <view class="save-bar">
+         提到整宽 sticky 黑键 + 完成度反馈，页面主行动才成立；脏检查驱动按钮态。
+
+         v31 键盘避让：save-bar 是 position:fixed; bottom:0，实高约 139px，
+         而 iOS 键盘 291px / Android 220px —— 键盘弹起时整条会被盖住，
+         用户既看不到「已完善 x/y」也点不到保存，只能先收键盘。
+         用 keyboardHeight 把整条抬到键盘上沿（wx.onKeyboardHeightChange，
+         基础库 2.7.0+；不返回 transform，纯 bottom 位移，不触发重绘）。 -->
+    <view class="save-bar" :style="saveBarStyle">
       <view class="save-meta">
         <text class="save-meta-text" :class="{ done: completion.done === completion.total }">
           {{ completion.done === completion.total ? '资料已完善' : `已完善 ${completion.done} / ${completion.total} 项` }}
@@ -236,7 +249,7 @@
 
 <script setup>
 import { ref, computed, onMounted } from 'vue'
-import { onBackPress } from '@dcloudio/uni-app'
+import { onBackPress, onUnload } from '@dcloudio/uni-app'
 import { useUserStore } from '@/store/modules/user'
 import { getPositions } from '@/api/position'
 import { ensurePrivacyAuthorize } from '@/utils/privacy'
@@ -263,17 +276,56 @@ const avatarError = ref(false)
 const avatarChanged = ref(false)
 const saving = ref(false)
 
+/* ===== v31 键盘避让 =====
+ * 本页底部保存条是 fixed; bottom:0 且实高约 139px，iOS 键盘 291px /
+ * Android 220px —— 键盘弹起时它整条落在键盘下方，用户既看不到
+ * 「已完善 x/y」也点不到保存，只能先收键盘再点，是明显的防挫败断点。
+ * 这里监听键盘高度，把保存条抬到键盘上沿。
+ * 为什么用 bottom 而不是 transform：纯位移不触发布局/重绘，代价最小。
+ * 为什么保留 @confirm="handleSave"：即使某些机型 onKeyboardHeightChange
+ * 不回调，键盘「完成」键仍是一条可达的保存路径（昵称与简介两处都接了）。 */
+const keyboardHeight = ref(0)
+const saveBarStyle = computed(() =>
+  keyboardHeight.value > 0 ? { bottom: keyboardHeight.value + 'px' } : {}
+)
+
 const avatarLetter = computed(() => {
   const n = nickname.value || ''
   return n ? n.trim().charAt(0).toUpperCase() : '我'
 })
-const effectiveAvatar = computed(() => ((avatarError.value || !avatarUrl.value) ? '' : avatarUrl.value))
+
+/* ===== v31 头像 base64 移出响应式 =====
+ * 原来的做法：740KB 的 `data:image/jpeg;base64,...` 直接存进 `avatarUrl`（一个 ref），
+ * 而 `avatarUrl` 被头像 <image :src> 与 `completion` 计算属性读着。
+ * 后果有两个，都不是"性能可以忍"级别：
+ *   ① 用户在下面改昵称/简介时，改动会触发依赖 avatarUrl 的重算，
+ *      于是那张 base64 又被 setData 推一遍 —— 每次按键都可能重发几百 KB；
+ *   ② base64 与普通字段混在同一棵响应式树里，devtools 与任何遍历
+ *      （如 `$reset`、JSON 序列化）都会把它当普通值处理。
+ *
+ * 改成：**响应式里只放预览用的本地临时路径**（几十字节），
+ * 真正的 base64 存进模块级普通变量 `avatarBase64Raw`（非响应式，不参与 setData）。
+ * 保存时再拼接进 payload —— 那一刻才需要它，一次性使用。 */
+let avatarBase64Raw = ''
+/** 预览源：本地临时路径优先（选图后立刻可见），否则用已存的 base64 */
+const avatarPreview = ref('')
+const effectiveAvatar = computed(() => {
+  if (avatarError.value) return ''
+  return avatarPreview.value || avatarUrl.value || ''
+})
+/** 初始化：已有头像时，base64 直接进非响应式变量，预览留空走 avatarUrl */
+if (avatarUrl.value && avatarUrl.value.startsWith('data:')) {
+  avatarBase64Raw = avatarUrl.value
+}
 
 /* ===== 完成度：让表单「活」起来 =====
    5 项都是页面已有字段，不新增任何输入。填满时进度条到头、文案转正反馈。 */
 const completion = computed(() => {
   const items = [
-    !!avatarUrl.value,
+    // v31：读 effectiveAvatar（= 新预览 || 旧 base64）而非 avatarUrl —— 
+    // 新选的图只写 avatarPreview / avatarBase64Raw，不再写 avatarUrl，
+    // 若这里还读 avatarUrl，用户新选头像后完成度不会更新。
+    !!effectiveAvatar.value,
     !!nickname.value.trim(),
     !!bio.value.trim(),
     !!educationStage.value,
@@ -311,8 +363,9 @@ const loadError = ref(false)
 const sheetVisible = ref(false)
 const draftIds = ref([])
 
-/* 分类兜底：接口失败时也至少有完整分类可点（与 interview-config 同一套） */
-const FALLBACK_CATEGORIES = ['全部', '技术', '产品', '运营', '市场', '专升本专业', '考研专业']
+/* 分类兜底：接口失败时也至少有分类可点（与 interview-config 同一套）。
+ * v31：补「设计」「职能」，与扩到 8 大类的岗位库保持一致。 */
+const FALLBACK_CATEGORIES = ['全部', '技术', '产品', '设计', '运营', '市场', '职能', '专升本专业', '考研专业']
 
 const sheetPositions = computed(() => {
   if (sheetCategory.value === '全部') return allPositions.value
@@ -428,7 +481,7 @@ const chooseAvatar = async () => {
       })
       // #endif
       // #ifndef MP-WEIXIN
-      avatarUrl.value = tempPath
+      avatarPreview.value = tempPath
       avatarChanged.value = true
       // #endif
     },
@@ -452,8 +505,8 @@ const chooseAvatar = async () => {
   })
 }
 
-/* 把图片文件读成 data:image/jpeg;base64;... 赋给 avatarUrl。
- * 读失败时直接退到原路径（image 组件可直接渲染本地路径）。 */
+/* 把图片文件读成 data:image/jpeg;base64,... 存入**非响应式**的 avatarBase64Raw，
+ * 同时用本地路径做预览。读失败时直接退到原路径（image 组件可直接渲染本地路径）。 */
 const readAsBase64 = (filePath) => {
   uni.getFileSystemManager().readFile({
     filePath,
@@ -470,7 +523,10 @@ const readAsBase64 = (filePath) => {
         uni.showToast({ title: '图片过大，请换一张或裁剪后再试', icon: 'none' })
         return
       }
-      avatarUrl.value = `data:image/jpeg;base64,${fsRes.data}`
+      avatarBase64Raw = `data:image/jpeg;base64,${fsRes.data}`
+      // 预览改用本地临时路径（filePath 即压缩后/原图路径，几十字节），
+      // 不把 740KB base64 推进 setData —— 用户随后改昵称时也不会重发它
+      avatarPreview.value = filePath || ''
       avatarError.value = false
       avatarChanged.value = true
     },
@@ -502,7 +558,8 @@ const handleSave = async () => {
       education_stage: educationStage.value,
       target_positions: [...selectedIds.value]
     }
-    if (avatarChanged.value) payload.avatar_url = avatarUrl.value
+    // base64 现在存于非响应式变量（见 avatarBase64Raw 的说明），保存时才取用
+    if (avatarChanged.value && avatarBase64Raw) payload.avatar_url = avatarBase64Raw
 
     await userStore.saveProfile(payload)
     // 保存成功后把新状态重为基线：按钮回到「保存」灰显态，用户清楚知道没有待提交的改动了
@@ -511,6 +568,10 @@ const handleSave = async () => {
     snapshot.educationStage = educationStage.value
     snapshot.ids = [...selectedIds.value].join(',')
     avatarChanged.value = false
+    // 保存成功后 store 里已是新的 base64，把本地预览切回走 avatarUrl，
+    // 避免继续持有那个已失效的临时文件路径
+    avatarUrl.value = avatarBase64Raw
+    avatarPreview.value = ''
     uni.showToast({ title: '已保存', icon: 'success' })
     setTimeout(() => uni.navigateBack(), 600)
   } catch (e) {
@@ -544,6 +605,17 @@ const navBarStyle = computed(() => ({
 onMounted(() => {
   // 进页面就把岗位拉好，点「选择岗位」时不用等
   loadPositions()
+
+  /* v31 键盘高度监听：把底部保存条抬到键盘上沿。
+     必须 onMounted 注册、onUnload 注销 —— 组件内直接调 wx.onKeyboardHeightChange
+     在页面销毁后仍会回调，会把已离开的页面的 bottom 一直改。 */
+  // #ifdef MP-WEIXIN
+  if (typeof wx.onKeyboardHeightChange === 'function') {
+    wx.onKeyboardHeightChange((res) => {
+      keyboardHeight.value = res && res.height ? res.height : 0
+    })
+  }
+  // #endif
 })
 
 /* v30：几何初始化提到模块级 —— 必须**首帧就是真值**。
@@ -551,6 +623,13 @@ onMounted(() => {
    整页"跳一下"，并在转场时留下错位残影（首页那个 bug 的同族问题）。
    面试页的注释早写明这条规则，这里与它对齐。 */
 initNavMetrics()
+
+/* v31：注销键盘监听，避免页面销毁后回调继续改 bottom */
+onUnload(() => {
+  // #ifdef MP-WEIXIN
+  if (typeof wx.offKeyboardHeightChange === 'function') wx.offKeyboardHeightChange()
+  // #endif
+})
 </script>
 
 <style lang="scss" scoped>

@@ -38,7 +38,7 @@
             <view class="group-line"></view>
           </view>
           <view class="menu-list">
-            <view class="menu-item column">
+            <view hover-class="hover-press" class="menu-item column">
               <view class="row-lead">
                 <view class="row-icon"><image class="row-icon-img" :src="ICONS.type" mode="aspectFit" /></view>
                 <view class="menu-text-wrap">
@@ -75,7 +75,7 @@
             <view class="group-line"></view>
           </view>
           <view class="menu-list">
-            <view class="menu-item">
+            <view hover-class="hover-press" class="menu-item">
               <view class="row-icon"><image class="row-icon-img" :src="ICONS.volume" mode="aspectFit" /></view>
               <view class="menu-text-wrap">
                 <text class="menu-text">自动播报题目</text>
@@ -83,7 +83,7 @@
               </view>
               <switch :checked="voiceBroadcast" @change="onSwitchVoice" :color="accentColor" />
             </view>
-            <view class="menu-item">
+            <view hover-class="hover-press" class="menu-item">
               <view class="row-icon"><image class="row-icon-img" :src="ICONS.smartphone" mode="aspectFit" /></view>
               <view class="menu-text-wrap">
                 <text class="menu-text">震动反馈</text>
@@ -91,7 +91,7 @@
               </view>
               <switch :checked="haptic" @change="onSwitchHaptic" :color="accentColor" />
             </view>
-            <view class="menu-item">
+            <view hover-class="hover-press" class="menu-item">
               <view class="row-icon"><image class="row-icon-img" :src="ICONS['bookmark']" mode="aspectFit" /></view>
               <view class="menu-text-wrap">
                 <text class="menu-text">保留面试进度</text>
@@ -110,7 +110,7 @@
             <view class="group-line"></view>
           </view>
           <view class="menu-list">
-            <view class="menu-item" @click="showDataVisibility">
+            <view hover-class="hover-press" class="menu-item" @click="showDataVisibility">
               <view class="row-icon"><image class="row-icon-img" :src="ICONS.eye" mode="aspectFit" /></view>
               <view class="menu-text-wrap">
                 <text class="menu-text">数据可见性</text>
@@ -118,7 +118,7 @@
               </view>
               <text class="menu-extra-text">仅本人</text>
             </view>
-            <view class="menu-item" @click="clearCache">
+            <view hover-class="hover-press" class="menu-item" @click="clearCache">
               <view class="row-icon"><image class="row-icon-img" :src="ICONS.database" mode="aspectFit" /></view>
               <view class="menu-text-wrap">
                 <text class="menu-text">存储与缓存</text>
@@ -126,7 +126,7 @@
               </view>
               <image class="menu-arrow" :src="ICONS['chevron-right-ash']" mode="aspectFit" />
             </view>
-            <view class="menu-item" @click="goPrivacy">
+            <view hover-class="hover-press" class="menu-item" @click="goPrivacy">
               <view class="row-icon"><image class="row-icon-img" :src="ICONS.shield" mode="aspectFit" /></view>
               <view class="menu-text-wrap">
                 <text class="menu-text">隐私政策</text>
@@ -134,7 +134,7 @@
               </view>
               <image class="menu-arrow" :src="ICONS['chevron-right-ash']" mode="aspectFit" />
             </view>
-            <view class="menu-item" @click="goAgreement">
+            <view hover-class="hover-press" class="menu-item" @click="goAgreement">
               <view class="row-icon"><image class="row-icon-img" :src="ICONS['file-text-2']" mode="aspectFit" /></view>
               <view class="menu-text-wrap">
                 <text class="menu-text">用户协议</text>
@@ -142,7 +142,7 @@
               </view>
               <image class="menu-arrow" :src="ICONS['chevron-right-ash']" mode="aspectFit" />
             </view>
-            <view class="menu-item danger-item" @click="onClearMyData">
+            <view hover-class="hover-press" class="menu-item danger-item" @click="onClearMyData">
               <view class="row-icon"><image class="row-icon-img" :src="ICONS.trash" mode="aspectFit" /></view>
               <view class="menu-text-wrap">
                 <text class="menu-text danger">清空我的数据</text>
@@ -150,7 +150,7 @@
               </view>
               <image class="menu-arrow" :src="ICONS['chevron-right-ash']" mode="aspectFit" />
             </view>
-            <view class="menu-item danger-item" @click="onAccountDelete">
+            <view hover-class="hover-press" class="menu-item danger-item" @click="onAccountDelete">
               <view class="row-icon"><image class="row-icon-img" :src="ICONS['man-delete']" mode="aspectFit" /></view>
               <view class="menu-text-wrap">
                 <text class="menu-text danger">注销账号</text>
@@ -169,7 +169,7 @@
             <view class="group-line"></view>
           </view>
           <view class="menu-list">
-            <view class="menu-item" @click="goEditProfile">
+            <view hover-class="hover-press" class="menu-item" @click="goEditProfile">
               <view class="row-icon"><image class="row-icon-img" :src="ICONS.user" mode="aspectFit" /></view>
               <view class="menu-text-wrap">
                 <text class="menu-text">个人资料</text>
@@ -177,7 +177,7 @@
               </view>
               <image class="menu-arrow" :src="ICONS['chevron-right-ash']" mode="aspectFit" />
             </view>
-            <view class="menu-item">
+            <view hover-class="hover-press" class="menu-item">
               <view class="row-icon"><image class="row-icon-img" :src="ICONS['log-in']" mode="aspectFit" /></view>
               <view class="menu-text-wrap">
                 <text class="menu-text">登录方式</text>
@@ -185,7 +185,7 @@
               </view>
               <text class="menu-extra-text">{{ userStore.isLoggedIn ? '已登录' : '未登录' }}</text>
             </view>
-            <view class="menu-item" @click="onResetSettings">
+            <view hover-class="hover-press" class="menu-item" @click="onResetSettings">
               <view class="row-icon"><image class="row-icon-img" :src="ICONS['rotate-ccw']" mode="aspectFit" /></view>
               <view class="menu-text-wrap">
                 <text class="menu-text">恢复默认设置</text>
@@ -204,7 +204,7 @@
             <view class="group-line"></view>
           </view>
           <view class="menu-list">
-            <view class="menu-item" @click="goHelp">
+            <view hover-class="hover-press" class="menu-item" @click="goHelp">
               <view class="row-icon"><image class="row-icon-img" :src="ICONS['help-circle']" mode="aspectFit" /></view>
               <view class="menu-text-wrap">
                 <text class="menu-text">帮助与反馈</text>
@@ -212,7 +212,7 @@
               </view>
               <image class="menu-arrow" :src="ICONS['chevron-right-ash']" mode="aspectFit" />
             </view>
-            <view class="menu-item" @click="checkUpdate">
+            <view hover-class="hover-press" class="menu-item" @click="checkUpdate">
               <view class="row-icon"><image class="row-icon-img" :src="ICONS['refresh-cw']" mode="aspectFit" /></view>
               <view class="menu-text-wrap">
                 <text class="menu-text">检查更新</text>
@@ -225,7 +225,7 @@
         </view>
 
         <!-- 退出登录 -->
-        <view class="logout-card" @click="onLogout" v-if="userStore.isLoggedIn">
+        <view hover-class="hover-press" class="logout-card" @click="onLogout" v-if="userStore.isLoggedIn">
           <image class="logout-icon" :src="ICONS['log-out']" mode="aspectFit" />
           <text class="logout-text">退出登录</text>
         </view>
@@ -756,8 +756,10 @@ initNavMetrics()
   border-bottom: 1rpx solid #EBEBEB;
 }
 .menu-item:last-child { border-bottom: none; }
-/* 按压并入全局刻度（原 0.6 野生值）；保留底色变化作 iOS 式行反馈 */
-.menu-item:active { opacity: $press-opacity; background: #FAFAFA; }
+/* v31：删掉 .menu-item:active —— 微信小程序 WXSS **不支持 :active 伪类**，
+   这条规则真机永不匹配，15 个菜单项此前是"零按压反馈"。
+   已全部改挂 hover-class="hover-press"（hover-press 自带 opacity+scale 与 transition），
+   底色变化由 .hover-press 的 opacity 自然带出，视觉等价。 */
 .menu-item.column { flex-direction: column; align-items: stretch; }
 
 .row-lead { display: flex; align-items: center; }
@@ -824,7 +826,7 @@ initNavMetrics()
   gap: 16rpx;
   border: 1rpx solid #EBEBEB;
 }
-.logout-card:active { opacity: $press-opacity; transform: scale($press-scale); background: $bg-fill; }
+/* v31：同 .menu-item —— :active 在小程序不生效，已改挂 hover-class="hover-press" */
 .logout-icon { width: 36rpx; height: 36rpx; }
 .logout-text {
   font-size: 28rpx;

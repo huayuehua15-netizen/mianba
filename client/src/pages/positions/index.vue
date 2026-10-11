@@ -109,12 +109,46 @@ const category = ref('全部')
 const list = ref([])
 const loading = ref(true)
 const loadError = ref(false)
-const categories = ['全部', '技术', '产品', '运营', '市场', '专升本专业', '考研专业']
+
+/* ===== v31：分类列表改为从数据推导 =====
+ * 原来硬编码 ['全部','技术','产品','运营','市场','专升本专业','考研专业'] ——
+ * 岗位库新增「设计」「职能」两个分类后，这两类岗位能查到、但**页签里点不到**，
+ * 用户只能靠搜索发现，等于白扩。
+ * 现在从接口返回的数据里聚合并去重，并按下面这个优先级排序
+ * （固定的展示顺序比"按出现先后"稳定，避免分类顺序随机跳动）。
+ * 以后再新增分类，前端零改动。 */
+const CATEGORY_ORDER = ['技术', '产品', '设计', '运营', '市场', '职能', '专升本专业', '考研专业', '其他']
+const categories = computed(() => {
+  const seen = new Set(allCategories.value)
+  const ordered = CATEGORY_ORDER.filter((c) => seen.has(c))
+  // 兜底：接口里出现了未登记的新分类，也要能点（排在已知分类之后）
+  const rest = [...seen].filter((c) => !CATEGORY_ORDER.includes(c)).sort()
+  return ['全部', ...ordered, ...rest]
+})
 
 /* 题量合计：纯展示用，给「这个库有多大」一个具体体感 */
 const totalQuestions = computed(() =>
   list.value.reduce((sum, p) => sum + (Number(p.question_count) || 0), 0)
 )
+
+/* 分类页签的来源必须与 list 解耦：
+   list 是"当前筛选结果"，若拿它推导分类，用户切到「技术」后其他分类页签就会消失，
+   再也切不回去。所以单独存一份 allCategories，只在首次进入时拉一次全量。 */
+const allCategories = ref([])
+let catLoaded = false
+const loadCategories = async () => {
+  if (catLoaded) return
+  catLoaded = true
+  try {
+    const all = await getPositions({}) || []
+    const seen = new Set()
+    for (const p of all) if (p && p.category) seen.add(p.category)
+    allCategories.value = [...seen]
+  } catch (e) {
+    // 拉失败不阻塞页面：页签退化为只有「全部」，用户仍可搜索
+    catLoaded = false
+  }
+}
 
 let inputTimer = null
 const onInput = () => {
@@ -123,20 +157,34 @@ const onInput = () => {
 }
 const clearKeyword = () => { keyword.value = ''; loadData() }
 
+/* v31 竞态修复：请求序号。
+   搜索有 300ms 防抖，且 loadData 还可能被 selectCategory 并发触发，
+   于是会出现「A 请求后发、B 请求先发」的乱序 —— 旧实现直接
+   `list.value = await getPositions(...)`，A 若晚于 B 返回就会把
+   较旧的搜索结果覆盖到界面上。
+   用户可感知的症状：输入 "ab" 却显示 "a" 的搜索结果。
+   修法：每次调用领一个递增序号，回来时若自己已不是最新一次，直接丢弃。
+   （不选 abort 的原因：uni.request 的返回值此前没被保存，全项目无从取消；
+     序号校验已能杜绝"旧数据覆盖新数据"这个真正的危害，实现也最简单。） */
+let loadSeq = 0
 const loadData = async () => {
   if (inputTimer) { clearTimeout(inputTimer); inputTimer = null }
+  const my = ++loadSeq
   try {
     loading.value = true
     loadError.value = false
     const params = {}
     if (keyword.value.trim()) params.keyword = keyword.value.trim()
     if (category.value && category.value !== '全部') params.category = category.value
-    list.value = await getPositions(params) || []
+    const data = await getPositions(params) || []
+    if (my !== loadSeq) return   // 已有更新的请求在飞，丢弃本次结果
+    list.value = data
   } catch (e) {
+    if (my !== loadSeq) return   // 同理：过期失败不该把界面打成错误态
     loadError.value = true
     list.value = []
   } finally {
-    loading.value = false
+    if (my === loadSeq) loading.value = false
   }
 }
 
@@ -178,7 +226,13 @@ const selectPosition = (pos) => {
   uni.redirectTo({ url: `/pages/interview-config/index?position_name=${encodeURIComponent(pos.name)}` })
 }
 
-onMounted(loadData)
+onMounted(() => {
+  loadData()
+  /* 分类页签单独拉一次全量（v31）：与 loadData 并行，不阻塞首屏岗位列表。
+     注意这里**不能**等 loadData 完成再推导分类 —— loadData 返回的是
+     带 category 筛选的结果，用它会漏掉其他分类（详见 allCategories 的说明）。 */
+  loadCategories()
+})
 onUnmounted(() => { if (inputTimer) clearTimeout(inputTimer) })
 </script>
 
@@ -277,7 +331,6 @@ onUnmounted(() => { if (inputTimer) clearTimeout(inputTimer) })
 /* 分类 chip：选中态由全局 .chip.active 提供（黑底白字），
  * 本页只补一个「按下回弹」的触感，让横滑选择有按下去的实感 */
 .chip { flex-shrink: 0; }
-.chip:active { opacity: $press-opacity; transform: scale($press-scale); }
 
 /* 岗位列表 */
 .position-list {

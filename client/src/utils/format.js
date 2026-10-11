@@ -52,8 +52,10 @@ export const scoreToGrade = (score) => {
  * 语义色仅限 $success/$warning/$danger 三档状态用途。一旦有人 import 它，
  * 页面上会立刻出现一块破坏色板的彩色。
  *
- * 现状：**零可达引用**。唯一调用方是 components/score-circle/score-circle.vue，
- * 而该组件未在 pages.json 注册、全项目无有效引用（§0.44 已判定为死代码）。
+ * 现状：**零可达引用**。唯一调用方曾是 score-circle 组件，
+ * 而报告页的分数早已改用 hero 黑材质卡 + useCountUp 滚动（见 pages/report/index.vue），
+ * 该组件在 v31 已彻底删除。现存的几处提及（如 echart.vue 的注释）只是
+ * 在引用一段**已不存在的历史实现**，不是活的依赖。
  *
  * 为什么保留函数而不是删除：删文件/删导出属于功能决策，不在本轮范围。
  * 但**必须让"误用它"变得不可能**——所以改为返回单色刻度值。

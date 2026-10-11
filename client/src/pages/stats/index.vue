@@ -456,13 +456,19 @@ const bestRecent = computed(() => {
 })
 
 /* ===== 数字滚动：数据回来后从 0 缓动到真值，给「加载完成」的反馈 =====
- * 非数字（'—'）直接透传，不会出现「— 在跳」的怪象。 */
+ * 非数字（'—'）直接透传，不会出现「— 在跳」的怪象。
+ *
+ * v31：本页一次挂 5 个 useCountUp（下方 day-detail-sheet 里还有 2 个），
+ * 以前全部无错峰同帧启动、且各自 60fps 逐帧 setData → 峰值 300+ 次/秒，
+ * 低端安卓机上卡片肉眼可见地抽搐。
+ * 现在统一 fps=32（30fps，数字滚动观感无损）+ delay 逐项错开 90ms：
+ * 既把 setData 砍到约 1/4，又让「数据逐项到位」比五处同时抽动更像加载完成。 */
 const avgCount = useCountUp(computed(() => (avgScore.value === null ? '—' : avgScore.value)), {
-  duration: 1000, decimals: 1
+  duration: 1000, decimals: 1, fps: 32, delay: 0
 })
-const interviewCount = useCountUp(computed(() => stats.value?.total_interviews || 0), { duration: 900 })
-const questionCount = useCountUp(computed(() => stats.value?.total_questions_answered || 0), { duration: 900 })
-const streakCount = useCountUp(computed(() => stats.value?.streak_days || 0), { duration: 900 })
+const interviewCount = useCountUp(computed(() => stats.value?.total_interviews || 0), { duration: 900, fps: 32, delay: 90 })
+const questionCount = useCountUp(computed(() => stats.value?.total_questions_answered || 0), { duration: 900, fps: 32, delay: 180 })
+const streakCount = useCountUp(computed(() => stats.value?.streak_days || 0), { duration: 900, fps: 32, delay: 270 })
 
 /* 练习时长：不足 1 小时显示分钟。
    原来是 Math.round(minutes / 60)，练 20 分钟会显示「0 小时」，像功能坏了。 */
@@ -477,7 +483,9 @@ const practiceInfo = computed(() => {
 // decimals 传函数：分钟/小时的小数位不同，跟着单位一起切
 const practiceNum = useCountUp(computed(() => practiceInfo.value.value), {
   duration: 900,
-  decimals: () => practiceInfo.value.decimals
+  decimals: () => practiceInfo.value.decimals,
+  fps: 32,
+  delay: 360   // 接在 4 个之后错开，本页 5 个数字共铺开 360ms
 })
 
 /* 进度条从 0 滚到当前分位，给一个「数据加载完成」的反馈。

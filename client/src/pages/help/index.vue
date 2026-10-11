@@ -46,7 +46,7 @@
           <view class="group-line"></view>
         </view>
         <view class="faq-list">
-          <view v-for="(item, idx) in faqs" :key="idx" class="faq-item" :class="{ 'is-open': openIdx === idx }" @click="toggle(idx)">
+          <view v-for="(item, idx) in faqs" :key="idx" class="faq-item" hover-class="hover-press" :class="{ 'is-open': openIdx === idx }" @click="toggle(idx)">
             <view class="faq-q">
               <!-- 序号：mono 编号，把问题列表排成「目录」 -->
               <text class="faq-q-index">{{ String(idx + 1).padStart(2, '0') }}</text>
@@ -96,6 +96,10 @@
 <script setup>
 import { ref, computed } from 'vue'
 import { ICONS } from '@/utils/svg-icons'
+// 显式引入：模板直接用了 <morph-icon>，原先靠 pages.json 的 globalStyle.usingComponents
+// 才能工作。全局注册块已删除（14 个组件被注入全部 12 个页面，约 121KB 源码），
+// 补 import 后由组件自身注册，行为不变且不再拖累其它 11 个页面。
+import MorphIcon from '@/components/morph-icon/morph-icon.vue'
 
 const openIdx = ref(-1)
 const toggle = (idx) => { openIdx.value = openIdx.value === idx ? -1 : idx }
@@ -234,7 +238,6 @@ const navBarStyle = computed(() => ({
 .qa-item:first-child { border-radius: $radius-xl $radius-xl 0 0; }
 .qa-item:last-child { border-bottom: none; border-radius: 0 0 $radius-xl $radius-xl; }
 .qa-item::after { border: none; }
-.qa-item:active { opacity: $press-opacity; background: #FAFAFA; }
 /* 图标块：黑材质托座 + 白色图标，与全站深色点睛语言一致 */
 .qa-icon {
   width: 80rpx;
@@ -291,7 +294,6 @@ const navBarStyle = computed(() => ({
 }
 .faq-item:first-child { border-radius: $radius-xl $radius-xl 0 0; }
 .faq-item:last-child { border-bottom: none; border-radius: 0 0 $radius-xl $radius-xl; }
-.faq-item:active { opacity: $press-opacity; }
 /* 展开项：整行底色微沉，状态变化可被余光感知 */
 .faq-item.is-open { background: #FAFAFA; }
 

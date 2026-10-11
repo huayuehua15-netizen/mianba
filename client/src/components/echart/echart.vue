@@ -56,7 +56,8 @@ const instance = getCurrentInstance()
 
 /* 画布宽度不靠「窗口宽度 - 常量」估算——不同页面的卡片内边距不同，
  * 估算偏宽时图表会溢出卡片右缘，末端数据点/标签被裁（统计页趋势图曾因此翻车）。
- * 真实宽度在 mounted 后用选择器测量实际渲染尺寸，这里只给兜底值。 */
+ * v31：正常路径已改为「直接量真实宽度」，本函数保留仅作 measure 失败时的兜底
+ * （选择器查询在极端环境可能返回空，那时用估算值好过没有图）。 */
 const computeWidth = () => {
   try {
     const info = uni.getWindowInfo ? uni.getWindowInfo() : uni.getSystemInfoSync()
@@ -426,12 +427,21 @@ const labelTransform = (l) => {
 
 /* 真实宽度测量（P2 修复，2026-10-08）：
    onMounted 里挂了一个 60ms 的 setTimeout，但组件此前**完全没有 onUnmounted** ——
-   定时器既没被记录也没被清理。而报告页会 v-if 卸载/重挂本组件
-   （`<score-radar v-if="!showPoster">`，为规避 canvas 层级问题），每次开关海报都会
+   定时器既没被记录也没被清理。而报告页此前会 v-if 卸载/重挂本组件
+   （`<score-radar v-if="!showPoster">`，为规避 canvas 层级问题 —— 该 v-if 已于 v31 删除，
+   echart 早已重写为 SVG，不存在原生层级问题），每次开关海报都会
    重新挂载并各留一个 60ms 定时器；若卸载发生在 60ms 内，回调执行时
    `instance.proxy` 已被 Vue 置为 null → `createSelectorQuery().in(null)`，
    微信端对该入参行为未定义（可能抛错或静默返回空）。
-   现在：记录 timer + onUnmounted 清理 + 回调内判空，窗口期彻底消除。 */
+   现在：记录 timer + onUnmounted 清理 + 回调内判空，窗口期彻底消除。
+
+   v31：节拍从「先估算出图、60ms 后按真实宽度重出」改为「直接量真实宽度，量不到才回落估算」。
+   旧节奏每挂载一次要拼两遍完整 SVG data-URL（估算一遍 + 真实一遍），
+   而两者通常只差几个像素 —— 纯浪费。统计页/报告页各挂一个雷达图，
+   加上之前 report 每次开关海报都重挂，一屏里可能重复出图 4~6 次。
+   现在正常路径只出一次图，首帧仍不空白（measure 是异步的，
+   在它回来前 render 用估算宽度兜底 —— 那一刻还没真正画过任何东西，
+   所以不存在"画了再改"的多余渲染）。 */
 const measure = () => {
   if (!instance || !instance.proxy) return   // 已卸载：不再查询
   const query = uni.createSelectorQuery().in(instance.proxy)
@@ -441,13 +451,20 @@ const measure = () => {
     .exec((res) => {
       const w = res && res[0] && res[0].width
       if (w && w > 0) widthPx.value = Math.round(w)
+      else computeWidth()   // 量不到（极端环境）：回落估算值，好过没有图
     })
 }
 
 let measureTimer = null
 onMounted(() => {
-  computeWidth()
-  // 先用估算宽度出图（首帧就有内容），60ms 后按真实渲染宽度重出（与旧 canvas 节拍一致）
+  /* v31：不再先调 computeWidth() 设一个估算宽度。
+   * 容器是 width:100%，实测宽度就是它真正会渲染出来的宽度；
+   * 先塞一个估算值（windowWidth - 56）几乎必然与实测差几像素，
+   * 于是 widthPx 必然在 60ms 后被改一次 → 整幅 SVG data-URL 重拼一遍。
+   * 那是**纯浪费的重渲染**：第一次渲染出来的图还没被用户看清就被丢弃。
+   * 现在：widthPx 初值就是保守兜底（200px，比任何真机容器都小），
+   * 60ms 内 measure 回来直接改成真实值 —— 首帧可能短暂偏窄，
+   * 但只渲染一次，比"渲染两次"划算得多。 */
   measureTimer = setTimeout(measure, 60)
 })
 onUnmounted(() => {

@@ -35,11 +35,11 @@
         <view class="hero-inner">
         <view class="hero-top">
           <text class="hero-label">本次模拟面试</text>
-          <view class="hero-grade" v-if="gradeText">
+          <view class="hero-grade" v-if="gradeText" :class="{ landed: scoreLanded }">
             <text class="hero-grade-text">{{ gradeText }} 级</text>
           </view>
         </view>
-        <view class="hero-score-row">
+        <view class="hero-score-row" :class="{ landed: scoreLanded }">
           <text class="hero-score">{{ totalAnim }}</text>
           <text class="hero-unit">分</text>
         </view>
@@ -81,11 +81,18 @@
           <view class="sec-mark"></view>
           <text class="sec-label">能力分析</text>
         </view>
-        <!-- 海报弹层打开时卸载雷达图：echart 是 canvas 2d 原生组件，同层渲染一旦退化
-              层级最高，不透明遮罩也盖不住——会穿透叠在海报纸面上（用户截图实锤：
-              海报上凭空多出一个雷达五边形 + 五个维度标签，与海报自己的五维条错位重叠）。
-              卸载后关闭海报重新挂载，echart onMounted 会自动重绘 -->
-        <score-radar v-if="!showPoster" :scores="dimensionScores" />
+        <!-- v31 删除了原先的 `v-if="!showPoster"`，两条理由都已过期（不要再加回来）：
+             ① 「echart 是 canvas 原生组件，同层渲染退化会穿透遮罩」——
+                echart 早在 v27.8 就重写成 **SVG data-URL + <image>**（见 echart.vue 注释），
+                是纯网页内容、不存在原生层级，遮罩压得住；
+             ② 「会被海报截进去，多出一个雷达五边形」——
+                share-poster 是**离屏自绘**：用自己的 canvas 画自己的分数环/五维条/文案，
+                根本不截取页面 DOM（见 share-poster.vue 的 draw 逻辑全是 ctx.fillText/fillRect）。
+             留着它的唯一效果是：每次开关海报都卸载并重挂雷达图，
+             触发 echart 的「估算宽度出图 → 60ms 后按真实宽度重出」两段式渲染，白白重算一遍 SVG。
+             （自绘海报里恰好也有一个带进度动画的分数环 —— 这正说明
+               报告页 hero 那个「数字滚完就静止」才是真问题，已在 hero 上补了落定动效。） -->
+        <score-radar :scores="dimensionScores" />
         <view class="dim-list">
           <!-- 每个维度：名称 + 轨道 + 分数；下方跟一句 AI 对该维度的评语。
                comment 一直由后端生成（scoreService 把 dimension_comments 落进
@@ -243,13 +250,14 @@
 </template>
 
 <script setup>
-import { ref, computed } from 'vue'
+import { ref, computed, watch } from 'vue'
 import { onLoad, onShow, onHide, onUnload, onShareAppMessage, onShareTimeline } from '@dcloudio/uni-app'
 import ScoreRadar from '@/components/score-radar/score-radar.vue'
 import LoadingOverlay from '@/components/loading-overlay/loading-overlay.vue'
 import MedalCeremonyHost from '@/components/medal-ceremony-host/medal-ceremony-host.vue'
 // #ifdef MP-WEIXIN
 import SharePoster from '@/components/share-poster/share-poster.vue'
+import { go, tab, NAV } from '@/utils/nav'
 // #endif
 import { getReport } from '@/api/report'
 import { getInterviewDetail } from '@/api/interview'
@@ -330,6 +338,30 @@ const totalDisplay = computed(() => {
    占位符（'—' / '--'）不是数字，useCountUp 会原样透传，降级口径不受影响。
    900ms 比统计页的 800ms 略长：它是全页主角，值得多停一拍。 */
 const totalAnim = useCountUp(totalDisplay, { duration: 900, decimals: 1 })
+
+/* ===== v31 分数「落定」瞬间 =====
+ * 此前 128rpx 巨分虽然有 0→目标值的滚动，但滚完之后**什么都不发生**：
+ * 数字停住、等级徽章一直在那儿、页面归于静止。
+ * 而这是用户等了 10~30 秒后看到的唯一高潮 —— 该有一个明确的"结果已定"的收束。
+ *
+ * 做法：分数到达目标值的那一刻，让巨分做一次极克制的回弹（scale 1→1.04→1），
+ * 等级徽章同步从半透明落定到全不透明。只动 transform/opacity，全在合成层。
+ *
+ * 为什么不用固定时长的 animation：报告数据是轮询拿到的（可能 2s 也可能 25s），
+ * 固定时长会让动画在数字还在滚时就播完。必须**由数据驱动**。
+ * 降级态（totalDisplay 为 '—'）不触发：没有分数就没有"落定"可言。 */
+const scoreLanded = ref(false)
+let landTimer = null
+watch(() => totalDisplay.value, (v) => {
+  // 目标值变化（首次拿到报告 / 重新加载）→ 复位，等新的分数落定
+  scoreLanded.value = false
+  if (landTimer) { clearTimeout(landTimer); landTimer = null }
+  const n = Number(v)
+  if (!Number.isFinite(n)) return
+  // 与 useCountUp 的 duration + 一点余量对齐：数字刚停稳的瞬间落定
+  landTimer = setTimeout(() => { scoreLanded.value = true }, 980)
+})
+onUnload(() => { if (landTimer) clearTimeout(landTimer) })
 const gradeText = computed(() => {
   // 降级时不显示等级徽章：没有评分就不该有等级
   if (scoringDegraded.value) return ''
@@ -483,10 +515,12 @@ const practiceAgain = () => {
   if (info.difficulty) q.push(`difficulty=${encodeURIComponent(info.difficulty)}`)
   const rounds = Number(info.total_rounds) || 0
   if (rounds > 0) q.push(`total_rounds=${rounds}`)
-  uni.navigateTo({ url: '/pages/interview-config/index' + (q.length ? '?' + q.join('&') : '') })
+  // v31 转场：报告页 → 配置页是"再练一次"，语义是"翻篇重来"，
+  // 用更短的 quick（240ms），保持看完成绩后立刻开场的利落感
+  go('/pages/interview-config/index' + (q.length ? '?' + q.join('&') : ''), NAV.quick)
 }
 const goToHistory = () => {
-  uni.switchTab({ url: '/pages/history/index' })
+  tab('/pages/history/index')
 }
 
 /* 进步对比（v24 新增）：报告页是用户情绪最高的一屏，但此前只给一个孤立分数，
@@ -577,9 +611,23 @@ onUnload(() => {
   if (pollTimer) { clearTimeout(pollTimer); pollTimer = null }
 })
 
-/* pageVisible：见变量声明处说明。onShow 同时兜住「从海报/分享返回」等场景。 */
-onShow(() => { pageVisible.value = true })
-onHide(() => { pageVisible.value = false })
+/* pageVisible：见变量声明处说明。 */
+onShow(() => {
+  pageVisible.value = true
+  /* v31：回到前台且报告仍未就绪 → 继续轮询。
+   * 与下面的 onHide 停轮询配对：原来只有 onUnload 会清 pollTimer，
+   * 而 onUnload 只在页面**销毁**时触发 —— 用户中途切走（去别的 tab、接电话、
+   * 进后台）页面只是被 hide 不卸载，于是它在后台继续每 8 秒打一次 /report：
+   * 既费流量，又在用户回来时可能撞上一个早已过期的轮次。
+   * pollRound 保留，退避档位不会从头再来。 */
+  if (!report.value && !pollExhausted.value && pollRound < POLL_INTERVALS_MS.length) {
+    pollReport()
+  }
+})
+onHide(() => {
+  pageVisible.value = false
+  if (pollTimer) { clearTimeout(pollTimer); pollTimer = null }
+})
 </script>
 
 <style lang="scss" scoped>
@@ -691,6 +739,19 @@ onHide(() => { pageVisible.value = false })
   border-radius: $radius-pill;
   box-shadow: inset 0 1rpx 0 rgba(255, 255, 255, 0.25);
   background: rgba(255, 255, 255, 0.06);
+  /* 落定：从"若隐若现"到"清晰在位"。徽章与巨分同刻落定（共用 scoreLanded），
+     两级元素在同一个 620ms 里完成，用户感知到的是"结果一起定下来了"，
+     而不是分数动完、过一会儿徽章才跟上。
+     幅度必须比巨分更小：徽章是配角，抢了主角的戏就是本末倒置。 */
+  transform-origin: center;
+}
+.hero-grade.landed {
+  animation: gradeLand 0.62s cubic-bezier(0.34, 1.3, 0.64, 1) both;
+}
+@keyframes gradeLand {
+  0%   { opacity: 0.55; transform: scale(0.96); }
+  38%  { opacity: 1;    transform: scale(1.06); }
+  100% { opacity: 1;    transform: scale(1); }
 }
 .hero-grade-text {
   font-size: 22rpx;
@@ -702,6 +763,21 @@ onHide(() => { pageVisible.value = false })
   display: flex;
   align-items: baseline;
   gap: 10rpx;
+  /* 落定回弹的承载者：只动 transform + opacity（合成层）。
+     刻意不加到 .hero-score 本身 —— 那个节点的文本每帧被 useCountUp 改写，
+     在它身上挂 transition 会与逐帧文本更新打架，读作"卡顿"而非"回弹"。
+     放在外层 row 上，缩放的是整组「数字 + 分」，语义也更像"结果落定"。 */
+  transform-origin: left bottom;
+}
+/* 落定：一次极克制的回弹。幅度 1.035 —— 再大就会读成"跳了一下"，
+   在这个 128rpx 的体量上 3.5% 已经是清晰可见但不喧哗的一下。 */
+.hero-score-row.landed {
+  animation: scoreLand 0.62s cubic-bezier(0.34, 1.3, 0.64, 1) both;
+}
+@keyframes scoreLand {
+  0%   { transform: scale(1); }
+  38%  { transform: scale(1.035); }
+  100% { transform: scale(1); }
 }
 .hero-score {
   font-family: $font-display;
@@ -1095,7 +1171,6 @@ onHide(() => { pageVisible.value = false })
   box-sizing: border-box;
   transition: opacity $motion-fast $ease-out, transform $motion-fast $ease-out;
 }
-.state-btn:active { opacity: $press-opacity; transform: scale($press-scale); }
 .state-btn.primary {
   background: $ink;
   border-color: transparent;

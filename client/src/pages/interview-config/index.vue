@@ -12,6 +12,7 @@
           v-for="item in interviewTypes"
           :key="item.value"
           class="type-tab"
+          hover-class="tab-press"
           :class="{ active: form.interview_type === item.value }"
           @click="form.interview_type = item.value"
         >
@@ -111,6 +112,7 @@
           v-for="item in difficulties"
           :key="item.value"
           class="difficulty-option"
+          hover-class="hover-press"
           :class="{ active: form.difficulty === item.value }"
           @click="form.difficulty = item.value"
         >
@@ -219,7 +221,21 @@
         <text class="estimate-num">{{ form.total_rounds * 3 }}</text>
         <text class="estimate-unit">分钟</text>
       </view>
-      <view class="start-btn" :class="{ disabled: !canStart }" @click="startInterview">
+      <!-- v31 今日额度：全程不收费，但每天最多 10 场（防刷 + 保护 AI/TTS 额度）。
+           必须在**点开始之前**就让用户看到剩余次数，否则用户点了才被拒会以为程序坏了。
+           拿不到额度（接口失败）时不显示这一行，也不阻塞开始 —— 宁可少显示，
+           不能因为一次查询失败就不让用户面试。 -->
+      <text
+        v-if="quota && quota.limit"
+        class="quota-hint"
+        :class="{ empty: quota.remaining <= 0 }"
+      >{{ quota.remaining > 0 ? `今日还剩 ${quota.remaining}/${quota.limit} 场 · 免费` : '今日次数已用完，明天 0 点恢复' }}</text>
+      <view
+        class="start-btn"
+        hover-class="hover-press"
+        :class="{ disabled: !canStart || quotaExhausted }"
+        @click="startInterview"
+      >
         <text class="start-btn-text">开始面试</text>
         <view class="start-btn-arrow">
           <image class="start-btn-arrow-icon" :src="ICONS['arrow-up']" mode="aspectFit" />
@@ -240,14 +256,20 @@
   </view>
 </template>
 
+
 <script setup>
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import { useInterviewStore } from '@/store/modules/interview'
 import { useUserStore } from '@/store/modules/user'
 import { getPositions } from '@/api/position'
+import { getDailyQuota } from '@/api/interview'
+import { showOverloadNotice } from '@/utils/serviceNotice'
 import { ICONS } from '@/utils/svg-icons'
 import LoadingOverlay from '@/components/loading-overlay/loading-overlay.vue'
+// 显式引入：模板直接用了 <morph-icon>，原先靠全局 usingComponents 兜底。
+// 全局注册块已删除，补 import 后行为不变。
+import MorphIcon from '@/components/morph-icon/morph-icon.vue'
 
 const interviewStore = useInterviewStore()
 
@@ -321,8 +343,11 @@ const bootStages = [
   [30000, '马上就好，正在做最后检查']
 ]
 
-// 分类兜底：接口失败/数据为空时也至少有完整分类可点，避免只剩「全部」一个空壳
-const FALLBACK_CATEGORIES = ['全部', '技术', '产品', '运营', '市场', '专升本专业', '考研专业']
+/* 分类兜底：接口失败/数据为空时也至少有分类可点，避免只剩「全部」一个空壳。
+ * v31：补「设计」「职能」—— 岗位库已扩到 8 大类 78 个岗位，
+ * 兜底列表落后会让用户在接口失败时点不到这两类。
+ * （正常路径是从返回数据聚合分类，见下方 loadPositions，不依赖本常量。） */
+const FALLBACK_CATEGORIES = ['全部', '技术', '产品', '设计', '运营', '市场', '职能', '专升本专业', '考研专业']
 
 const displayedPositions = computed(() => {
   if (activeCategory.value === '全部') return positions.value
@@ -334,6 +359,34 @@ const displayedPositions = computed(() => {
 const pillDelay = (i) => `${Math.min(i, 12) * 24}ms`
 
 const canStart = computed(() => !!form.value.position_name)
+
+/* ===== v31 今日额度 =====
+ * 全程不收费，但每人每天最多 10 场（后端强制，防刷 + 保护 AI/TTS 额度）。
+ * 前端只做「提前告知」和「按钮态」，**不做拦截判定** ——
+ * 真实限额永远以后端为准（客户端可被绕过，且多端登录时本地计数会不准）。
+ * 拿不到额度就不显示提示、也不禁用按钮：宁可少提示，
+ * 不能因为一次查询失败就让用户无法开始面试。 */
+const quota = ref(null)
+const quotaExhausted = computed(() => !!(quota.value && quota.value.limit && quota.value.remaining <= 0))
+const loadQuota = async () => {
+  try {
+    const q = await getDailyQuota()
+    if (q && typeof q.remaining === 'number') quota.value = q
+  } catch (e) { /* 静默：额度查不到不影响面试 */ }
+}
+
+/** 把后端给的重置时刻（ISO 串）格式化成北京时间「M月D日 HH:mm」 */
+const formatResetTime = (iso) => {
+  try {
+    const d = new Date(iso)
+    if (Number.isNaN(d.getTime())) return ''
+    // 后端返回的是 UTC ISO，这里加 8 小时换算成北京时间再取字段
+    const cst = new Date(d.getTime() + 8 * 3600 * 1000)
+    const hh = String(cst.getUTCHours()).padStart(2, '0')
+    const mm = String(cst.getUTCMinutes()).padStart(2, '0')
+    return `${cst.getUTCMonth() + 1}月${cst.getUTCDate()}日 ${hh}:${mm}`
+  } catch (e) { return '' }
+}
 
 const changeRounds = (delta) => {
   const next = form.value.total_rounds + delta
@@ -389,6 +442,22 @@ const startInterview = async () => {
   }
   // 防重复点击：AI 生成首题较慢，连点会创建出多场面试、浪费额度也污染历史列表
   if (starting.value) return
+
+  /* 额度耗尽：不发注定失败的请求，直接给出明确的恢复时间。
+     后端也会拦（429），这里只是让用户少等一次网络往返、早点知道原因。 */
+  if (quotaExhausted.value) {
+    const resetTip = quota.value?.reset_at
+      ? `明天 0 点（${formatResetTime(quota.value.reset_at)}）自动恢复。`
+      : '明天 0 点自动恢复。'
+    uni.showModal({
+      title: '今日次数已用完',
+      content: `每人每天最多 ${quota.value.limit} 场模拟面试，${resetTip}\n\n本功能完全免费，限额只为保证大家都能稳定使用。`,
+      confirmText: '知道了',
+      showCancel: false
+    })
+    return
+  }
+
   starting.value = true
 
   try {
@@ -483,6 +552,16 @@ onMounted(async () => {
   // #endif
 
   uni.$on('positionSelected', onPositionSelected)
+
+  // v31：拉今日额度（并行，不阻塞页面渲染）—— 用户能提前看到还剩几场
+  loadQuota()
+
+  /* 调试入口：让自动化脚本能在模拟器里真实触发「服务繁忙」弹窗，用于核对文案排版。
+     ⚠️ 安全性说明：这是 `uni.$on` 事件监听，**只能由小程序内部代码 emit 触发**，
+     外部（用户、网络、其他小程序）无法调用 —— 不构成攻击面。
+     且它只弹一个提示框，没有任何副作用。因此无需条件编译，
+     保留它可让后续维护者随时用 `uni.$emit('debug:overload', 'tts')` 复核文案。 */
+  uni.$on('debug:overload', (scene) => showOverloadNotice({ scene: scene || 'asr', force: true }))
 
   // 支持从"自定义题目"页直接带入岗位名称。
   // 但**不能覆盖 URL 显式指定的岗位**（URL 优先级最高：代表用户此刻的明确意图，
@@ -630,7 +709,6 @@ onUnmounted(() => {
   transition: background-color $motion-base $ease-out, color $motion-base $ease-out, transform $motion-fast $ease-bounce;
 }
 
-.type-tab:active { opacity: $press-opacity; transform: scale($press-scale); }
 
 .type-tab.active {
   background: #1A1A1A;
@@ -651,8 +729,6 @@ onUnmounted(() => {
      "顿一下"的触感。 */
   transition: border-color $motion-fast $ease-out, opacity $motion-fast $ease-out;
 }
-/* 展开时触发行底线加深，是「这一块正开着」的状态确认 */
-.position-selector:active { opacity: $press-opacity; }
 
 .position-text {
   font-size: 32rpx;
@@ -864,11 +940,6 @@ onUnmounted(() => {
     transform $motion-base $ease-bounce;
 }
 
-.difficulty-option:active {
-  opacity: $press-opacity;
-  transform: scale($press-scale);
-}
-
 /* 未选中卡的顶部一条极淡的发丝高光，让白卡有"受光面"的暗示 */
 .difficulty-option::before {
   content: '';
@@ -961,10 +1032,6 @@ onUnmounted(() => {
   line-height: 1;
 }
 
-.step-btn:active {
-  background: #EBEBEB;
-}
-
 .step-value {
   min-width: 104rpx;
   text-align: center;
@@ -1014,6 +1081,22 @@ onUnmounted(() => {
   font-weight: 500;
 }
 
+/* 今日额度提示（v31）：与「预计用时」同一行下方，字号更小、颜色更淡 ——
+   它是**辅助信息**，不能比主操作（开始按钮）更抢眼。
+   额度用尽时转红，因为那一刻它变成了用户必须知道的原因。 */
+.quota-hint {
+  display: block;
+  text-align: center;
+  font-size: 22rpx;
+  color: $text-3;
+  margin: -6rpx 0 14rpx;
+  line-height: 1.4;
+}
+.quota-hint.empty {
+  color: $danger;
+  font-weight: $weight-semibold;
+}
+
 /* 开始按钮：黑材质，与首页 Hero CTA 同源语言。高度对齐基座按钮刻度（96→104）。 */
 .start-btn {
   position: relative;
@@ -1030,8 +1113,6 @@ onUnmounted(() => {
   transition: opacity $motion-fast $ease-out, transform $motion-fast $ease-out, box-shadow $motion-fast $ease-out;
 }
 
-/* 按压并入全局刻度（原 0.88/0.985 与全局 0.72/0.975 并存） */
-.start-btn:active { opacity: $press-opacity; transform: scale($press-scale); }
 .start-btn-text { font-size: 32rpx; font-weight: 700; letter-spacing: 0; position: relative; z-index: 2; }
 /* 黑按钮内的白色箭头圆点：与首页 Hero CTA 完全同形 */
 .start-btn-arrow {
@@ -1048,7 +1129,11 @@ onUnmounted(() => {
   z-index: 2;
   transition: transform $motion-fast $ease-out;
 }
-.start-btn:active .start-btn-arrow { transform: translateX(4rpx); }
+/* v31：原先是 `.start-btn:active .start-btn-arrow { transform: translateX(4rpx) }`，
+   依赖已删除的父级 :active 规则（小程序不支持该伪类）→ 这条箭头右探反馈
+   实际上从未生效过。改由 hover-class 驱动：hover 时容器带 .hover-press，
+   用它作后代选择器前缀。 */
+.hover-press .start-btn-arrow { transform: translateX(4rpx); }
 .start-btn-arrow-icon { width: 22rpx; height: 22rpx; transform: rotate(45deg); }
 
 /* 扫描光：斜向高光 6 秒一轮缓慢巡游，与首页 Hero 同源。

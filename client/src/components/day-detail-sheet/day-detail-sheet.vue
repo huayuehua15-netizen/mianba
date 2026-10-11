@@ -209,6 +209,7 @@ import { ref, computed, watch, onUnmounted } from 'vue'
 import { useCountUp } from '@/composables/useCountUp'
 import { prefetchInterviewDetail } from '@/api/interview'
 import { ICONS } from '@/utils/svg-icons'
+import { hapticLight } from '@/utils/haptic'
 
 const props = defineProps({
   visible: { type: Boolean, default: false },
@@ -584,14 +585,18 @@ const serialText = computed(() => {
 
 /* ===== 读数滚动 =====
  * 源挂在 active 上：卡片一激活就从 0 滚到真值；收回时归 0，下次打开必然重新滚一遍。
- * 场次与时长两只数字一起滚——次数是主角，先滚完（600ms < 880ms）。 */
+ * 场次与时长两只数字一起滚——次数是主角，先滚完（600ms < 880ms）。
+ *
+ * v31：加 fps=32（30fps）——本组件挂在统计页内，与该页 5 个 useCountUp 是
+ * 「同时段并行」的（合计 7 个），必须一起降帧；
+ * delay 错开让场次领先时长，读数层级更清楚。 */
 const countDisplay = useCountUp(
   computed(() => (active.value && countValue.value > 0 ? countValue.value : 0)),
-  { duration: 600 }
+  { duration: 600, fps: 32, delay: 0 }
 )
 const minutesDisplay = useCountUp(
   computed(() => (active.value && minutesValue.value > 0 ? minutesValue.value : 0)),
-  { duration: 880 }
+  { duration: 880, fps: 32, delay: 100 }
 )
 
 /* ===== 明细 ===== */
@@ -603,7 +608,9 @@ const fmtMinutes = (m) => (m > 0 ? `${m} 分钟` : '不足 1 分钟')
 const onSelect = (s) => {
   if (!s.interview_id || closing.value || openingId.value) return   // 节拍中防重复点击
   // 轻触震动：与日历格子的手感一致
-  try { uni.vibrateShort({ type: 'light' }) } catch (e) {}
+  // v31：改走 utils/haptic —— 原先这里硬调 uni.vibrateShort，
+  // 没读设置页的「震动反馈」开关，用户关掉后点日历/明细仍会震动
+  hapticLight()
   // 反馈先于一切：箭头原地变成转圈（纯 WXML，必定可见——原生 showLoading
   // 紧贴 navigateTo 调用会被页面转场吞掉）；同时预取详情，请求与节拍、
   // 转场并行跑，详情页首屏直接出内容
@@ -1173,8 +1180,10 @@ const onScroll = (e) => {
 }
 /* 按压反馈：整行垫一层 #FAFAFA 圆角底（0.16s 同速进出），
    比缩放更「列表项」；只给可点的行 —— 不可点的行不承诺交互，
-   也不该有「按下去了」的错觉。 */
-.dds-row-link:active,
+   也不该有「按下去了」的错觉。
+   v31：原先是 `.dds-row-link:active, .dds-row-press { ... }` 逗号组合，
+   其中 :active 伪类小程序不支持（白写一条），真正生效的是模板上的
+   hover-class="dds-row-press"。已删掉失效的那一半。 */
 .dds-row-press {
   background: $bg-muted;
   border-radius: 12rpx;

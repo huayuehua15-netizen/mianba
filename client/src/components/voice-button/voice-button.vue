@@ -45,7 +45,9 @@
 <script setup>
 import { ref, computed, onUnmounted } from 'vue'
 import { ensurePrivacyAuthorize } from '@/utils/privacy'
+import { hapticLight, hapticHeavy } from '@/utils/haptic'
 import { requestAsr } from '@/api/asr'
+import { isOverloadError, showOverloadNotice, OVERLOAD_TIP } from '@/utils/serviceNotice'
 
 const props = defineProps({
   disabled: { type: Boolean, default: false }
@@ -111,9 +113,8 @@ const startRecordTicker = () => {
   recordTicker = setInterval(() => {
     recordSeconds.value += 1
     if (recordSeconds.value === 50) {
-      const hp = uni.getStorageSync('haptic')
-      const hapticOn = (hp === '' || hp === null || hp === undefined) ? true : !!hp
-      if (hapticOn) uni.vibrateShort({ type: 'heavy' })
+      // 录满 50s 的"快到上限"提醒：重震动
+      hapticHeavy()
     }
   }, 1000)
 }
@@ -402,7 +403,16 @@ const recognizeFile = async (filePath) => {
       emit('error', { errMsg: '没有听清你说的话，请再试一次' })
     }
   } catch (e) {
-    emit('error', { errMsg: (e && e.message) || '语音识别失败，请重试' })
+    /* v31 过载降级：上游（百炼 qwen3-asr-flash）在高峰期会限流/5xx。
+       这种情况不是用户的错、也不是 bug，用统一的友好弹窗说明
+       「当前练习人数较多」，并给出「先用文字作答」这条可走的替代路径。
+       非过载错误（权限、文件损坏等）仍走原来的 errMsg 透传。 */
+    if (isOverloadError(e)) {
+      showOverloadNotice({ scene: 'asr' })
+      emit('error', { errMsg: OVERLOAD_TIP, overload: true })
+    } else {
+      emit('error', { errMsg: (e && e.message) || '语音识别失败，请重试' })
+    }
   } finally {
     isRecognizing.value = false
     recognizing = false
@@ -438,10 +448,8 @@ const onTouchStart = async () => {
   if (isRecording.value) { try { recorder && recorder.stop() } catch (e) { /* 忽略 */ } }
   isRecording.value = true
   emit('start')
-  // 震动跟随设置页「震动反馈」开关（默认开）
-  const hp = uni.getStorageSync('haptic')
-  const hapticOn = (hp === '' || hp === null || hp === undefined) ? true : !!hp
-  if (hapticOn) uni.vibrateShort({ type: 'light' })
+  // 震动跟随设置页「震动反馈」开关（默认开），开关逻辑已收敛到 utils/haptic
+  hapticLight()
   try {
     // frameSize 是 onFrameRecorded 回调的开关（不传就完全不回调）。
     // 4KB ≈ 每 8 次/秒一个回调，足够驱动光晕律动，又不会给录音线程压力。

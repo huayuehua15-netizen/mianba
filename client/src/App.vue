@@ -256,7 +256,6 @@ view, text { -webkit-user-select: none; user-select: none; }
   letter-spacing: 0;
   transition: opacity $motion-fast $ease-out, transform $motion-fast $ease-out, background-color $motion-fast $ease-out;
 }
-.btn:active { opacity: $press-opacity; transform: scale($press-scale); }
 
 /* 主按钮：纯黑实底 */
 .btn-primary {
@@ -279,7 +278,6 @@ view, text { -webkit-user-select: none; user-select: none; }
   background: $bg-fill;
   color: $ink;
 }
-.btn-secondary:active { background: $bg-fill-strong; }
 
 /* 描边按钮：白底 + hairline（参考 APP 的"左滑取消"类弱操作） */
 .btn-outline {
@@ -326,11 +324,33 @@ view, text { -webkit-user-select: none; user-select: none; }
 /* 大体量元素的按压：同一语义、更浅的幅度。
  * 0.72 对一张 88rpx 的小行是「明确按下去」，对一张占半屏的 hero 卡却像「界面卡了一下」——
  * 元素越大，同样的比例缩放读起来越重。两套值让首页 hero、报告页 hero、
- * 我的页 hero 的手感对齐，这是「跨页一致」最容易被忽略的一环。 */
+ * 我的页 hero 的手感对齐，这是「跨页一致」最容易被忽略的一环。
+ *
+ * v31 补投影反馈：原设计里 hero 白胶囊按下时「投影收近」，那条声明写在
+ * `.hero-cta:active` 里 —— 而小程序不支持 :active 伪类，它从未真正生效。
+ * 删掉 :active 后若不补，等于静默丢掉一个原本想要的质感。
+ *
+ * ⚠️ 必须用「同元素双类」写法（`.hero-cta.hover-press-strong`）：
+ * 小程序的 hover-class 是把类加到**目标元素自身**，不是它的祖先。
+ * 所以 `.hover-press-strong .hero-cta`（后代选择器）永远匹配不到 ——
+ * 两者是同一个节点，不存在祖先关系。这里踩过一次坑，勿改回后代写法。
+ *
+ * 对照：`.hover-press .start-btn-arrow`（interview-config）能生效，
+ * 是因为那里 .start-btn-arrow 确实是带 hover 类的 .start-btn 的子节点。
+ * 只动 box-shadow 这个静态属性，不引入重绘动画。 */
+.hero-cta.hover-press-strong {
+  box-shadow: inset 0 1rpx 0 rgba(0, 0, 0, 0.06);
+}
 .hover-press-strong {
   opacity: $press-opacity-strong;
   transform: scale($press-scale-strong);
   transition: opacity $motion-base $ease-out, transform $motion-base $ease-out;
+}
+
+/* v31 同理补回「我的」页主 CTA 的按压投影（原写在 .main-btn:active，从未生效）。
+   同样是同元素双类 —— 见上方说明。 */
+.main-btn.hover-press-strong {
+  box-shadow: inset 0 1rpx 0 rgba(255, 255, 255, 0.10);
 }
 
 /* ===== 重试 / 错误按钮（全站统一） =====
@@ -350,7 +370,6 @@ view, text { -webkit-user-select: none; user-select: none; }
   font-weight: $weight-bold;
   transition: opacity $motion-fast $ease-out, transform $motion-fast $ease-out;
 }
-.btn-retry:active { opacity: $press-opacity; transform: scale($press-scale); }
 
 /* ===== 选择芯片 ===== */
 .chip {
@@ -519,11 +538,37 @@ view, text { -webkit-user-select: none; user-select: none; }
   40% { transform: scale(1); opacity: 1; }
 }
 
-/* 骨架屏（中性灰，不带紫调） */
+/* 骨架屏（中性灰，不带紫调）
+   v31：此前 .skeleton 只有静态灰块且**全项目零使用**，页面加载期一律白屏。
+   现补扫光动画 —— 静态灰块会显得"卡住"，缓慢扫过的高光才读作"在加载"。
+   实现要点：扫光走伪元素 + translateX（合成层），
+   不要用 background-position 做动画 —— 那会每帧触发重绘。 */
 .skeleton {
   background: $bg-fill;
   border-radius: $radius-sm;
+  position: relative;
+  overflow: hidden;
 }
+.skeleton::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: linear-gradient(90deg,
+    rgba(255, 255, 255, 0) 0%,
+    rgba(255, 255, 255, 0.75) 50%,
+    rgba(255, 255, 255, 0) 100%);
+  transform: translateX(-100%);
+  animation: skShimmer 1.4s ease-in-out infinite;
+}
+@keyframes skShimmer {
+  0%   { transform: translateX(-100%); }
+  100% { transform: translateX(100%); }
+}
+/* 骨架屏容器禁用按压反馈：它不是可点元素 */
+.sk-wrap { pointer-events: none; }
 
 /* ===== 布局工具类 ===== */
 .flex-center { display: flex; align-items: center; justify-content: center; }

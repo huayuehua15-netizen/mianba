@@ -338,7 +338,6 @@ onMounted(initVoice)
   font-weight: $weight-bold;
   transition: opacity $motion-fast $ease-out, transform $motion-fast $ease-out;
 }
-.qe-btn:active { opacity: $press-opacity; transform: scale($press-scale); }
 .q-head {
   display: flex;
   justify-content: space-between;
@@ -373,8 +372,6 @@ onMounted(initVoice)
   height: 24rpx;
   flex-shrink: 0;
 }
-/* v29：scale 0.975 字面量 → $press-scale */
-.q-refresh:active { background: rgba(255, 255, 255, 0.10); transform: scale($press-scale); }
 .q-content {
   font-size: 38rpx;
   font-weight: 800;

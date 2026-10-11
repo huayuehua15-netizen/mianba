@@ -15,6 +15,12 @@ export const completeInterview = (id) => http.request({ url: `/interviews/${id}/
 // 获取面试列表
 export const getInterviewList = (params) => http.request({ url: '/interviews', data: params })
 
+/* 查询今日面试额度（v31）
+ * 面试配置页用来展示「今日剩余 N/10 场」，让用户在点开始之前就有预期，
+ * 而不是点了才被 429 拒绝 —— 后者会让人以为程序坏了。
+ * silent：额度查询失败不该弹 toast 打扰用户（拿不到就当不限次，不阻塞开始面试）。 */
+export const getDailyQuota = () => http.request({ url: '/interviews/quota', silent: true })
+
 // ===== 面试详情：预取 + 消费 =====
 // 场景：统计页日历弹窗点明细行跳详情。点击瞬间先发请求，与「行内转圈节拍 +
 // 页面转场」并行跑，详情页 onLoad 消费时请求多半已回来 —— 首屏直接出内容。

@@ -118,19 +118,32 @@ const formatTime = (d) => formatDate(d)
 /* 无分数时的状态点：进行中脉冲，与首页 resume 条目同源 */
 .card-state { display: flex; align-items: center; gap: 12rpx; flex-shrink: 0; }
 .state-dot {
+  position: relative;
   width: 12rpx;
   height: 12rpx;
   border-radius: 50%;
   background: $text-4;
 }
 .state-dot.completed { background: $ink; }
-.state-dot.in_progress { background: $ink; animation: pulseDot 1.8s $ease-out infinite; }
 .state-dot.interrupted { background: $ash; }
+.state-dot.in_progress { background: $ink; }
+/* 脉冲环走伪元素，只动 transform + opacity —— 全在合成层，不触发重绘。
+   v31 修正：原实现直接给 .state-dot 挂 box-shadow 动画，是本项目唯一
+   在动画里动 box-shadow 的地方。box-shadow 的 spread 变化会触发 paint，
+   而这张卡片在 tabBar 首屏常驻播放，等于持续重绘，低端机上会吃掉帧。 */
+.state-dot.in_progress::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: rgba(26, 26, 26, 0.30);
+  animation: pulseDot 1.8s $ease-out infinite;
+}
 .state-text { font-size: 22rpx; font-weight: 500; color: $text-3; }
 
 @keyframes pulseDot {
-  0% { box-shadow: 0 0 0 0 rgba(26, 26, 26, 0.30); }
-  70% { box-shadow: 0 0 0 12rpx rgba(26, 26, 26, 0); }
-  100% { box-shadow: 0 0 0 0 rgba(26, 26, 26, 0); }
+  0%   { transform: scale(1);   opacity: 0.55; }
+  70%  { transform: scale(2.6); opacity: 0; }
+  100% { transform: scale(2.6); opacity: 0; }
 }
 </style>

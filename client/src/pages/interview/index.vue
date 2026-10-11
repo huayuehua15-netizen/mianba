@@ -35,12 +35,20 @@
     </view>
 
     <!-- 对话区域 -->
+    <!-- scroll-with-animation 绑定「是否正在打字」：
+         打字时每 4 拍（128ms）就要重定位一次气泡底部，而微信的平滑滚动
+         动画固定 300ms —— 等于每 128ms 打断并重启一次 300ms 的动画，
+         滚动永远追不上，肉眼可见地顿挫抖动。
+         所以打字期间关掉动画（瞬时定位反而跟手），演完后由 stopTyping
+         补一次平滑滚动，让气泡稳稳落在底部。
+         throttle 改回 true（默认 16ms）：本页没有 @scroll 监听，
+         关节流零收益，只是放大手势滚动与程序化滚动的叠加冲突。 -->
     <scroll-view
       scroll-y
       class="chat-area"
       :scroll-into-view="scrollToId"
-      scroll-with-animation
-      :throttle="false"
+      :scroll-with-animation="!typingKeyReactive"
+      :throttle="true"
     >
       <view v-if="interviewStore.rounds.length === 0 && !interviewStore.isLoading" class="empty-state">
         <image class="empty-mascot" src="/static/ip_mianba_smile.png" mode="aspectFit" />
@@ -255,8 +263,11 @@
             :disable-default-padding="true"
             :cursor-spacing="24"
             :adjust-position="true"
+            confirm-type="send"
+            :confirm-hold="true"
             @focus="inputFocused = true"
             @blur="inputFocused = false"
+            @confirm="sendAnswer"
           />
         </view>
         <view v-else class="voice-area">
@@ -297,6 +308,12 @@ import { getInterviewDetail } from '@/api/interview'
 import { ICONS } from '@/utils/svg-icons'
 import { stopAudio, pauseAudio, resumeAudio, isPaused, hasActiveAudio, playTts } from '@/utils/audio'
 import LoadingOverlay from '@/components/loading-overlay/loading-overlay.vue'
+// 显式引入：模板直接用了 <voice-button> 与 <morph-icon>，原先靠全局注册兜底。
+// 全局 usingComponents 已删除，补 import 后行为不变且不再拖累其它 11 个页面。
+import VoiceButton from '@/components/voice-button/voice-button.vue'
+import MorphIcon from '@/components/morph-icon/morph-icon.vue'
+import { replace, tab, relaunch, NAV } from '@/utils/nav'
+import { isOverloadError, showOverloadNotice } from '@/utils/serviceNotice'
 
 const interviewStore = useInterviewStore()
 
@@ -430,6 +447,14 @@ const TYPE_CHARS_PER_TICK = 1  // 每拍 1 字（中文）
 let typingTotalMs = 0
 let typingStartedAt = 0
 
+/* 打字收尾：清定时器 + 补一次平滑滚动到底。
+   必须在这里补滚：滚动动画在打字期间是关掉的（见模板 :scroll-with-animation），
+   不补这一下，气泡最后一行会停在视口外一点点。 */
+const stopTyping = () => {
+  clearTypingTimer()
+  scrollToBottom()
+}
+
 const clearTypingTimer = () => {
   if (typingTimer) { clearInterval(typingTimer); typingTimer = null }
   typingKey = null
@@ -520,7 +545,8 @@ const startTyping = (key, text) => {
     if (pos >= text.length) {
       // 演完：从 map 移除，typedText 回落为全文（数据源单一，不维护两份文本）
       delete typedMap[key]
-      clearTypingTimer()
+      // 用 stopTyping 而非 clearTypingTimer：顺带把平滑滚动补回来
+      stopTyping()
     }
   }, TYPE_INTERVAL)
 }
@@ -586,13 +612,25 @@ const playQuestion = async (text, tag) => {
       // （2026-09-17 实测：漏传导致 TTS 失败时「没声音也没提示」）
       onError: (e) => {
         console.error('[TTS] 播报失败:', e?.message || e)
-        uni.showToast({ title: '语音播报失败：' + (e?.message || '未知错误'), icon: 'none' })
+        /* v31 过载降级：上游（百炼 CosyVoice）在高峰期会限流/5xx。
+           旧实现直接弹 `语音播报失败：timeout of 30000ms exceeded` ——
+           用户看到英文技术文案，会当成 bug 甚至以为手机坏了。
+           现在识别为"使用人数较多"并给出温度化说明（同一会话只弹一次模态，
+           后续降级为 toast，避免反复打断答题）。 */
+        if (isOverloadError(e)) {
+          // TTS 场景：题目文字已在屏幕上，提示用户"直接看文字"即可（与 ASR 的"改用键盘"不同）
+          showOverloadNotice({ scene: 'tts' })
+        } else {
+          uni.showToast({ title: '语音播报失败：' + (e?.message || '未知错误'), icon: 'none' })
+        }
         if (playingTag.value === tag) { playingTag.value = ''; audioPaused.value = false }
       }
     })
   } catch (e) {
     console.error('[TTS] 播报异常:', e)
-    uni.showToast({ title: '语音播报暂不可用', icon: 'none' })
+    // 同上：过载走统一友好提示，其余保持原有文案
+    if (isOverloadError(e)) showOverloadNotice()
+    else uni.showToast({ title: '语音播报暂不可用', icon: 'none' })
     if (playingTag.value === tag) playingTag.value = ''
   }
   // #endif
@@ -680,10 +718,19 @@ const onVoiceError = (e) => {
   uni.showToast({ title: (e && e.errMsg) || '语音识别不可用，请使用文字输入', icon: 'none', duration: 2500 })
 }
 
+/* 发送（发送键点击 / 键盘"发送"按钮，二者共用）。
+ * 防重说明：第 710 行同步清空 inputText 是第一道防线 —— 键盘确认与
+ * 点击发送几乎不可能同帧发生，但若有，第二次进来 if 直接短路；
+ * 纵深还有 submitAnswer 里的 interviewStore.isLoading 检查。
+ * 提交后主动让输入框失焦：键盘右下角已变成"发送"，若保持聚焦，
+ * 用户想写下一题得先手动收起键盘，体验上多一步。 */
 const sendAnswer = () => {
   if (inputText.value.trim()) {
     submitAnswer(inputText.value)
     inputText.value = ''
+    inputFocused.value = false
+    // true = 不区分焦点/触摸来源
+    uni.hideKeyboard({ complete: () => {} })
   }
 }
 
@@ -729,7 +776,7 @@ const submitAnswer = async (answer) => {
         isGenerating.value = true
         setTimeout(() => {
           interviewStore.resetInterview()
-          uni.redirectTo({ url: `/pages/report/index?id=${id}` })
+          replace(`/pages/report/index?id=${id}`, NAV.reveal)
         }, 1200)
       }, typingMs)
     }
@@ -809,7 +856,7 @@ const handleBack = () => {
         // 页面栈只有本页时（如直接重进会话），navigateBack 会无处可退，改回首页
         const pages = getCurrentPages()
         if (pages.length > 1) uni.navigateBack()
-        else uni.reLaunch({ url: '/pages/index/index' })
+        else relaunch('/pages/index/index')
       }
     }
   })
@@ -827,8 +874,8 @@ const isGenerating = ref(false)
 const resumeFailed = ref(false)
 /* 恢复失败态的两个出口（v24）。用 redirectTo 而非 navigateTo：
    失败的面试页留在栈里没有意义，返回它只会再次看到同一屏错误。 */
-const goToConfigFromFail = () => uni.redirectTo({ url: '/pages/interview-config/index' })
-const goHomeFromFail = () => uni.switchTab({ url: '/pages/index/index' })
+const goToConfigFromFail = () => replace('/pages/interview-config/index', NAV.enter)
+const goHomeFromFail = () => tab('/pages/index/index')
 const reportStages = [
   [6000, '正在回顾你的作答'],
   [14000, '正在五维评分'],
@@ -863,7 +910,7 @@ const handleEndInterview = () => {
           if (!id) throw new Error('结束面试失败，请重试')
           interviewStore.resetInterview()
           try { uni.removeStorageSync('interview_progress') } catch (e) { /* 清理异常忽略 */ }
-          uni.redirectTo({ url: `/pages/report/index?id=${id}` })
+          replace(`/pages/report/index?id=${id}`, NAV.reveal)
           // 成功路径不关遮罩：随页面销毁消失，报告页用同款遮罩接力，视觉无断裂
         } catch (e) {
           isGenerating.value = false
@@ -921,7 +968,7 @@ const resumeFromServer = async (id) => {
     if (!detail) throw new Error('面试不存在')
     if (detail.status !== 'in_progress') {
       // 已结束的面试不进会话页，直接带去看报告
-      uni.redirectTo({ url: `/pages/report/index?id=${id}` })
+      replace(`/pages/report/index?id=${id}`, NAV.reveal)
       return false
     }
     const serverRounds = (detail.rounds || []).map((r) => ({
@@ -999,7 +1046,7 @@ onLoad(async (options = {}) => {
         const detail = await getInterviewDetail(routeId)
         if (detail && detail.status !== 'in_progress') {
           try { uni.removeStorageSync('interview_progress') } catch (e) { /* 忽略 */ }
-          uni.redirectTo({ url: `/pages/report/index?id=${routeId}` })
+          replace(`/pages/report/index?id=${routeId}`, NAV.reveal)
           return
         }
       } catch (e) { /* 弱网校验失败：保留本地进度继续，提交失败自有报错兜底 */ }

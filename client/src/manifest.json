@@ -47,7 +47,29 @@
      *   3) 语音输入为「原生录音 + 服务端百炼 ASR」，不再依赖微信同声传译插件，无需开通插件。
      */
     "__usePrivacyCheck__": true,
-    "requiredPrivateInfos": []
+    "requiredPrivateInfos": [],
+    /* v31 补 networkTimeout：
+       此前 mp-weixin 段未声明，downloadFile / uploadFile / connectSocket
+       走微信默认值（各 60s）。本项目 request 类接口都由 api/request.js
+       逐个指定了 timeout（普通 15s / AI 流 60s / ASR 30s），不受影响；
+       但海报保存/上传这类走 downloadFile 的路径缺兜底，
+       网络差时会长时间无反馈。connectSocket 设 10s 便于快速失败。 */
+    "networkTimeout": {
+      "request": 15000,
+      "connectSocket": 10000,
+      "uploadFile": 30000,
+      "downloadFile": 30000
+    }
+    /* ⚠️ renderer 刻意不设 skyline（2026-10 决策，勿当漏洞"优化"）：
+       1) echart.vue 已因 canvas 2d 同层渲染在用户机型退化、改成 SVG 自绘，
+          Skyline 下布局与定位模型不同，需整体返工；
+       2) pages/interview/index.vue 刚把根容器从 position:fixed 迁回
+          100vh 正常流（fixed 不跟随页面转场动画），Skyline 会推翻该修复；
+       3) 要求基础库 ≥2.30，App.vue onLaunch 的登录自愈时序需重新验证。
+       上线前不动；后续以「长列表滚动实测掉帧数据」为再评估依据。 */
+    /* ⚠️ darkmode 刻意不开：本项目是纯白单色体系（uni.scss $bg-page:#FFFFFF），
+       开暗色会让整套描边/填充层次失效，需要单独设计一套暗色板。
+       这是设计决策，不是遗漏。 */
     /* 权限说明：app.json 的 permission 字段仅接受 scope.userLocation 等位置类授权，
      * 写 scope.record 会报「无效的 app.json permission」。录音授权由运行时
      * wx.authorize({ scope: "scope.record" }) 在首次使用录音时弹出（getRecorderManager 前置调用），

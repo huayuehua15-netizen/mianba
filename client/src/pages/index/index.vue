@@ -20,7 +20,7 @@
           <view class="streak muted" v-else>点击登录，同步面试记录与评分报告</view>
         </view>
       </view>
-      <view class="header-settings" @click="goSettings">
+      <view class="header-settings" hover-class="hover-press" @click="goSettings">
         <image class="settings-icon" :src="ICONS.setting" mode="aspectFit" />
       </view>
     </view>
@@ -60,7 +60,7 @@
         <view class="hero-rule"></view>
         <text class="hero-sub">AI 面试官实时追问 · 语音/文字作答 · 五维评分报告</text>
 
-        <view class="hero-cta">
+        <view class="hero-cta" hover-class="hover-press-strong">
           <image class="hero-cta-icon" :src="ICONS.mic" mode="aspectFit" />
           <text class="hero-cta-text">立即开始</text>
           <view class="hero-cta-arrow">
@@ -109,7 +109,7 @@
     </view>
 
     <!-- 有进行中的面试：脉冲点条目（弱化的存在感，但"进行中"是活的） -->
-    <view class="resume anim-in d3" v-if="resumeInfo" @click="goResume">
+    <view class="resume anim-in d3" v-if="resumeInfo" hover-class="hover-press-strong" @click="goResume">
       <view class="resume-dot"></view>
       <view class="resume-main">
         <text class="resume-title">有进行中的面试</text>
@@ -120,7 +120,7 @@
 
         <!-- 快速练习：入口条而非按钮。左侧黑材质图标块与 Hero 呼应（大黑-小黑），
          闪电图标语义贴切"快速"，副文案说明玩法，箭头与区块标题同语言。 -->
-    <view class="sub-action anim-in d3" @click="goToQuickPractice">
+    <view class="sub-action anim-in d3" hover-class="hover-press" @click="goToQuickPractice">
       <view class="sub-icon">
         <image class="sub-icon-img" :src="ICONS['zap-white']" mode="aspectFit" />
       </view>
@@ -150,6 +150,7 @@
             v-for="pos in hotPositions"
             :key="pos._id"
             class="hot-card"
+            hover-class="hover-press-strong"
             @click="startFromHot(pos)"
           >
             <!-- 编辑式序号：描边大数字压在卡角（no 在 script 里预算），
@@ -187,8 +188,34 @@
       />
     </view>
 
+    <!-- v31 首屏骨架屏：此前本页只有 loading 布尔标记，加载期是完全空白的首页。
+         骨架屏按真实卡片的骨架排布（标题行 + 元信息 + 右侧分块），数据回来后原地替换，
+         视觉上是"内容长出来"而不是"突然出现"。
+         ⚠️ 用 v-if / v-else-if 与下方三个状态（loadError / needLogin / empty）串成一条链，
+         保证任意时刻只显示其中一种，不会出现"骨架屏和空态同时出现"。 -->
+    <view v-else-if="loading && recentInterviews.length === 0" class="section sk-wrap">
+      <view class="section-header">
+        <view class="section-title-wrap">
+          <view class="section-title-mark"></view>
+          <text class="section-title">最近面试</text>
+          <text class="section-title-no">02</text>
+        </view>
+      </view>
+      <view v-for="i in 2" :key="'sk-' + i" class="sk-card">
+        <view class="sk-row">
+          <view class="skeleton sk-title"></view>
+          <view class="skeleton sk-badge"></view>
+        </view>
+        <view class="skeleton sk-meta"></view>
+        <view class="sk-row sk-row-foot">
+          <view class="skeleton sk-meta sk-meta-sm"></view>
+          <view class="skeleton sk-dot"></view>
+        </view>
+      </view>
+    </view>
+
     <!-- 加载失败：给可重试的错误态，而不是把网络故障伪装成「还没有面试记录」 -->
-    <view v-if="loadError" class="load-error" hover-class="hover-press" @click="loadData">
+    <view v-else-if="loadError" class="load-error" hover-class="hover-press" @click="loadData">
       <text class="load-error-text">数据加载失败，点击重试</text>
     </view>
     <!-- 未登录：不说「还没有面试记录」（那是事实错误），给明确的登录引导 -->
@@ -214,6 +241,7 @@ import { getInterviewList } from '@/api/interview'
 import { getPositions } from '@/api/position'
 import { getInterviewProgress } from '@/utils/interview'
 import { ICONS } from '@/utils/svg-icons'
+import { go, tab, NAV } from '@/utils/nav'
 
 /* 本页是否前台：tabBar 页切走后仍挂在内存里，仪式宿主需要它来避免后台偷偷播完
    （详见 medal-ceremony-host 的 visible 注释）。 */
@@ -429,7 +457,7 @@ const loadData = async (force = false) => {
 const onUserInfoTap = () => {
   // 已登录：与「我的」页 hero 一致，进编辑资料（v24 修复）。
   // 原来是无声 return —— 而小程序启动就静默登录，等于 99% 的用户点头像毫无反应。
-  if (userStore.isLoggedIn) return uni.navigateTo({ url: '/pages/profile-edit/index' })
+  if (userStore.isLoggedIn) return go('/pages/profile-edit/index', NAV.quick)
   uni.showLoading({ title: '登录中...', mask: true })
   userStore.wxLogin(true)
     .then(() => userStore.fetchStats())
@@ -437,23 +465,27 @@ const onUserInfoTap = () => {
     .finally(() => { uni.hideLoading(); loadData() })
 }
 
-const goToConfig = () => uni.navigateTo({ url: '/pages/interview-config/index' })
-const goToQuickPractice = () => uni.navigateTo({ url: '/pages/quick-practice/index' })
-const goToHistory = () => uni.switchTab({ url: '/pages/history/index' })
-const goToPositions = () => uni.navigateTo({ url: '/pages/positions/index' })
-const goToDetail = (id) => uni.navigateTo({ url: `/pages/history-detail/index?id=${id}` })
+/* v31 转场语义（见 utils/nav.js）：
+   · 进入配置/练习用 NAV.enter（自下浮起，暗示"进入一段对话"）
+   · 列表→详情用 NAV.quick（更快，保持"快进快出"）
+   · switchTab 微信不支持 animationType，仍走原生 */
+const goToConfig = () => go('/pages/interview-config/index', NAV.enter)
+const goToQuickPractice = () => go('/pages/quick-practice/index', NAV.enter)
+const goToHistory = () => tab('/pages/history/index')
+const goToPositions = () => go('/pages/positions/index', NAV.quick)
+const goToDetail = (id) => go(`/pages/history-detail/index?id=${id}`, NAV.quick)
 const goResume = () => {
   // 带 id 进入：面试页会用服务端状态校验这场面试是否仍在进行，
   // 防止点「继续」掉进已在别端结束的幽灵会话
   const saved = getInterviewProgress()
   const id = saved?.interview?.interview_id || saved?.interview?._id
-  uni.navigateTo({ url: id ? `/pages/interview/index?id=${id}` : '/pages/interview/index' })
+  go(id ? `/pages/interview/index?id=${id}` : '/pages/interview/index', NAV.cover)
 }
 const startFromHot = (pos) => {
   uni.setStorageSync('quick_position', JSON.stringify({ name: pos.name, id: pos._id }))
-  uni.navigateTo({ url: '/pages/interview-config/index' })
+  go('/pages/interview-config/index', NAV.enter)
 }
-const goSettings = () => uni.navigateTo({ url: '/pages/settings/index' })
+const goSettings = () => go('/pages/settings/index', NAV.quick)
 
 onMounted(() => { initStatusBar() })
 onShareAppMessage(() => ({ title: '我的面试小屋 · AI 模拟面试，随时开练', path: '/pages/index/index' }))
@@ -536,7 +568,6 @@ onPullDownRefresh(async () => {
     right: -8rpx;
   }
 }
-.header-settings:active { background: $bg-fill-strong; }
 .settings-icon { width: 36rpx; height: 36rpx; }
 
 /* ===== HERO 黑材质大卡（Editorial Noir）=====
@@ -712,11 +743,12 @@ onPullDownRefresh(async () => {
 }
 /* v29：scale 0.97 → $press-scale-strong。这颗白胶囊是黑卡上唯一的高对比实体，
    体量接近按钮，原值比全站刻度更深，按下去会明显"缩一格"。 */
-.hero-cta:active {
-  transform: scale($press-scale-strong);
-  box-shadow: 0 6rpx 18rpx rgba(0, 0, 0, 0.28);
-}
-.hero-cta-icon { width: 30rpx; height: 30rpx; }
+/* v29 注：此处原有 `.hero-cta:active { transform: scale(...); box-shadow: ... }`，
+   已按 v31「小程序不支持 :active 伪类」统一改为模板上的
+   hover-class="hover-press-strong"（等效：scale $press-scale-strong + opacity）。
+   下方这条 .hero-cta-icon 是同批误删的，现在补回 —— 缺了它 <image> 没有显式
+   尺寸，会被 flex 拉伸成整张卡片大小（真机截图：话筒糊满 hero、"立即开始"被挤成竖排）。 */
+.hero-cta-icon { width: 30rpx; height: 30rpx; flex-shrink: 0; }
 .hero-cta-text { font-size: 30rpx; font-weight: 700; color: #1A1A1A; }
 /* CTA 箭头小圆点：黑底白箭头，与主按钮的"实心黑"语言呼应，
  * 按下时箭头右探 4rpx，给出方向性反馈 */
@@ -731,7 +763,12 @@ onPullDownRefresh(async () => {
   flex-shrink: 0;
   transition: transform $motion-fast $ease-out;
 }
-.hero-cta:active .hero-cta-arrow { transform: translateX(4rpx); }
+/* v31：原先是 `.hero-cta:active .hero-cta-arrow { transform: translateX(4rpx) }`，
+   依赖已被删掉的父级 :active 规则 → 箭头右探的反馈实际上从未生效过。
+   改由 hover-class 驱动：hover 时给容器加 .hover-press-strong，
+   用它作后代选择器前缀，箭头随按压右探。
+   （小程序里 hover-class 挂上的类会保留在元素上直到松手，后代选择器可用。） */
+.hover-press-strong .hero-cta-arrow { transform: translateX(4rpx); }
 .hero-cta-arrow-icon { width: 22rpx; height: 22rpx; transform: rotate(45deg); }
 
 /* ===== 数据区：左右分栏，主次分明 =====
@@ -850,22 +887,31 @@ onPullDownRefresh(async () => {
   background: #FAFAFA;
   transition: opacity $motion-fast $ease-out, transform $motion-fast $ease-out;
 }
-/* 按压并入全局刻度（原 0.6/0.985 是同页 4 套野生参数之一） */
-.resume:active { opacity: $press-opacity; transform: scale($press-scale); }
 /* 脉冲点：黑点 + 向外扩散的波纹，是"进行中"最直观的状态语言 */
 .resume-dot {
+  position: relative;
   width: 16rpx;
   height: 16rpx;
   border-radius: 50%;
   background: #1A1A1A;
   flex-shrink: 0;
   margin-right: 24rpx;
+}
+/* 波纹走伪元素：只动 transform + opacity（全在合成层）。
+   v31：原实现直接把 box-shadow 挂 .resume-dot 上 —— box-shadow 的 spread
+   变化会触发 paint，而这个点位于 tabBar 首屏且无限循环播放，等于持续重绘。 */
+.resume-dot::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: rgba(26, 26, 26, 0.30);
   animation: pulseDot 1.8s $ease-out infinite;
 }
 @keyframes pulseDot {
-  0% { box-shadow: 0 0 0 0 rgba(26, 26, 26, 0.30); }
-  70% { box-shadow: 0 0 0 14rpx rgba(26, 26, 26, 0); }
-  100% { box-shadow: 0 0 0 0 rgba(26, 26, 26, 0); }
+  0%   { transform: scale(1);   opacity: 0.55; }
+  70%  { transform: scale(2.4); opacity: 0; }
+  100% { transform: scale(2.4); opacity: 0; }
 }
 .resume-main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
 .resume-title { font-size: 28rpx; font-weight: 700; color: #1A1A1A; }
@@ -892,7 +938,6 @@ onPullDownRefresh(async () => {
   border: 1rpx solid $border-glass;
   transition: opacity $motion-fast $ease-out, transform $motion-fast $ease-out;
 }
-.sub-action:active { opacity: $press-opacity; transform: scale($press-scale); }
 /* 黑材质图标块：与 Hero 大黑卡同源语言（渐变 + 受光面内亮边 + 小落影），尺度缩小不抢戏。
  * 外层一圈缓慢呼吸的阴影：静态页面上的"活气"，幅度极小不抢戏 */
 .sub-icon {
@@ -929,6 +974,28 @@ onPullDownRefresh(async () => {
    它们的间距是另算的，不受这条影响。 */
 .section { margin-bottom: 48rpx; }
 .section-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 18rpx; padding: 0 4rpx; }
+
+/* ===== v31 首屏骨架屏 =====
+ * 排布对齐 interview-card 的真实结构（左侧 岗位名+元信息 / 右侧 分数徽章），
+ * 让数据回来时的替换是"原地填充"而不是"版式跳变"。
+ * 骨架块尺寸刻意做成真实卡片的近似值，避免出现"骨架很矮、真卡很高"的落差。 */
+.sk-card {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 16rpx;
+  padding: 28rpx 32rpx;
+  margin-bottom: 16rpx;
+  background: $bg-muted;
+  border-radius: $radius-lg;
+}
+.sk-row { display: flex; align-items: center; justify-content: space-between; gap: 20rpx; }
+.sk-row-foot { margin-top: 8rpx; }
+.sk-title { width: 240rpx; height: 30rpx; }
+.sk-badge { width: 96rpx; height: 40rpx; border-radius: $radius-sm; }
+.sk-meta  { width: 100%; height: 22rpx; }
+.sk-meta-sm { width: 160rpx; }
+.sk-dot   { width: 72rpx; height: 22rpx; border-radius: $radius-sm; }
 .section-title-wrap { display: flex; align-items: center; gap: 14rpx; }
 /* 标题左侧小竖条：编辑式眉标，是"刊物栏目"的质感来源 */
 .section-title-mark { width: 8rpx; height: 28rpx; border-radius: 4rpx; background: #1A1A1A; flex-shrink: 0; }
@@ -969,7 +1036,6 @@ onPullDownRefresh(async () => {
   display: flex;
   flex-direction: column;
 }
-.hot-card:active { opacity: $press-opacity; transform: scale($press-scale); }
 /* 编辑式序号：描边大数字压在右上角，描边比实心更"期刊"，且不与卡面抢重量。
    -webkit-text-stroke 在小程序 iOS 稳定、部分 Android 版本不渲染描边——
    所以保留一个极淡的填充色作兜底：有描边时描边为主、填充近乎不可见；

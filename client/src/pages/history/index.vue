@@ -23,7 +23,7 @@
 
     <template v-else>
       <view class="list">
-        <view class="record" v-for="item in list" :key="item._id" @click="goDetail(item._id)">
+        <view class="record" v-for="item in list" :key="item._id" hover-class="hover-press" hover-start-time="0" @click="goDetail(item._id)">
           <view class="record-left">
             <text class="record-pos">{{ item.position_name }}</text>
             <text class="record-meta">{{ item.interview_type }} · {{ item.completed_rounds }}/{{ item.total_rounds }} 轮 · {{ formatDate(item.started_at) }}</text>
@@ -59,6 +59,7 @@ import { getInterviewList } from '@/api/interview'
 import { useUserStore } from '@/store/modules/user'
 // 日期格式化统一来源（P2 修复：原两页各自 toLocaleDateString，格式/平台表现不一致）
 import { formatDate as formatDateUtil } from '@/utils/format'
+import { go, NAV } from '@/utils/nav'
 
 const userStore = useUserStore()
 const list = ref([])
@@ -150,7 +151,7 @@ const loadMore = async () => {
   } finally { loadingMore.value = false }
 }
 
-const goDetail = (id) => uni.navigateTo({ url: `/pages/history-detail/index?id=${id}` })
+const goDetail = (id) => go(`/pages/history-detail/index?id=${id}`, NAV.quick)
 
 /* 日期统一走 utils/format 的手写补零实现（P2 修复）：
    旧实现用 `toLocaleDateString()`（无 locale），与首页卡片的
@@ -160,7 +161,36 @@ const formatDate = (d) => formatDateUtil(d)
 const statusText = (s) => ({ completed: '已完成', in_progress: '进行中', interrupted: '已中断' }[s] || s)
 
 onShareAppMessage(() => ({ title: '我的面试小屋 · AI 模拟面试，随时开练', path: '/pages/index/index' }))
-onShow(() => loadData())
+
+/* v31 智能 onShow：原来每次切回本页都 loadData() → 重置为第 1 页。
+ * 后果有两个，用户都能直接感觉到：
+ *   ① 已滑到第 3 页（加载过多）时切去别的 tab 再回来 → 列表被打回第 1 页，
+ *      已翻的内容消失，还要重新滑一遍；
+ *   ② 页面整体高度骤变，滚动位置被顶回顶部。
+ * loadData 里的 1.5s 节流挡不住「切走 5 秒再回来」这种情况（早过期了）。
+ *
+ * 现在：只在「没数据」或「第 1 页」时做全量重置；否则静默刷新第一页数据
+ * （有新面试会插到最前面），但**保留已加载的页数与滚动位置**。 */
+onShow(() => {
+  if (!hasLoaded || list.value.length <= PAGE_SIZE) {
+    loadData()
+  } else {
+    loadDataQuietly()
+  }
+})
+/** 静默刷新：只把第 1 页的数据合到列表头部，不动分页状态、不动 hasMore */
+const loadDataQuietly = async () => {
+  if (!userStore.isLoggedIn) return
+  try {
+    const res = await getInterviewList({ page: 1, page_size: PAGE_SIZE })
+    const first = res?.list || []
+    if (!first.length) return
+    // 已有 id 集合：只插入真正新的，避免整列表替换导致的高度抖动
+    const seen = new Set(list.value.map((x) => x._id))
+    const fresh = first.filter((x) => !seen.has(x._id))
+    if (fresh.length) list.value = [...fresh, ...list.value]
+  } catch (e) { /* 静默失败：不影响用户当前浏览的内容 */ }
+}
 onReachBottom(loadMore)
 onPullDownRefresh(async () => { await loadData(true); uni.stopPullDownRefresh() })
 </script>
@@ -210,7 +240,9 @@ onPullDownRefresh(async () => { await loadData(true); uni.stopPullDownRefresh() 
   border-bottom: 1rpx solid #EBEBEB;
   transition: opacity $motion-fast $ease-out, transform $motion-fast $ease-out;
 }
-.record:active { opacity: $press-opacity; transform: scale($press-scale); }
+/* v31：删掉 .record:active —— 小程序 WXSS 不支持 :active 伪类，
+   这条规则真机永不匹配，整个历史列表行此前零按压反馈。
+   已改挂 hover-class="hover-press" + hover-start-time="0"（滚动列表即时响应）。 */
 
 .record-left {
   flex: 1;
@@ -297,20 +329,32 @@ onPullDownRefresh(async () => { await loadData(true); uni.stopPullDownRefresh() 
   flex-shrink: 0;
 }
 .state-dot {
+  position: relative;
   width: 12rpx;
   height: 12rpx;
   border-radius: 50%;
   background: #C8C8C8;
 }
 .state-dot.completed { background: #1A1A1A; }
-.state-dot.in_progress { background: #1A1A1A; animation: pulseDot 1.8s $ease-out infinite; }
 .state-dot.interrupted { background: #C8C8C8; }
+.state-dot.in_progress { background: #1A1A1A; }
+/* v31：波纹移到伪元素，只动 transform + opacity。
+   原实现用 box-shadow spread 扩散 → 触发 paint；历史列表里
+   进行中的卡片会一直播，是持续重绘源。 */
+.state-dot.in_progress::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: rgba(26, 26, 26, 0.30);
+  animation: pulseDot 1.8s $ease-out infinite;
+}
 .state-text { font-size: 22rpx; font-weight: 500; color: #888888; }
 
 @keyframes pulseDot {
-  0% { box-shadow: 0 0 0 0 rgba(26, 26, 26, 0.30); }
-  70% { box-shadow: 0 0 0 12rpx rgba(26, 26, 26, 0); }
-  100% { box-shadow: 0 0 0 0 rgba(26, 26, 26, 0); }
+  0%   { transform: scale(1);   opacity: 0.55; }
+  70%  { transform: scale(2.6); opacity: 0; }
+  100% { transform: scale(2.6); opacity: 0; }
 }
 
 .loading { text-align: center; padding: 60rpx; color: $text-3; font-size: 24rpx; }
