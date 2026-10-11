@@ -3,6 +3,7 @@ const contentSecurity = require('../utils/contentSecurity')
 const { success, error } = require('../utils/response')
 const { CODES, AppError } = require('../utils/errors')
 const logger = require('../utils/logger')
+const dailyQuota = require('../utils/dailyQuota')
 
 /**
  * 创建面试
@@ -24,6 +25,21 @@ exports.create = async (req, res, next) => {
     const rounds = Number(total_rounds) || 8
     if (rounds < 3 || rounds > 15) {
       return res.status(400).json(error(CODES.BAD_REQUEST, '面试轮次需在 3-15 之间'))
+    }
+
+    /* 每日免费场次限额（v31）：全程不收费，限额只为防单用户刷爆 AI/TTS 额度。
+       检查放在内容安全之后、真正建会话之前 —— 顺序很关键：
+       先做便宜的校验，再查库计数，最后才做花钱的事（建会话 + 生成首题 + TTS 预合成）。 */
+    try {
+      await dailyQuota.assertDailyQuota(req.userId)
+    } catch (e) {
+      if (e.code === 'DAILY_LIMIT_REACHED') {
+        logger.info(`每日额度用尽: userId=${req.userId} used=${e.quota?.used}/${e.quota?.limit}`)
+        const r = res.status(429)
+        if (typeof r.setHeader === 'function') r.setHeader('Retry-After', '3600')
+        return r.json(error('DAILY_LIMIT_REACHED', e.message))
+      }
+      throw e
     }
 
     const result = await interviewService.createInterview({
@@ -163,6 +179,27 @@ exports.complete = async (req, res, next) => {
     const { id } = req.params
     const result = await interviewService.completeInterview(id, req.userId)
     res.json(success(result, '面试结束，报告生成中'))
+  } catch (err) {
+    next(err)
+  }
+}
+
+/**
+ * 查询今日面试额度（v31）
+ * 前端在面试配置页展示「今日剩余 N/10 场」，并在用完时提前引导，避免点开始才被拒。
+ */
+exports.quota = async (req, res, next) => {
+  try {
+    const q = await dailyQuota.getDailyQuota(req.userId)
+    res.json(success({
+      limit: q.limit,
+      used: q.used,
+      remaining: q.remaining,
+      // 重置时刻（北京时间次日 0 点）的 ISO 串，前端自行格式化展示
+      reset_at: q.resetAt.toISOString(),
+      // 全程不收费：把这个事实明确下发给前端，避免用户误以为要付费
+      free: true
+    }))
   } catch (err) {
     next(err)
   }

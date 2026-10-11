@@ -27,7 +27,17 @@ MONGO = CFG["DEPLOY_MONGO_CONTAINER"]
 DB = CFG["DEPLOY_MONGO_DB"]
 SEED_DIR = os.path.join(CFG["LOCAL_SERVER_SRC"], "data", "seed")
 
-SEED_FILES = ["positions.js", "positionQuestions.js"]
+# v31：题库拆成多个文件后，这些必须全部上传 ——
+# positionQuestions.js 会 require('./_questions-tech' | '_questions-nontech' | '_questions-misc')，
+# 漏传任何一个都会让导入脚本在 require 阶段直接抛 MODULE_NOT_FOUND，
+# 表现为「岗位库没更新」而实际是导入根本没跑起来。
+SEED_FILES = [
+    "positions.js",
+    "positionQuestions.js",
+    "_questions-tech.js",
+    "_questions-nontech.js",
+    "_questions-misc.js",
+]
 
 # 在容器内执行的导入脚本（复用线上的 models，不依赖 NODE_ENV）
 IMPORT_JS = '''

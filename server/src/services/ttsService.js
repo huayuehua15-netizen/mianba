@@ -3,6 +3,7 @@ const crypto = require('crypto')
 const config = require('../config')
 const logger = require('../utils/logger')
 const { withRetry } = require('../utils/retry')
+const { isOverloadError, markOverload, OVERLOAD_MESSAGE } = require('../utils/overload')
 
 /**
  * TTS 服务：阿里云百炼 CosyVoice 非实时合成（REST，仅北京区域）
@@ -125,33 +126,50 @@ const splitSegments = (text) => {
 // 单次超时收到 20s（常态 58 字 ≈ 4.1s，留 5 倍余量）：超时往往意味着对端
 // 已无响应，与其干等 30s 不如早点进入重试。
 // 2026-10-08：重试判定与退避节奏抽到 utils/retry.js，与 asrService 共用一份实现。
+// 2026-10-11（上线加固）：重试**耗尽后**补一次过载降级判定 —— 429/5xx/限流关键词
+//   说明百炼确实在限流（同时使用语音的人多），错误原样上抛会被客户端
+//   `new Error(job.error)` 变成 toast，用户看到 "timeout of 30000ms exceeded"
+//   这类技术文案，误以为是 bug。降级后统一为「当前使用人数较多…请稍后再试或
+//   先用文字作答」。注意：**不改 withRetry 自身的重试判定与退避节奏**，
+//   只在它抛出之后改写错误。
 const synthesizeSegment = async (segText, voice) => {
-  return withRetry(async () => {
-    const res = await axios.post(
-      `${config.tts.baseUrl}/services/audio/tts/SpeechSynthesizer`,
-      {
-        model: config.tts.model,
-        input: { text: segText, voice, format: 'mp3', sample_rate: 24000, language_hints: ['zh'] }
-      },
-      {
-        headers: { Authorization: `Bearer ${config.tts.apiKey}`, 'Content-Type': 'application/json' },
-        timeout: 20000
+  try {
+    return await withRetry(async () => {
+      const res = await axios.post(
+        `${config.tts.baseUrl}/services/audio/tts/SpeechSynthesizer`,
+        {
+          model: config.tts.model,
+          input: { text: segText, voice, format: 'mp3', sample_rate: 24000, language_hints: ['zh'] }
+        },
+        {
+          headers: { Authorization: `Bearer ${config.tts.apiKey}`, 'Content-Type': 'application/json' },
+          timeout: 20000
+        }
+      )
+      const audio = res.data?.output?.audio
+      if (!audio?.url) {
+        logger.error(`TTS 响应异常: ${JSON.stringify(res.data?.output || res.data).slice(0, 300)}`)
+        const err = new Error('TTS 合成失败：响应缺少音频 URL')
+        err.code = 'TTS_BAD_RESPONSE'
+        // 不可重试错误：withRetry 内部会立刻抛出（isTransientError 不认它）
+        throw err
       }
-    )
-    const audio = res.data?.output?.audio
-    if (!audio?.url) {
-      logger.error(`TTS 响应异常: ${JSON.stringify(res.data?.output || res.data).slice(0, 300)}`)
-      const err = new Error('TTS 合成失败：响应缺少音频 URL')
-      err.code = 'TTS_BAD_RESPONSE'
-      // 不可重试错误：withRetry 内部会立刻抛出（isTransientError 不认它）
-      throw err
+      // 百炼返回 http:// OSS 地址，强制 https（真机对 http 媒体可能静默失败）
+      return {
+        url: audio.url.replace(/^http:\/\//i, 'https://'),
+        expiresAt: audio.expires_at ? audio.expires_at * 1000 : Date.now() + 23 * 3600 * 1000
+      }
+    }, { label: 'TTS 段合成', maxAttempts: 3 })
+  } catch (e) {
+    // 重试已耗尽：上游限流/5xx → 打上 code='UPSTREAM_OVERLOAD' + 友好中文文案。
+    // 原始技术信息保留在 err.upstreamDetail 上（只进日志，不进响应）。
+    if (isOverloadError(e)) {
+      logger.warn(`TTS 段合成上游过载（重试已耗尽），降级为友好提示：${e.upstreamDetail || e.message}`)
+      throw markOverload(e)
     }
-    // 百炼返回 http:// OSS 地址，强制 https（真机对 http 媒体可能静默失败）
-    return {
-      url: audio.url.replace(/^http:\/\//i, 'https://'),
-      expiresAt: audio.expires_at ? audio.expires_at * 1000 : Date.now() + 23 * 3600 * 1000
-    }
-  }, { label: 'TTS 段合成', maxAttempts: 3 })
+    // 非过载错误（如 TTS_BAD_RESPONSE）原样抛出，保持既有语义
+    throw e
+  }
 }
 
 /**
@@ -212,7 +230,11 @@ const startJob = (text, voice, owner = null) => {
   const id = crypto.randomUUID()
   const job = {
     id, hash, segments, urls: segments.map(() => null),
-    done: false, error: null, createdAt: Date.now(),
+    /* 错误形态（2026-10-11 兼容性约束）：error 必须保持**字符串**。
+       客户端 utils/audio.js 直接 `new Error(job.error)` 再取 e.message 弹 toast，
+       若改成 {code, message} 对象就会变成 "[object Object]" 展示给用户。
+       因此新增 errorCode 与 error 并排存放，getJob 返回结构与顺序完全不变。 */
+    done: false, error: null, errorCode: null, createdAt: Date.now(),
     // 归属用户（路由层传入）：预合成的 job（服务端内部调用）无归属，保持可查；
     // 客户端发起的 job 轮询时校验归属，防止凭 UUID 越权取走他人音频
     owner
@@ -239,8 +261,20 @@ const startJob = (text, voice, owner = null) => {
       const okCount = results.filter((r) => r.status === 'fulfilled').length
       if (okCount === 0) {
         const first = results.find((r) => r.status === 'rejected')
-        job.error = first?.reason?.message || '分段合成失败'
-        logger.warn(`TTS job ${id} 全部段失败: ${job.error}`)
+        const reason = first?.reason
+        /* 全部段失败：区分「上游过载」与「其它失败」。
+           synthesizeSegment 已把过载错误改写成 code='UPSTREAM_OVERLOAD' +
+           友好中文 message，这里只需把 code 带到 job 上（error 仍是字符串，
+           客户端 `new Error(job.error)` 拿到的就是那句友好提示）。
+           非过载错误保持原样（如 TTS 响应缺少音频 URL），不虚报成限流。 */
+        if (reason && isOverloadError(reason)) {
+          job.error = OVERLOAD_MESSAGE
+          job.errorCode = 'UPSTREAM_OVERLOAD'
+          logger.warn(`TTS job ${id} 全部段因上游过载失败，降级为友好提示：${reason.upstreamDetail || reason.message}`)
+        } else {
+          job.error = reason?.message || '分段合成失败'
+          logger.warn(`TTS job ${id} 全部段失败: ${job.error}`)
+        }
       } else {
         if (okCount < segments.length) {
           logger.warn(`TTS job ${id} 部分段失败（${segments.length - okCount}/${segments.length}），交付已就绪段`)

@@ -5,13 +5,28 @@
  *   COMMON_JOB       —— 求职类岗位通用题（自我介绍 / HR问题 / 反问）
  *   COMMON_ACADEMIC  —— 升学类专业通用题（专升本、考研复试）
  *   SPECIFIC         —— 各岗位专属题（专业知识 / 项目经历 / 情景题）
+ *                       = 本文件内置（22 个原有岗位）
+ *                       + _questions-tech.js（11 个技术新岗位）
+ *                       + _questions-nontech.js（26 个非技术新岗位）
  *
  * 最终每个岗位可用题量 = 通用题 + 专属题，均不少于 20 道。
  *
  * question_type 取值：自我介绍 | 项目经历 | 专业知识 | 情景题 | HR问题 | 反问
  * difficulty 取值：easy | medium | hard
  * frequency：1-5，数字越大表示出现频率越高
+ *
+ * ===== v31 拆分说明（为什么要分成三个文件）=====
+ * 岗位库从 22 扩到 78 个后，新增 56 个岗位的专属题量很大（534 道）。
+ * 全部塞进本文件会让单文件超过 100KB、难以 review，也不利于多人并行维护。
+ * 因此新岗位的题按「技术 / 非技术」拆到两个独立文件，本文件只保留原有 22 个岗位
+ * 的题库 + 通用题 + 组装逻辑，并用下面的 spread 合并成统一的 SPECIFIC。
+ *
+ * ⚠️ 新增岗位时：把题加到对应分类的文件里，不要直接写进本文件的 SPECIFIC 字面量
+ *   （那样会在 spread 时被覆盖，或造成同名键的静默覆盖）。
  */
+const { SPECIFIC_TECH } = require('./_questions-tech')
+const { SPECIFIC_NONTECH } = require('./_questions-nontech')
+const { SPECIFIC_MISC } = require('./_questions-misc')
 
 // ===================== 通用题：求职类 =====================
 const COMMON_JOB = [
@@ -44,7 +59,8 @@ const COMMON_ACADEMIC = [
 ]
 
 // ===================== 各岗位专属题 =====================
-const SPECIFIC = {
+// ===================== 专属题：原有 22 个岗位 =====================
+const SPECIFIC_BASE = {
   'Java开发': [
     { question: '请说明 HashMap 的底层实现，JDK 8 相比 JDK 7 做了哪些优化？', question_type: '专业知识', difficulty: 'medium', frequency: 5, tags: ['集合'] },
     { question: 'ConcurrentHashMap 是如何保证线程安全的？JDK 8 为什么放弃分段锁？', question_type: '专业知识', difficulty: 'hard', frequency: 4, tags: ['并发'] },
@@ -530,10 +546,80 @@ const SPECIFIC = {
   ]
 }
 
-// 升学类专业（使用学术通用题）
+/* 升学类专业（使用学术通用题 COMMON_ACADEMIC）
+ *
+ * ⚠️ 这是一个**按岗位名硬编码的白名单**：不在名单里的升学类岗位会拿到
+ * COMMON_JOB（求职类通用题），出现「专升本考生被问『为什么选择我们公司』」
+ * 这种明显不对口的题 —— 用户一眼就能看出题库没做适配。
+ *
+ * v31：岗位库扩到 78 个后，这里必须同步补齐，否则新增的专升本/考研专业
+ * 全部落错题库。判断依据是岗位的 category（专升本专业 / 考研专业），
+ * 下面按 category 逐个列出，与 positions.js 中的分类保持一致。
+ *
+ * 📌 后续维护：**新增升学类专业时，必须同时把岗位名加到这里**。
+ *    忘记加不会报错（静默用错题库），所以这里列全并保持分组注释便于对照。 */
 const ACADEMIC_POSITIONS = new Set([
-  '计算机科学与技术', '会计学', '机械设计制造', '电气工程', '护理学', '小学教育', '计算机考研复试'
+  // —— 专升本专业 ——
+  '计算机科学与技术', '会计学', '机械设计制造', '电气工程', '护理学', '小学教育',
+  '汉语言文学', '英语', '法学', '临床医学', '土木工程', '学前教育',
+  '电子商务', '旅游管理', '市场营销（专升本）', '金融学',
+  // —— 考研专业 ——
+  '计算机考研复试', '软件工程', '人工智能', '电子信息', '会计硕士MPAcc',
+  '新闻传播', '教育学', '心理学', '马克思主义理论'
 ])
+
+/* ===================== 专属题合并 =====================
+ * 三个来源合并成统一的 SPECIFIC：本文件原有 22 个 + 技术新岗位 + 非技术新岗位。
+ *
+ * 冲突检测是**刻意加的**：JS 对象展开时同名键会静默覆盖（后者胜），
+ * 如果新文件里不小心写了一个已存在的岗位名（例如「市场营销」与
+ * 「市场营销（专升本）」这种极易混淆的命名），题库会被悄悄换掉而不报错 ——
+ * 排查时完全看不出问题。这里一旦发现重名就直接抛错，让它在 npm run seed 时
+ * 立刻暴露，而不是等用户面试时才发现题目不对。 */
+/* ===================== 岗位名别名归一 =====================
+ * 题库按岗位名索引，而岗位名是**人工维护的字符串** —— 出题时写的名字与
+ * positions.js 里的正式名不一致，就会出现「题库里明明有题，但用户面试时
+ * 一题都没用上」的静默失效（不报错、只是回落到通用题）。
+ *
+ * v31 实测到两处：题库写 'SRE运维专家' / '财务专员'，
+ * 而岗位库里的正式名是 'SRE' / '财务'。
+ * 这里用别名表把两边接上，**不改题库文件里的键**（那些键本身没错，
+ * 只是与岗位库的叫法不同；改键会让别名表与题库两处都要维护）。
+ *
+ * ⚠️ 新增岗位时若发现「专属题没生效」，先来这里和下面两个题库文件核对叫法。 */
+const POSITION_ALIASES = {
+  'SRE运维专家': 'SRE',
+  '财务专员': '财务'
+}
+
+/** 把题库里的键按别名表重命名，使键与岗位库的正式名对齐 */
+const applyAliases = (dict) => {
+  const out = {}
+  for (const [k, v] of Object.entries(dict)) {
+    const target = POSITION_ALIASES[k] || k
+    // 别名撞上已有键时保留已有（说明正式名已被显式定义），并交由下方冲突检测暴露
+    if (!Object.prototype.hasOwnProperty.call(out, target)) out[target] = v
+  }
+  return out
+}
+
+const SPECIFIC = {
+  ...SPECIFIC_BASE,
+  ...applyAliases(SPECIFIC_TECH),
+  ...applyAliases(SPECIFIC_NONTECH),
+  ...applyAliases(SPECIFIC_MISC)
+}
+
+const duplicateKeys = Object.keys(SPECIFIC_BASE).filter(
+  (k) => Object.prototype.hasOwnProperty.call(SPECIFIC_TECH, k)
+    || Object.prototype.hasOwnProperty.call(SPECIFIC_NONTECH, k)
+    || Object.prototype.hasOwnProperty.call(SPECIFIC_MISC, k)
+)
+if (duplicateKeys.length > 0) {
+  throw new Error(
+    `题库存在重复岗位键（会被静默覆盖，请改名或合并）：${duplicateKeys.join('、')}`
+  )
+}
 
 /**
  * 按岗位名构建完整题库

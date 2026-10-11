@@ -21,6 +21,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from deploy_config import CFG, connect, api_get
 
 # 默认部署清单：项目后端源码（相对 server/src）
+# ⚠️ 新增文件必须加进这里，否则 `python scripts/deploy-backend.py`（无参数）会漏掉它，
+#    表现为「本地测通了、线上没生效」且不报错。v31 补入了 dailyQuota / overload /
+#    routes / asrService / Position 等本批新增与改动的文件。
 DEFAULT_FILES = [
     "app.js",
     "prompts/difficultyMeta.js",
@@ -33,11 +36,28 @@ DEFAULT_FILES = [
     "services/aiService.js",
     "services/scoreService.js",
     "services/ttsService.js",
+    # v31 新增：ASR 过载降级（此前 asrService 不在清单里，改动不会上线）
+    "services/asrService.js",
     "controllers/aiSkillController.js",
     "controllers/interviewController.js",
     "controllers/positionController.js",
     "models/InterviewRound.js",
     "models/ScoreReport.js",
+    # v31 新增：岗位分类 enum 补 '设计'/'职能'（缺它会让 seed 整批失败）
+    "models/Position.js",
+    # v31 新增：每日额度 + 上游过载判定
+    "utils/dailyQuota.js",
+    "utils/overload.js",
+    # v31 新增：路由层（/quota 新端点、tts/asr 的 503 降级分支）
+    "routes/interview.js",
+    "routes/tts.js",
+    "routes/asr.js",
+    # v31 新增：题库种子（岗位库扩到 78 个后，题库拆成 4 个文件）
+    "data/seed/positions.js",
+    "data/seed/positionQuestions.js",
+    "data/seed/_questions-tech.js",
+    "data/seed/_questions-nontech.js",
+    "data/seed/_questions-misc.js",
 ]
 
 BACKEND_DIR = CFG["DEPLOY_BACKEND_DIR"]

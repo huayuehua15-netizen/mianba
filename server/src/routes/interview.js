@@ -17,6 +17,10 @@ const createLimiter = createUserRateLimiter(5, 60 * 1000, 'interview.create')
 router.post('/:id/answer', sseAnswerLimiter, interviewController.submitAnswer)
 router.post('/:id/complete', sseAnswerLimiter, interviewController.complete)
 router.post('/', createLimiter, interviewController.create)
+/* 额度查询（v31）：必须在 `/:id` 之前注册 ——
+   Express 按注册顺序匹配，若放在 `/:id` 之后，GET /quota 会被 `/:id` 吞掉
+   （把 "quota" 当成面试 id 去查库 → 404 或类型错误）。 */
+router.get('/quota', interviewController.quota)
 router.get('/', interviewController.list)
 router.get('/:id', interviewController.detail)
 router.delete('/:id', interviewController.remove)
