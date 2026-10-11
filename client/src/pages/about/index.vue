@@ -65,18 +65,25 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed } from 'vue'
 import { useUserStore } from '@/store/modules/user'
 import { ICONS } from '@/utils/svg-icons'
 
 const userStore = useUserStore()
 
 const dimensions = [
+  /* v30：色阶收进「可见区间」。
+     原第 5 档是 #EBEBEB —— 它就是 .dim-bar 轨道的底色，落在白卡($bg-card:#FFFFFF)上
+     对比度只有 **1.10:1**，16rpx 的圆点**肉眼完全看不见**：
+     5 行「评分维度」里只有 4 行有视觉标记，第 5 行（结构完整性）看起来像漏渲染。
+     整套色阶是「权重越高颜色越深」的有意设计，但最浅一档不能浅到与底色同色。
+     改为 #DCDCDC（$border-strong 刻度，1.43:1）—— 仍是全组最浅、仍读作"最轻的维度"，
+     但已经能看见。四档之间的明度差（1.43 / 1.67 / 3.54 / 9.4 / 16.7）依然单调递增。 */
   { name: '表达逻辑', weight: 25, color: '#1A1A1A' },
   { name: '专业深度', weight: 30, color: '#3D3D3D' },
   { name: '应变能力', weight: 20, color: '#888888' },
   { name: '语言流畅度', weight: 15, color: '#C8C8C8' },
-  { name: '结构完整性', weight: 10, color: '#EBEBEB' }
+  { name: '结构完整性', weight: 10, color: '#DCDCDC' }
 ]
 
 const goBack = () => {
@@ -85,6 +92,17 @@ const goBack = () => {
   else uni.switchTab({ url: '/pages/profile/index' })
 }
 
+/* v30：初始化必须**模块级同步执行**，不能放 onMounted。
+ *
+ * 这是首页那个 bug 的同族问题（用户实锤：从首页进详情页再点继续，
+ * 转场瞬间顶部露出错位内容）：`onMounted` 里才测几何 →
+ * 首帧用兜底 44/96 渲染 → 挂载后再跳成真值 → 整页"跳一下"，
+ * 并在转场时留下错位残影。
+ *
+ * 面试页的注释早就写明这条规则，这里与它对齐：
+ *   「几何必须在首帧就是真实值：初始化在模块级同步执行，而不是丢到 onMounted。」
+ *
+ * 保留 initNavMetrics 供 onShow 等场景复用（几何可能因旋转/分屏变化）。 */
 const navMetrics = ref({ statusBar: 44, capsuleGap: 96 })
 const initNavMetrics = () => {
   try {
@@ -100,7 +118,7 @@ const initNavMetrics = () => {
     navMetrics.value = { statusBar, capsuleGap }
   } catch (e) {}
 }
-onMounted(initNavMetrics)
+initNavMetrics()
 const navBarStyle = computed(() => ({
   paddingTop: navMetrics.value.statusBar + 'px',
   paddingRight: navMetrics.value.capsuleGap + 'px'
@@ -128,12 +146,14 @@ const navBarStyle = computed(() => ({
   position: relative;
 }
 .nav-side {
+  /* v30：热区 64→88rpx（32pt→44pt，微信可点元素建议值）。
+     只放大热区，.nav-back-icon 仍是 44rpx —— 视觉零变化，纯可用性修复。 */
   flex-shrink: 0;
   display: flex;
   align-items: center;
   padding: 0 24rpx;
   box-sizing: border-box;
-  height: 64rpx;
+  height: 88rpx;
 }
 .nav-left { justify-content: flex-start; padding-left: 0; }
 .nav-right { width: 56rpx; flex-shrink: 0; }
@@ -225,11 +245,7 @@ const navBarStyle = computed(() => ({
   margin-bottom: 18rpx;
 }
 .about-index {
-  font-family: $font-mono;
-  font-size: 20rpx;
-  font-weight: $weight-bold;
-  color: #C8C8C8;
-  letter-spacing: 1rpx;
+  @include mono-index;
 }
 .about-title {
   font-size: 32rpx;

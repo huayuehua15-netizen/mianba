@@ -94,7 +94,7 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed } from 'vue'
 import { ICONS } from '@/utils/svg-icons'
 
 const openIdx = ref(-1)
@@ -133,7 +133,9 @@ const initNavMetrics = () => {
     navMetrics.value = { statusBar, capsuleGap }
   } catch (e) {}
 }
-onMounted(initNavMetrics)
+/* v30：模块级同步初始化，保证首帧几何就是真值（见 about 页同处注释）。
+   原先放 onMounted → 首帧用兜底值 → 整页"跳一下"、转场留错位残影。 */
+initNavMetrics()
 const navBarStyle = computed(() => ({
   paddingTop: navMetrics.value.statusBar + 'px',
   paddingRight: navMetrics.value.capsuleGap + 'px'
@@ -161,12 +163,14 @@ const navBarStyle = computed(() => ({
   position: relative;
 }
 .nav-side {
+  /* v30：热区 64→88rpx（32pt→44pt，微信可点元素建议值）。
+     只放大热区，.nav-back-icon 仍是 44rpx —— 视觉零变化，纯可用性修复。 */
   flex-shrink: 0;
   display: flex;
   align-items: center;
   padding: 0 24rpx;
   box-sizing: border-box;
-  height: 64rpx;
+  height: 88rpx;
 }
 .nav-left { justify-content: flex-start; padding-left: 0; }
 .nav-right { width: 56rpx; flex-shrink: 0; }
@@ -261,12 +265,7 @@ const navBarStyle = computed(() => ({
   padding: 0 4rpx 16rpx;
 }
 .group-index {
-  font-family: $font-mono;
-  font-size: 20rpx;
-  font-weight: $weight-bold;
-  color: #C8C8C8;
-  letter-spacing: 1rpx;
-  flex-shrink: 0;
+  @include mono-index;
 }
 .group-title-text {
   font-size: 24rpx;
@@ -374,7 +373,7 @@ const navBarStyle = computed(() => ({
 .faq-a-text {
   display: block;
   font-size: 26rpx;
-  color: #595959;
+  color: $text-muted;
   line-height: 1.8;
 }
 

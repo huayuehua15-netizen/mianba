@@ -44,7 +44,7 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed } from 'vue'
 import { ICONS } from '@/utils/svg-icons'
 
 /* 更新日期写死成常量：改协议时同步改这里（与隐私政策页同一约定）。 */
@@ -146,7 +146,9 @@ const navBarStyle = computed(() => ({
   paddingTop: navMetrics.value.statusBar + 'px',
   paddingRight: navMetrics.value.capsuleGap + 'px'
 }))
-onMounted(initNavMetrics)
+/* v30：模块级同步初始化，保证首帧几何就是真值（见 about 页同处注释）。
+   原先放 onMounted → 首帧用兜底值 → 整页"跳一下"、转场留错位残影。 */
+initNavMetrics()
 </script>
 
 <style lang="scss" scoped>
@@ -167,12 +169,14 @@ onMounted(initNavMetrics)
   position: relative;
 }
 .nav-side {
+  /* v30：热区 64→88rpx（32pt→44pt，微信可点元素建议值）。
+     只放大热区，.nav-back-icon 仍是 44rpx —— 视觉零变化，纯可用性修复。 */
   flex-shrink: 0;
   display: flex;
   align-items: center;
   padding: 0 $sp-3;
   box-sizing: border-box;
-  height: 64rpx;
+  height: 88rpx;
 }
 .nav-left { justify-content: flex-start; padding-left: 0; }
 .nav-right { width: 56rpx; flex-shrink: 0; }

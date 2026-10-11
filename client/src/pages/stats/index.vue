@@ -767,18 +767,10 @@ watch(avgScore, (v) => {
   margin-bottom: 20rpx;
 }
 .section-index {
-  font-family: $font-mono;
-  font-size: 20rpx;
-  font-weight: 700;
-  color: #C8C8C8;
-  letter-spacing: 1rpx;
-  flex-shrink: 0;
+  @include mono-index;
 }
 .section-title {
-  font-size: 32rpx;
-  font-weight: 800;
-  color: #1A1A1A;
-  letter-spacing: -0.5rpx;
+  @include sec-heading;
   flex-shrink: 0;
 }
 .section-line {

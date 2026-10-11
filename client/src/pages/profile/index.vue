@@ -21,7 +21,7 @@
          上一版做成满底还把段位数据全塞进来，顶部黑块占了近半屏，和白色页身割裂，
          就是「一大坨」的违和感来源。现在只留身份信息，尺寸收紧，让头部轻下来。
          环绕光带 + 溢出同心圆保留，这是卡片的「活气」。 -->
-    <view class="hero anim-in d1" @click="onHeroTap">
+    <view class="hero anim-in d1" hover-class="hover-press-strong" @click="onHeroTap">
       <!-- 溢出卡片边缘的同心圆，被 overflow 裁切，是空间感的来源 -->
       <view class="hero-ring r1"></view>
       <view class="hero-ring r2"></view>
@@ -572,6 +572,9 @@ page::before { display: none !important; }
   position: relative;
   overflow: hidden;
   margin: 0 0 44rpx;
+  /* v29：按压交给 hover-press-strong（App.vue 全局类）。这是一张占近半屏的大卡，
+     用行级的 0.72/0.975 会读成「界面顿了一下」，与首页 hero 的手感才对齐。 */
+  transition: opacity $motion-base $ease-out, transform $motion-base $ease-out;
   padding: 30rpx 36rpx 32rpx;
   border-radius: $radius-xl;
   background: linear-gradient(180deg, #333333 0%, #161616 100%);
@@ -1046,7 +1049,7 @@ page::before { display: none !important; }
   width: 112rpx;
   height: 112rpx;
   border-radius: 50%;
-  background: #F0F0F0;
+  background: $track;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1079,7 +1082,7 @@ page::before { display: none !important; }
   color: #1A1A1A;
   font-weight: $weight-bold;
 }
-.medal-locked .medal-name { color: #9A9A9A; }
+.medal-locked .medal-name { color: $text-muted; }
 .medal-desc {
   font-size: 20rpx;
   color: #888888;
@@ -1087,7 +1090,10 @@ page::before { display: none !important; }
   text-align: center;
   line-height: 1.4;
 }
-.medal-locked .medal-desc { color: #C8C8C8; }
+/* v29：锁定态描述原为 $text-4(#C8C8C8)，白底上仅 1.67:1、20rpx≈10px ——
+   等于完全不可读，而"未解锁"的原因恰恰是用户最需要读到的那句话。
+   提到 $text-3(3.54:1)：仍读得出"次要"，但不再是装饰。 */
+.medal-locked .medal-desc { color: $text-3; }
 
 /* ===== 主按钮 =====
  * 纯黑实底 + 顶部内亮边（受光面）+ 大落影，比一块扁平黑色多出「切削感」。 */

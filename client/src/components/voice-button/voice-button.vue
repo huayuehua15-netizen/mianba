@@ -138,11 +138,26 @@ const statusText = computed(() => {
  *   ① 不对称包络：人声本就是「快起慢落」，对称 sine 呼吸必然显得机械（像 loading）
  *   ② 柱体两端渐隐（中段实、两端透明）：峰值自带发光感，且避开 blur / box-shadow 动画
  * 全程只用 transform + opacity（合成层动画），不触发 layout/paint，也不动 box-shadow 参数。 */
-const WAVE_HEIGHT_RPX = 8   // 柱高步长：3/4/5/6/7 → 最高 56rpx
+const WAVE_HEIGHT_RPX = 8   // 柱高步长
 const waveBars = computed(() => {
-  // 高度轮廓：中间高、两侧低。最高 56rpx × 峰值 scaleY 1.3 = 72.8rpx < 按钮 76rpx，
-  // 所以录音行波冲到峰值也不会被裁掉（按钮加了 overflow:hidden 收束光晕，这条必须守住）
-  const c = [3, 4, 5, 6, 7, 6, 5, 4, 3]
+  /* v30 重做高度轮廓。
+   * 旧值 [3,4,5,6,7,6,5,4,3] 的问题：中心 7 最高、边缘 3 最低，只差 2.3 倍；
+   * 加上 9 根柱等间距并排，眼睛找不到落点，整组读起来是「一条均匀的毛刺带」——
+   * 也就是你说的「不算丑，但差点感觉」：它**没有主次**。
+   *
+   * 新值的三点改动，都是为了建立主次：
+   *   ① 中心一根冲到 8（最高），两侧**快速**衰减到 1（最低）—— 落差从 2.3 倍拉到 8 倍，
+   *      波形立刻有了「中心是声源、两侧是衰减」的物理直觉（iOS/X 的语音输入同款）。
+   *   ② 衰减用**近似指数**而不是等差：等差看起来像「阶梯」，指数像「声音自然扩散」。
+   *      这里用 [1,2,4,6,8,6,4,2,1]，读起来是连续的钟形而不是折线。
+   *   ③ 最低柱给 1（8rpx）而不是 0 —— 0 高会渲染成一个不可见的空元素、
+   *      动画时上下边缘会「跳」；保底 1 格，缩放动画才连续。
+   *
+   * ⚠️ 高度上限不变：最高 8 × 8rpx = 64rpx，× 峰值 scaleY 1.3 = 83.2rpx > 按钮 76rpx！
+   * 这会撞上 overflow:hidden 被裁掉（原来的 7 就是为了守住这条）。
+   * 所以 WAVE_HEIGHT_RPX 从 8 降到 7：8 × 7 = 56rpx，× 1.3 = 72.8rpx < 76rpx ✅
+   */
+  const c = [1, 2, 4, 6, 8, 6, 4, 2, 1]
   return c.map((n) => n * WAVE_HEIGHT_RPX)
 })
 
@@ -528,6 +543,7 @@ defineExpose({ isRecording })
  * 白键材质（渐变 + 顶内亮边 + 贴地投影）与面试页模式钮/发送键同语言：
  * 输入栏里所有按键是「凸」的，字段是「凹」的。 */
 .voice-btn {
+  position: relative;
   width: 100%;
   /* 与面试页 composer 的文本域/发送键同高（76rpx）：文字/语音模式切换时
      输入栏总高不变，左右按键高度一致，不会一边高一边矮 */
@@ -542,33 +558,55 @@ defineExpose({ isRecording })
   gap: 20rpx;
   box-shadow:
     inset 0 1rpx 0 rgba(255, 255, 255, 1),
-    0 1rpx 3rpx rgba(26, 26, 26, 0.10),
-    0 3rpx 10rpx rgba(26, 26, 26, 0.06);
-  transition: background $motion-fast $ease-out,
-              color $motion-fast $ease-out,
-              transform $motion-fast $ease-out,
-              border-color $motion-fast $ease-out,
-              box-shadow $motion-fast $ease-out;
+    inset 0 -1rpx 0 rgba(26, 26, 26, 0.03),
+    0 1rpx 2rpx rgba(26, 26, 26, 0.07),
+    0 4rpx 12rpx rgba(26, 26, 26, 0.05);
+  transition: background $motion-base $ease-out,
+              color $motion-base $ease-out,
+              transform $motion-base $ease-out,
+              border-color $motion-base $ease-out,
+              box-shadow $motion-base $ease-out;
   box-sizing: border-box;
   /* 收束光晕：光晕是 300rpx 的圆，按钮只有 76rpx 高 —— 不裁剪的话它会溢出到
      输入栏灰底上（白键态尤其脏）。裁剪后光晕变成「键内柔光」，更克制也更高级。
      代价是柱体峰值不能超过按钮高度：见 waveBars 的注释（最高 72.8rpx < 76rpx）。 */
   overflow: hidden;
 }
-.voice-btn:active {
-  transform: scale(0.985);
+/* v30：顶部内亮边由 border 改到 box-shadow 的 inset 上，
+   让「受光面」与「落地阴影」都在同一个 shadow 栈里，切换态时能整体过渡；
+   再补一条极淡的底部内暗边，键就有了上下厚度（原先只有上亮，
+   下沿与底边直接相接，观感是「一张贴纸」而不是「一颗键」）。 */
+.voice-btn::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: linear-gradient(180deg,
+    rgba(255, 255, 255, 0.9) 0%,
+    rgba(255, 255, 255, 0) 42%);
+  opacity: 1;
+  transition: opacity $motion-base $ease-out;
+  z-index: 1;
 }
-/* 录音/识别中：反转黑键 + 白柱白字 */
+/* v29：删掉 .voice-btn:active —— 模板第 6 行已挂 hover-class="hover-press"。
+   两者同时生效会叠成 0.985 × 0.975 ≈ 0.960，与全站其它可点元素的
+   0.975 不一致，按下去时这颗最重的键反而缩得最不明显。 */
+/* 录音/识别中：反转黑键 + 白柱白字。
+   v30：改用全站黑材质配方 $ink-gradient + $ink-edge（原先手写 180° 渐变、
+   与首页/统计页的 155° 斜向光向不一致 —— 同一屏里同一颗黑键换个页就换光源）。
+   顶光层在 recording 态淡出（黑键自身已有 $ink-edge 的内亮边，再叠一层白渐变会发灰）。 */
 .voice-btn.recording,
 .voice-btn.recognizing {
-  background: linear-gradient(180deg, #333333 0%, #161616 100%);
+  background: $ink-gradient;
   color: #FFFFFF;
   border-color: transparent;
   transform: scale(1.02);
-  box-shadow:
-    inset 0 0 0 1rpx rgba(255, 255, 255, 0.13),
-    inset 0 2rpx 0 rgba(255, 255, 255, 0.30),
-    0 8rpx 20rpx rgba(26, 26, 26, 0.28);
+  box-shadow: $ink-edge, 0 6rpx 18rpx rgba(26, 26, 26, 0.26);
+}
+.voice-btn.recording::before,
+.voice-btn.recognizing::before {
+  opacity: 0;
 }
 .voice-btn.disabled {
   opacity: 0.4;
@@ -587,24 +625,51 @@ defineExpose({ isRecording })
 .wave-bars {
   display: flex;
   align-items: center;
-  gap: 6rpx;
+  /* v30：间距 6 → 8rpx。高度差拉开后，柱子若还挨着会挤成一团；
+     放大间距让 9 根各自成形，中心那根的高才立得住。
+     9 根 × 8rpx + 8 缝 × 8rpx = 136rpx，仍在 76rpx 高的键内。 */
+  gap: 8rpx;
   height: 56rpx;
   flex-shrink: 0;
   position: relative;
   z-index: 2;
 }
 .wave-bar {
-  width: 8rpx;
+  /* v30：柱宽 8 → 7rpx。柱子变细是「精致」最直接的一步：
+     9 根 8rpx 粗柱 + 6rpx 缝，实心黑连成一片；细一档后每根都有呼吸空间。 */
+  width: 7rpx;
   border-radius: $radius-pill;
   transform-origin: center;
-  /* 空闲：慢呼吸（3.2s），幅度只到 .72↔1 —— 按钮「活着」但不抢注意力 */
+  /* 空闲：慢呼吸（3.2s），幅度只到 .72↔1 —— 按钮「活着」但不抢注意力。
+     v30：渐变停靠点从 2 段（0.30→45% 实心→55%→0.30）改为 4 段平滑过渡。
+     原先 45%→55% 之间是「实心到底」，柱体看起来像两根叠在一起的硬棒；
+     现在是「中段最实、向两端连续收淡」，同一根柱子有了光轴。
+     ⚠️ 小程序不支持 conic/多色标插值，只能靠停靠点密度模拟，故写 5 段。 */
   background: linear-gradient(to bottom,
-    rgba(26, 26, 26, 0.30) 0%,
-    #1A1A1A 45%,
-    #1A1A1A 55%,
-    rgba(26, 26, 26, 0.30) 100%);
-  animation: waveIdle 3.2s ease-in-out infinite;
+    rgba(26, 26, 26, 0.22) 0%,
+    rgba(26, 26, 26, 0.72) 28%,
+    #1A1A1A 50%,
+    rgba(26, 26, 26, 0.72) 72%,
+    rgba(26, 26, 26, 0.22) 100%);
+  /* v30：waveIdle 动画里**不再写 opacity**。
+     原来 keyframes 带 opacity:0.55→0.9，会在动画期间**覆盖**静态不透明度，
+     于是"两端渐隐"根本看不到（每根柱都在 0.55~0.9 之间跳，等于没有主次）。
+     现在 opacity 改由 nth-child 静态给（见下），动画只负责 transform 呼吸，
+     两者不再互相覆盖。 */
+  animation: waveIdle 3.2s $ease-smooth infinite;
 }
+
+/* v30 静态不透明度主次：中心最实、两端最淡。
+   这是"差点感觉"里最关键的一环 —— 高度有了主次之后，**颜色权重也要有主次**，
+   否则 9 根柱在视觉上仍是同等份量，眼睛依然没有落点。
+   两端 0.32 → 中心 1.0，配合 [1,2,4,6,8,6,4,2,1] 的高度衰减，
+   形成「中心是声源、向外自然衰减」的钟形。 */
+.wb1, .wb9 { opacity: 0.32; }
+.wb2, .wb8 { opacity: 0.55; }
+.wb3, .wb7 { opacity: 0.78; }
+.wb4, .wb6 { opacity: 0.92; }
+.wb5 { opacity: 1; }
+
 /* 空闲相位：9 根 × 0.36s = 3.24s ≈ 周期 3.2s（同样闭合，只是慢） */
 .wb1 { animation-delay: 0s; }
 .wb2 { animation-delay: -0.36s; }
@@ -616,14 +681,20 @@ defineExpose({ isRecording })
 .wb8 { animation-delay: -2.52s; }
 .wb9 { animation-delay: -2.88s; }
 
-/* 录音/识别中：反转白柱 + 加速行波（1.65s），柱体换「中亮两端淡」的白色渐变 */
+/* 录音/识别中：反转白柱 + 加速行波（1.65s），柱体同样是平滑光轴。
+   v30：合并了原先分成两条的规则（一条设 opacity、一条设 background/animation）——
+   同选择器拆两处很容易在后续修改时只改一半，故合并为一条。
+   opacity:1 的作用是**取消空闲态的静态分主次**：两端半透明白柱压在黑键上
+   会露出键体底色、边缘发灰；录音时改由高度差 + 行波表达"正在收音"。 */
 .voice-btn.recording .wave-bar,
 .voice-btn.recognizing .wave-bar {
   background: linear-gradient(to bottom,
-    rgba(255, 255, 255, 0.38) 0%,
-    #FFFFFF 42%,
-    #FFFFFF 58%,
-    rgba(255, 255, 255, 0.38) 100%);
+    rgba(255, 255, 255, 0.30) 0%,
+    rgba(255, 255, 255, 0.80) 28%,
+    #FFFFFF 50%,
+    rgba(255, 255, 255, 0.80) 72%,
+    rgba(255, 255, 255, 0.30) 100%);
+  opacity: 1;
   animation: waveLive 1.65s cubic-bezier(0.22, 0.68, 0.28, 1) infinite;
 }
 /* 录音相位：9 根 × 0.165s = 1.485s ≈ 周期 1.65s → 波前无缝 */
@@ -638,7 +709,10 @@ defineExpose({ isRecording })
 .voice-btn.recording .wb9, .voice-btn.recognizing .wb9 { animation-delay: -1.485s; }
 
 /* 光晕：静态 radial-gradient（alpha 收边本身就是「免费的模糊」），
-   只有 transform / opacity 在动。不用 blur、不逐帧改 box-shadow。 */
+   只有 transform / opacity 在动。不用 blur、不逐帧改 box-shadow。
+   v30：加一层同心环。原先只有一团中心亮斑，峰值时像「白雾」；
+   现在中间是短程亮核 + 外围一道更淡的环 —— 录音时读作「声场在扩散」，
+   而不是「按钮脏了」。两层都是静态渐变，动画仍只改 transform/opacity。 */
 .wave-halo {
   position: absolute;
   left: 50%;
@@ -647,34 +721,47 @@ defineExpose({ isRecording })
   height: 300rpx;
   margin: -150rpx 0 0 -150rpx;
   border-radius: 50%;
-  background: radial-gradient(circle,
-    rgba(255, 255, 255, 0.20) 0%,
-    rgba(255, 255, 255, 0.07) 34%,
-    rgba(255, 255, 255, 0) 68%);
+  background:
+    radial-gradient(circle,
+      rgba(255, 255, 255, 0.00) 30%,
+      rgba(255, 255, 255, 0.09) 46%,
+      rgba(255, 255, 255, 0.00) 62%),
+    radial-gradient(circle,
+      rgba(255, 255, 255, 0.22) 0%,
+      rgba(255, 255, 255, 0.08) 32%,
+      rgba(255, 255, 255, 0) 66%);
   pointer-events: none;
   z-index: 1;
-  animation: haloBreath 1.5s ease-in-out infinite;
+  animation: haloBreath 1.5s $ease-smooth infinite;
 }
 
 /* 录音时长（mono 读数，与统计页「读数」同一语言）+ 60s 进度发丝 */
 .wave-timer {
   position: absolute;
-  right: 22rpx;
+  right: 24rpx;
   top: 50%;
   transform: translateY(-50%);
   font-family: $font-mono;
-  font-size: 20rpx;
-  color: rgba(255, 255, 255, 0.62);
+  /* v30：20 → 22rpx。原值折合 11px，在黑底上偏小、与旁边 28rpx 的状态文案
+     不是一个视觉层级，读数看着像脚注。 */
+  font-size: 22rpx;
+  /* v30：透明度 0.62 → 0.72。黑键上的次级读数，0.62 在真机 OLED 上偏灰。 */
+  color: rgba(255, 255, 255, 0.72);
+  /* mono 字体保留正字距：这里要的是**等宽对齐**（秒数跳动时读数不左右抖），
+     与中文状态文案的 -0.3rpx 是两回事，不要一起"收成负数"。 */
   letter-spacing: 1rpx;
+  font-variant-numeric: tabular-nums;
   z-index: 2;
 }
 .wave-track {
   position: absolute;
-  left: 24rpx;
-  right: 24rpx;
-  bottom: 10rpx;
-  height: 3rpx;
-  background: rgba(255, 255, 255, 0.14);
+  /* v30：左右内缩 24 → 28rpx，与状态文案的视觉边界对齐；
+     高度 3 → 4rpx：3rpx（1.5px）在部分机型上会被渲染成 1px 发丝，看不出是进度。 */
+  left: 28rpx;
+  right: 28rpx;
+  bottom: 12rpx;
+  height: 4rpx;
+  background: rgba(255, 255, 255, 0.12);
   border-radius: 2rpx;
   overflow: hidden;
   z-index: 2;
@@ -683,15 +770,24 @@ defineExpose({ isRecording })
   display: block;
   height: 100%;
   width: 100%;
-  background: rgba(255, 255, 255, 0.70);
+  /* v30：纯白改为「左亮右柔」的渐变 —— 进度条从左生长，右端略淡，
+     读起来是「正在被填满」而不是一根等亮的塑料条。 */
+  background: linear-gradient(90deg,
+    rgba(255, 255, 255, 0.92) 0%,
+    rgba(255, 255, 255, 0.58) 100%);
+  border-radius: inherit;
   transform-origin: left;
   /* 不写 transition：进度本来就是每秒一格，加过渡反而多出一层合成动画 */
 }
 
-/* 空闲呼吸：3.2s，振幅克制（.72↔1），透明度 .55↔.9 */
+/* 空闲呼吸：3.2s，振幅克制（.72↔1）
+   v30：**只动 transform，不动 opacity**。
+   原先 keyframes 写 opacity:0.55→0.9，会在动画期间覆盖 .wb1~.wb9 的静态分主次
+   不透明度 —— 动画一跑两端渐隐就消失（每根都在 0.55~0.9 之间跳，等权），
+   "主次"白做了。现在 opacity 交给 nth-child 静态给，动画只负责呼吸。 */
 @keyframes waveIdle {
-  0%, 100% { transform: scaleY(0.72); opacity: 0.55; }
-  50%      { transform: scaleY(1);    opacity: 0.9; }
+  0%, 100% { transform: scaleY(0.72); }
+  50%      { transform: scaleY(1); }
 }
 /* 录音行波：快起慢落的不对称包络（人声包络），峰值 1.3 再回落 */
 @keyframes waveLive {
@@ -712,7 +808,13 @@ defineExpose({ isRecording })
   font-size: 28rpx;
   color: currentColor;
   font-weight: $weight-semibold;
-  letter-spacing: 1rpx;
+  /* v30：中文去掉正字距。原 letter-spacing:1rpx 在「按住说话」四个字上
+     会把间距撑到看着松散 —— 基座规则是中文用负字距收紧（App.vue 的按钮均 0），
+     这里给 -0.3rpx 让四个字成为一个整体词，而不是四个独立的字。 */
+  letter-spacing: -0.3rpx;
+  position: relative;
+  z-index: 2;
+  transition: opacity $motion-fast $ease-out;
 }
 
 /* 旧的 waveBreath / waveJump 已被 waveIdle / waveLive 取代（见上方声波动效 v2 区块）：

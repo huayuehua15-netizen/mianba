@@ -400,7 +400,25 @@ let typingKey = null
 const typingKeyReactive = ref('')
 let typingScrollAcc = 0
 const TYPE_INTERVAL = 32       // 每 32ms 推进一次：≈31 字/秒，接近真人语速
-const TYPE_CHARS_PER_TICK = 1  // 每拍 1 字（中文）；长文本由下面提速因子加速
+const TYPE_CHARS_PER_TICK = 1  // 每拍 1 字（中文）
+
+/* ===== v30 打字节奏：分段提速，取代「整段匀速加速」=====
+   旧实现（用户实锤「刚进去文字就出来一大半」）：
+     const speedup = text.length > 60 ? Math.ceil(text.length / 60) : 1
+     const step    = Math.max(1, speedup)
+   一段 120 字的题面 → speedup = 2 → 每 32ms 刷 2 字 ≈ 62 字/秒，
+   是真人语速（≈5 字/秒）的 12 倍。结果是「打字机」在视觉上完全失效：
+   用户看到的是一段已经铺满的文字在快速收尾，只剩尾部一截还在动 ——
+   恰好就是用户截图里描述的现象。
+
+   为什么不能简单地把 speedup 调小：
+     那样超长文本（AI 有时输出 200+ 字的结束语/追问）会演十几秒，
+     用户干等，且期间无法作答。所以"长文本要收敛时长"这个需求本身是对的，
+     错的是「从头就匀速全速」。
+
+   现方案：分段提速（progressive），具体公式见 typingPlanOf()。
+   要点：前 60 字一律 1 字/拍（真人语速），之后才逐步加速且**上限 3**。
+   于是所有文本的开头都是真的"正在说话"，只有超长段落的尾部才加速收敛。 */
 
 /* 本段打字的总时长与起始时刻：用于「还要多久演完」的精确估算。
    为什么必须由本页自己记账、而不能去读 store.lastTyped：
@@ -452,11 +470,27 @@ const isFirstQuestionTyping = computed(() =>
 
 // 预估一段文本的打字总时长（ms）。startTyping 用它记账（单一公式来源），
 // typingRemainingMs 再据此减去已流逝时间得出「还要多久演完」。
-const typingDurationOf = (text) => {
-  if (!text) return 0
-  const step = Math.max(TYPE_CHARS_PER_TICK, text.length > 60 ? Math.ceil(text.length / 60) : 1)
-  return Math.ceil(text.length / step) * TYPE_INTERVAL
+//
+// v30：必须与 startTyping 的**分段**推进同源计算。
+// 旧版这里用"整段匀速 step"算，startTyping 也用匀速 step，两处一致；
+// 改成分段后若这里仍按匀速算，估时会偏长 —— 而结束语那 1.2s 停留就是靠它
+// 算出来的，偏长会让遮罩盖在半截结束语上（那正是 §0.43 P0-1 修过的 bug）。
+// 所以两处都调用 typingPlanOf()，公式只有这一份。
+const typingPlanOf = (text) => {
+  const len = (text || '').length
+  const NORMAL = 60   // 前 60 字保持真人语速
+  const MAX = 3       // 之后每 60 字 +1 字/拍，上限 3
+
+  // 逐段计算：先按 1 字/演完前 60 字，再按 speedup 演完剩余
+  if (len <= NORMAL) return { step: TYPE_CHARS_PER_TICK, totalMs: len * TYPE_INTERVAL }
+  const rest = len - NORMAL
+  const step = Math.min(MAX, Math.ceil(len / NORMAL))
+  // 首段：60 字 @1 拍/字；次段：rest 字 @step 拍/字
+  const ticks = NORMAL + Math.ceil(rest / step)
+  return { step, totalMs: ticks * TYPE_INTERVAL }
 }
+
+const typingDurationOf = (text) => typingPlanOf(text).totalMs
 
 const startTyping = (key, text) => {
   if (!text) return
@@ -465,15 +499,20 @@ const startTyping = (key, text) => {
   typingKey = key
   typingKeyReactive.value = key
   typedMap[key] = ''
-  // 长文本提速：超过 60 字按比例加快，否则结束语/长题目要演十几秒
-  const speedup = text.length > 60 ? Math.ceil(text.length / 60) : 1
-  const step = Math.max(TYPE_CHARS_PER_TICK, speedup)
+  /* v30：分段提速 —— 前 60 字按真人语速逐字，之后才逐步加速（上限 3）。
+     取代旧版"整段按 length/60 匀速加速"（120 字即 2 字/拍 ≈62 字/秒），
+     那正是用户截图里「一进去就出来一大半、只剩尾巴在动」的成因。 */
+  const { step } = typingPlanOf(text)
   // 记账：本段预计总时长（与 typingDurationOf 同一套公式，保证两处估算一致）
   typingTotalMs = typingDurationOf(text)
   typingStartedAt = Date.now()
   let pos = 0
   typingTimer = setInterval(() => {
-    pos = Math.min(text.length, pos + step)
+    // 分段推进：位置未过 60 字时按 1 字/拍（真人语速），
+    // 越过之后才用加速步长 —— 这样"开头正在说话"是真实的观感，
+    // 而长文本仍在可接受时长内收敛（200 字 → 2.1s）。
+    const curStep = pos < 60 ? TYPE_CHARS_PER_TICK : step
+    pos = Math.min(text.length, pos + curStep)
     typedMap[key] = text.slice(0, pos)
     // 打字时气泡不断变高，每 4 拍补一次滚动，让新露出的字始终在视口内
     typingScrollAcc++
@@ -1037,16 +1076,33 @@ onUnmounted(() => {
    ============================================================ */
 
 .interview-page {
-  position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
+  /* ===== v30：position:fixed → 100vh 正常流 =====
+   *
+   * 症状（用户实锤）：点「继续这场面试」进本页时，顶部会露出**底下那层页面**的
+   * 内容（从首页进来时是首页 hero 黑卡的下边缘）。
+   *
+   * 根因：`position: fixed` 元素的包含块是**视口**，它**不跟随页面的转场动画平移**。
+   * 本页从右侧/底部推入时，页面容器还在动画途中，而这个 fixed 根节点已经
+   * 「钉」在最终位置 —— 两者错位，容器动画期间露出的区域就看到了下层页面。
+   * 全站只有本页与快速练习页用了 fixed 根节点，而这个问题只在本页出现。
+   *
+   * 修法：用 `height: 100vh` 在**正常流**里撑满视口，布局效果与
+   * `fixed; top:0; left:0; right:0; bottom:0` 完全等价
+   * （同样是「撑满一屏的纵向 flex 三段」），但根节点会跟着页面一起做转场动画，
+   * 不再与容器错位。
+   *
+   * ⚠️ 为什么保留 flex 三段结构：对话区是 `flex:1`，键盘弹起时
+   *    `.input-area` 变高、对话区自动收缩，这是聊天页的正确行为，
+   *    改动仅限于「根节点怎么撑满视口」，与内部布局无关。
+   *
+   * 白底注释（保留原意）：页面进入动画期间根节点若透明，会透过它看到底层
+   * 页面残影。顶栏/对话区虽是白，但它们高度由布局决定，转场瞬间盖不满。 */
+  position: relative;
+  width: 100%;
+  height: 100vh;
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  /* 必须给白底：页面进入动画期间根节点若透明，会透过它看到底层页面残影（闪一下）。
-     顶栏/对话区虽是白，但它们高度由布局决定，转场瞬间盖不满 */
   background: #FFFFFF;
 }
 
@@ -1069,12 +1125,14 @@ onUnmounted(() => {
   position: relative;
 }
 .nav-side {
+  /* v30：热区 64→88rpx（32pt→44pt，微信可点元素建议值）。
+     只放大热区，.nav-back-icon 仍是 44rpx —— 视觉零变化，纯可用性修复。 */
   flex-shrink: 0;
   display: flex;
   align-items: center;
   padding: 0 24rpx;
   box-sizing: border-box;
-  height: 64rpx;
+  height: 88rpx;
 }
 .nav-left { justify-content: flex-start; }
 .nav-right { justify-content: flex-end; padding-right: 16rpx; }
@@ -1084,6 +1142,7 @@ onUnmounted(() => {
  * 抢了主视觉反而误导用户去结束面试。
  * 白顶栏上用 $border-strong 描边 + 轻投影分离即可（表面阶梯思路）。 */
 .nav-end-btn {
+  position: relative;
   height: 60rpx;
   padding: 0 34rpx;
   display: flex;
@@ -1095,6 +1154,21 @@ onUnmounted(() => {
   box-shadow: 0 1rpx 4rpx rgba(26, 26, 26, 0.06);
   box-sizing: border-box;
   transition: opacity $motion-fast $ease-out, transform $motion-fast $ease-out;
+}
+/* v30：热区补到 88rpx(44pt) 高 / 更宽，但**胶囊本体仍是 60rpx**。
+ * 为什么不直接把胶囊加高：上面那段注释写明了本页的层级意图 ——
+ * 「结束」是副操作，刻意不做大、不抢答题的主视觉。加高描边胶囊会让它
+ * 变醒目，正好与设计意图相反。
+ * 所以只在按钮上挂一层透明的 ::after 把热区撑出去：
+ * 伪元素属于本节点，点它等于点按钮；视觉尺寸一分不变。
+ * （::after 的用法与全站既有写法一致，见 .status-dot::before / .q-body::before。） */
+.nav-end-btn::after {
+  content: '';
+  position: absolute;
+  top: -14rpx;
+  bottom: -14rpx;
+  left: -24rpx;
+  right: -24rpx;
 }
 .nav-end-label {
   font-size: 28rpx;
@@ -1213,7 +1287,8 @@ onUnmounted(() => {
   height: 14rpx;
   border-radius: 50%;
   flex-shrink: 0;
-  transition: background 0.25s ease;
+  /* v29：裸 ease + 0.25s → 全站刻度（见 uni.scss $motion-base / $ease-out） */
+  transition: background-color $motion-base $ease-out;
 }
 .status-text {
   font-size: 22rpx;
@@ -1230,7 +1305,7 @@ onUnmounted(() => {
 /* v23 单色化：$blue 已是指向灰的兼容别名，"已完成"落灰与"中断"语义混淆。
    三态改单色阶——进行中墨点、思考中灰点脉冲、已完成浅灰点，与全站 status-dot 口径一致。 */
 .status-mark.status-active { background: $ink; }
-.status-mark.status-thinking { background: $mauve; animation: pulse 1.2s infinite ease-in-out; }
+.status-mark.status-thinking { background: $mauve; animation: pulse 1.2s infinite $ease-smooth; }
 .status-mark.status-done { background: $ash; }
 
 @keyframes pulse {
@@ -1419,10 +1494,13 @@ onUnmounted(() => {
   background: #FFFFFF;
   border: 1rpx solid $border-glass;
   border-radius: $radius-pill;
+  /* v29：Material 曲线 cubic-bezier(0.4,0,0.2,1) + 0.28s → 全站 $ease-out + 0.24s。
+     播放/暂停切换是本页最高频的一次性动画，曲线不一致时它会比周围的
+     打字机、光标呼吸明显"钝"一截。 */
   transition:
-    background 0.28s cubic-bezier(0.4, 0, 0.2, 1),
-    border-color 0.28s cubic-bezier(0.4, 0, 0.2, 1),
-    box-shadow 0.28s cubic-bezier(0.4, 0, 0.2, 1);
+    background-color $motion-base $ease-out,
+    border-color $motion-base $ease-out,
+    box-shadow $motion-base $ease-out;
 }
 .tts-pill-icon { width: 26rpx; height: 26rpx; flex-shrink: 0; }
 .tts-pill-text {
@@ -1431,7 +1509,7 @@ onUnmounted(() => {
   color: #3D3D3D;
   line-height: 1.3;
   letter-spacing: 0.5rpx;
-  transition: color 0.28s cubic-bezier(0.4, 0, 0.2, 1);
+  transition: color $motion-base $ease-out;
 }
 /* 播放中：黑材质（与首页主按钮同语言），视觉锚点一眼可寻 */
 .tts-pill.playing {
@@ -1533,7 +1611,10 @@ onUnmounted(() => {
 .round-fb-score-max {
   font-size: 20rpx;
   font-weight: $weight-medium;
-  color: $text-4;
+  /* v29：原 $text-4(#C8C8C8) 白底上仅 1.67:1。这是"/10"的量程分母 ——
+     它是读数的一部分（"这轮 7 分，满分 10"），不是装饰性后缀，
+     不可读等于让这条评分失去量纲。提到 $text-3(3.54:1)。 */
+  color: $text-3;
   letter-spacing: 0;
 }
 .round-fb-text {
@@ -1685,7 +1766,9 @@ onUnmounted(() => {
     inset 0 1rpx 0 rgba(255, 255, 255, 1),
     0 2rpx 8rpx rgba(26, 26, 26, 0.05),
     0 14rpx 36rpx rgba(26, 26, 26, 0.07);
-  transition: border-color 0.24s ease, box-shadow 0.28s ease;
+  /* v29：裸 ease + 0.24/0.28 异速 → 全站 $motion-base + $ease-out 同速。
+     聚焦时描边与阴影必须同时到位，否则"灯亮"是两段而不是一次。 */
+  transition: border-color $motion-base $ease-out, box-shadow $motion-base $ease-out;
 }
 .composer.focused {
   /* 聚焦：岛屿抬升，阴影加深扩散，描边轻微加深——「灯打开了」 */
@@ -1715,13 +1798,14 @@ onUnmounted(() => {
   justify-content: center;
   flex-shrink: 0;
   box-sizing: border-box;
-  transition: background 0.2s ease, transform 0.15s ease, border-color 0.2s ease, box-shadow 0.15s ease;
+  /* v29：时长收进刻度且同速。原先 background/border-color 走 0.2s、transform/box-shadow
+     走 0.15s —— 按下时"缩下去"比"变暗"先到位，视觉上是一顿而非一次按压。 */
+  transition: background-color $motion-fast $ease-out, transform $motion-fast $ease-out,
+              border-color $motion-fast $ease-out, box-shadow $motion-fast $ease-out;
 }
-.mode-btn:active {
-  transform: scale(0.94);
-  /* 按下：凸键压回岛面，高光收掉 */
-  box-shadow: inset 0 1rpx 3rpx rgba(26, 26, 26, 0.08);
-}
+/* v29：删掉 .mode-btn:active —— 模板已挂 hover-class="hover-press"，
+   两套反馈会同时生效（0.975 叠加 0.94 = 0.9165），一次按下缩两段。
+   按下的"压回键面"感由 hover-press 的 scale + 本键的盒阴影静态差提供。 */
 .mode-btn.disabled {
   opacity: 0.45;
   pointer-events: none;
@@ -1790,7 +1874,8 @@ onUnmounted(() => {
     0 1rpx 3rpx rgba(26, 26, 26, 0.10),
     0 4rpx 10rpx rgba(26, 26, 26, 0.07);
   transition: opacity $motion-fast $ease-out, transform $motion-fast $ease-out,
-              background 0.25s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+              background-image $motion-fast $ease-out, box-shadow $motion-fast $ease-out,
+              border-color $motion-fast $ease-out;
   box-sizing: border-box;
 }
 .send-icon {
@@ -1804,9 +1889,9 @@ onUnmounted(() => {
   border-color: rgba(0, 0, 0, 0.45);
   box-shadow: $ink-edge, 0 4rpx 12rpx rgba(26, 26, 26, 0.28);
 }
-.send-btn.active:active {
-  transform: scale(0.92);
-}
+/* v29：删掉 .send-btn.active:active —— 模板已挂 hover-class="hover-press"。
+   两者同时生效时 scale 会叠成 0.92 × 0.975 ≈ 0.897，比模式键还多缩一档，
+   两颗圆键按下去的手感一深一浅。 */
 .send-btn.loading {
   opacity: 0.55;
 }

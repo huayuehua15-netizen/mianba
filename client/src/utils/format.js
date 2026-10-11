@@ -45,6 +45,18 @@ export const scoreToGrade = (score) => {
   return 'D'
 }
 
-export const gradeColor = (grade) => ({
-  S: '#9c27b0', A: '#4caf50', B: '#2196f3', C: '#ff9800', D: '#f44336'
-}[grade] || '#999')
+/* ⚠️ gradeColor —— 已废弃，**不要使用**（v30 处置）。
+ *
+ * 原实现返回马卡龙彩虹色（#9c27b0 紫 / #4caf50 绿 / #2196f3 蓝 / #ff9800 橙 / #f44336 红），
+ * 与本项目 v22 起的**单色纪律**直接冲突：全站层次只由 1rpx hairline 与浅填充承担，
+ * 语义色仅限 $success/$warning/$danger 三档状态用途。一旦有人 import 它，
+ * 页面上会立刻出现一块破坏色板的彩色。
+ *
+ * 现状：**零可达引用**。唯一调用方是 components/score-circle/score-circle.vue，
+ * 而该组件未在 pages.json 注册、全项目无有效引用（§0.44 已判定为死代码）。
+ *
+ * 为什么保留函数而不是删除：删文件/删导出属于功能决策，不在本轮范围。
+ * 但**必须让"误用它"变得不可能**——所以改为返回单色刻度值。
+ * 需要"按等级区分视觉"时，正确做法是用 .tag-* / .pill-badge.* 全局类
+ * （它们走 $ink/$ash 单色阶 + 字重区分），而不是给文字上色。 */
+export const gradeColor = () => '#1A1A1A'

@@ -9,14 +9,41 @@ module.exports = {
     secret: process.env.JWT_SECRET || 'dev_secret',
     expiresIn: process.env.JWT_EXPIRES_IN || '7d'
   },
-  // 反向代理信任设置（express 的 trust proxy）。默认关闭 = 不信任任何代理头。
-  // 为什么需要：app.js 的全局限流按 req.ip 计数，若有 nginx/relay 前置而没开
-  // trust proxy，所有用户会共用代理那一个 IP 的配额（express-rate-limit 还会打
-  // ERR_ERL_UNEXPECTED_X_FORWARDED_FOR 警告）。反之，在**没有**代理的部署上
-  // 打开它会让客户端能伪造 X-Forwarded-For 绕开限流 —— 所以必须显式配置，
-  // 不做「自动信任」。取值：留空/0/false=关闭；1/true=信任一层代理；也支持
-  // 'loopback' 等 express 原生写法。
-  trustProxy: process.env.TRUST_PROXY || '',
+  /* 反向代理信任设置（express 的 trust proxy）。
+   *
+   * 为什么需要：app.js 的全局限流按 req.ip 计数。若有 nginx/relay 前置而没开
+   * trust proxy，所有用户会共用代理那一个 IP 的配额（express-rate-limit 还会打
+   * ERR_ERL_UNEXPECTED_X_FORWARDED_FOR 警告）。
+   * 反之，在**没有**代理的部署上打开它，客户端能伪造 X-Forwarded-For 绕开限流。
+   *
+   * ===== v30 调整（2026-10-10）=====
+   * 背景：本项目的生产部署形态就是「Nginx(443) → 容器(3100)」
+   * （见 scripts/setup_nginx_tls.py）。而环境变量是 `docker run -e` 在建容器时
+   * 烧进去的，**事后无法追加** —— 要补一个 TRUST_PROXY 就得重建容器、重放 20+
+   * 个变量，漏一个（例如 DATA_ENCRYPTION_KEY）会导致对话数据无法解密。
+   * 用一个环境变量去换一次高风险重建，不划算。
+   *
+   * ⚠️ 三种取值的语义（**不要让"空值"有两种含义**）：
+   *   TRUST_PROXY=1 / true / loopback ...  → 按 express 原生语义信任
+   *   TRUST_PROXY=false / 0 / off          → **显式关闭**（无代理的裸部署用这个）
+   *   TRUST_PROXY=（空）或**整行不存在**     → 生产默认信任一层反代；开发保持关闭
+   *
+   * 为什么"空值"归到"未配置"而不是"关闭"：`.env.example` 里是 `TRUST_PROXY=`
+   * 且注释写着"无代理时保持留空" —— 若把空串解释成"显式关闭"，那条注释就与
+   * 实现冲突了。现在统一为：**空 / 缺失 = 用环境默认值**；
+   * 要明确关闭请写 `TRUST_PROXY=false`（语义无歧义，且 .env.example 已同步更新）。
+   *
+   * 安全性：生产下默认真实来源必然是反代（Nginx 或微信云托管网关），信任一层是
+   * 该形态下的正确值。若确实是无代理裸部署，显式设 false 即可。
+   */
+  trustProxy: (() => {
+    const raw = process.env.TRUST_PROXY
+    const val = raw === undefined || raw === null ? '' : String(raw).trim()
+    // 显式配置了非空值：完全按 express 原生语义透传（含 'false'/'0' 这类关闭写法）
+    if (val !== '') return val
+    // 空 / 缺失：生产默认信任一层反代，开发保持关闭
+    return String(process.env.NODE_ENV || 'development') === 'production' ? '1' : ''
+  })(),
   wx: {
     appid: process.env.WX_APPID || '',
     secret: process.env.WX_SECRET || '',

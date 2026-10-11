@@ -243,8 +243,14 @@ onUnmounted(() => { if (inputTimer) clearTimeout(inputTimer) })
   color: #1A1A1A;
 }
 .search-clear {
-  width: 36rpx;
-  height: 36rpx;
+  /* v30：热区 36×36 → 64×88rpx。原先 18pt×18pt，不到微信建议值(44pt)的四成，
+     而「清除搜索」恰恰是个需要精准点中的小目标。
+     高度取满 search-bar 的 92rpx，宽度给到 64rpx；
+     .search-clear-icon 仍是 24rpx 且居中 → 图标视觉尺寸完全不变，
+     只是手指不必瞄准那个 24rpx 的叉。
+     代价：按钮出现时 input 少 28rpx 宽（原生输入框的清除键同样占实位）。 */
+  width: 64rpx;
+  height: 88rpx;
   position: relative;
   flex-shrink: 0;
   display: flex;

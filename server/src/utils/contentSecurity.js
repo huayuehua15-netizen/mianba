@@ -12,7 +12,7 @@
 const config = require('../config')
 const logger = require('./logger')
 const { getRedis } = require('../config/redis')
-const { ContentRiskError } = require('./errors')
+const { ContentRiskError, BadRequestError } = require('./errors')
 
 const ACCESS_TOKEN_KEY = 'wx:access_token'
 const MSG_SEC_CHECK_URL = 'https://api.weixin.qq.com/wxa/msg_sec_check?access_token='
@@ -122,9 +122,24 @@ const localCheck = (text) => {
  */
 const checkText = async (text, options = {}) => {
   const { scene = 'unknown', throwOnRisk = true } = options
-  // 非字符串入参防御（P1 修复）：此前 `(text || '').trim()` 对数字/对象/数组会抛
-  // TypeError（`0`、`{}` 都会走到 .trim 上），而调用方（如 updateProfile 的 nickname）
-  // 允许任意 JSON 类型传入 → 直接 500，且本地敏感词链路被短路。
+  /* ===== P0 修复（2026-10-10）：非字符串入参必须**拒绝**，不能静默放行 =====
+     历史（P1 修复，2026-10-08）为修「数字/对象走到 .trim 上抛 TypeError -> 500」，
+     改成 `typeof text === 'string' ? text.trim() : ''` —— 修好了 500，
+     却开了一个**绕过口子**：
+       调用方 userController.js:391 检测 `nickname`，392 却存 `String(nickname)`。
+       传数组 `['赌博平台推荐']` 时：
+         · checkText 见非字符串 -> content = '' -> `return { pass: true }`（放行）
+         · String(['赌博平台推荐']) = '赌博平台推荐' -> **真实违规文本入库并对外展示**
+       实测（本次审计）：localCheck 对该数组判定 risky=true（命中"赌博"），
+       但 checkText 返回 pass:true。
+
+     正确做法：非字符串不是「空」，而是**类型错误**。显式抛 400，
+     让调用方在写库前失败，而不是把「检测不到」当成「检测通过」。
+     不影响正常路径 —— 客户端 JSON 里 nickname/bio 本就是字符串。 */
+  if (text !== undefined && text !== null && typeof text !== 'string') {
+    logger.warn(`内容安全收到非字符串入参[${scene}]: typeof=${typeof text}`)
+    throw new BadRequestError('文本内容格式不正确')
+  }
   const content = typeof text === 'string' ? text.trim() : ''
   if (!content) return { pass: true }
 

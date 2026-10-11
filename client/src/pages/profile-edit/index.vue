@@ -182,6 +182,7 @@
             :key="c"
             class="cat-chip"
             :class="{ active: sheetCategory === c }"
+            hover-class="hover-press"
             @click="sheetCategory = c"
           >{{ c }}</view>
         </view>
@@ -541,10 +542,15 @@ const navBarStyle = computed(() => ({
 }))
 
 onMounted(() => {
-  initNavMetrics()
   // 进页面就把岗位拉好，点「选择岗位」时不用等
   loadPositions()
 })
+
+/* v30：几何初始化提到模块级 —— 必须**首帧就是真值**。
+   原先放在上面的 onMounted 里，导致首帧用兜底 44/96 渲染、挂载后才跳成真值，
+   整页"跳一下"，并在转场时留下错位残影（首页那个 bug 的同族问题）。
+   面试页的注释早写明这条规则，这里与它对齐。 */
+initNavMetrics()
 </script>
 
 <style lang="scss" scoped>
@@ -562,12 +568,14 @@ onMounted(() => {
   position: relative;
 }
 .nav-side {
+  /* v30：热区 64→88rpx（32pt→44pt，微信可点元素建议值）。
+     只放大热区，.nav-back-icon 仍是 44rpx —— 视觉零变化，纯可用性修复。 */
   flex-shrink: 0;
   display: flex;
   align-items: center;
   padding: 0 $sp-3;
   box-sizing: border-box;
-  height: 64rpx;
+  height: 88rpx;
 }
 .nav-left { justify-content: flex-start; padding-left: 0; }
 .nav-right { padding-right: 0; }
@@ -909,7 +917,21 @@ onMounted(() => {
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
+  position: relative;
   transition: opacity $motion-fast $ease-out;
+  /* v30：热区 56→88rpx(28pt→44pt)，**圆形按钮本身仍是 56rpx**。
+     抽屉右上角的关闭键是"想走"与"想继续"之间的唯一开关，
+     却是整页最小的可点目标。直接加大会让圆钮在抽屉头部显得过重，
+     所以挂一层透明 ::after 把热区撑出去：伪元素属于本节点，
+     点它等于点按钮，视觉尺寸一分不变。 */
+  &::after {
+    content: '';
+    position: absolute;
+    top: -16rpx;
+    bottom: -16rpx;
+    left: -16rpx;
+    right: -16rpx;
+  }
 }
 .sheet-close-icon { width: 26rpx; height: 26rpx; }
 
@@ -924,7 +946,10 @@ onMounted(() => {
   background: $bg-fill;
   font-size: 24rpx;
   color: $text-2;
-  transition: background-color $motion-fast $ease-out, color $motion-fast $ease-out;
+  /* v29：补 opacity/transform —— 这批 chip 现在挂了 hover-press，
+     而 transition 原本只含 background/color，按压会瞬切。 */
+  transition: background-color $motion-fast $ease-out, color $motion-fast $ease-out,
+              opacity $motion-fast $ease-out, transform $motion-fast $ease-out;
 }
 .cat-chip.active { background: $ink; color: #FFFFFF; font-weight: $weight-semibold; }
 

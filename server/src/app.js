@@ -136,26 +136,69 @@ app.use((req, res) => {
 // 错误处理
 app.use(errorHandler)
 
+/* ===== 占位符/弱密钥识别（P0-3 修复，2026-10-10）=====
+   旧护栏只比较两个具体字面量（'dev_secret' / 'dev_mianba_secret_change_me'），
+   而 `.env.example` 里给的模板值 `your_jwt_secret_key_change_in_production`
+   **能通过全部三道护栏** —— 照模板部署的人会得到一个「密钥是公开的」生产服务：
+   任何人都能用它签发任意用户的 token，进而命中下面的空过滤器路径。
+
+   实测（本次审计）：把 JWT_SECRET 设为模板占位符，`guard2 THROWS? false`，
+   服务照常启动；用该占位符签发的 token 能通过校验。
+
+   这里改为「模式识别」而非「枚举具体值」：凡是 your_* / change_me / changeme /
+   示例词 / 明显过短（<32 字符）的密钥一律拒绝。宁可让部署者多改一次配置，
+   也不能让一个公开密钥悄悄上线。 */
+const isWeakSecret = (v) => {
+  const s = String(v || '').trim()
+  if (!s) return true
+  if (s.length < 32) return true                    // 强随机 32 字节 hex = 64 字符，32 是宽松下限
+  return /^(your|xxx|placeholder|example|test|demo|sample|changeme|change_?me|todo)/i.test(s)
+    || /change_?in_?production/i.test(s)
+    || /your[_-]/i.test(s)
+}
+
 // 启动前的配置自检
 const checkConfig = () => {
   const warnings = []
   if (!config.ai.apiKey) warnings.push('AI_API_KEY 未配置，AI 对话功能将不可用')
   if (!config.wx.appid || !config.wx.secret) warnings.push('WX_APPID / WX_SECRET 未配置，微信登录与内容安全检测将降级')
-  if (config.jwt.secret === 'dev_secret') warnings.push('JWT_SECRET 仍为默认值，生产环境必须修改')
+  if (isWeakSecret(config.jwt.secret)) warnings.push('JWT_SECRET 仍是占位符/弱值，生产环境必须改为强随机值')
   if (!config.wx.aiSigningSecret && config.nodeEnv === 'production') warnings.push('WX_AI_SIGNING_SECRET 未配置，微信 AI Skill 路由在生产环境会被拒')
   if (!process.env.CORS_ORIGINS && config.nodeEnv === 'production') warnings.push('CORS_ORIGINS 未配置，生产环境将拒绝所有跨域（小程序/API 网关同源调用不受影响）')
   warnings.forEach(w => logger.warn(`[配置检查] ${w}`))
 
-  // 生产环境硬护栏：以下三项属于安全事故级别，直接拒绝启动而不是打警告
+  // 生产环境硬护栏：以下属于安全事故级别，直接拒绝启动而不是打警告
   if (config.nodeEnv === 'production') {
     if (config.devMockLogin) {
       throw new Error('生产环境禁止 DEV_MOCK_LOGIN=true（会完全绕过微信登录，任意 code 可换取 token），请改为 false 后重启')
     }
-    if (!config.jwt.secret || config.jwt.secret === 'dev_secret' || config.jwt.secret === 'dev_mianba_secret_change_me') {
-      throw new Error('生产环境 JWT_SECRET 不能为默认/示例值（可被猜测后伪造任意用户 token），请用 openssl rand -hex 32 生成强随机值')
+    /* P0-3：改为模式识别。此前只拦两个具体字面量，而 .env.example 的
+       'your_jwt_secret_key_change_in_production' 能直接通过 —— 那等于把
+       「伪造任意用户 token」的能力公开在仓库里。 */
+    if (isWeakSecret(config.jwt.secret)) {
+      throw new Error(
+        '生产环境 JWT_SECRET 不能是占位符/示例值/弱值（可被猜测后伪造任意用户 token，' +
+        '并与 user_id 空过滤器缺陷串联导致跨用户数据删除）。' +
+        '请用 openssl rand -hex 32 生成强随机值（≥32 字符）'
+      )
     }
+    const encKey = process.env.DATA_ENCRYPTION_KEY
     if (!require('./utils/fieldCrypto').hasEncryptionKey()) {
       throw new Error('DATA_ENCRYPTION_KEY 未配置：对话数据字段加密无法进行，拒绝以明文模式启动生产服务。生成方式：node -e "console.log(require(\'crypto\').randomBytes(32).toString(\'hex\'))"')
+    }
+    // 加密密钥同样做弱值检查：占位符会让密文可被公开密钥解开
+    if (isWeakSecret(encKey)) {
+      throw new Error(
+        '生产环境 DATA_ENCRYPTION_KEY 不能是占位符/弱值（占位符是公开的，' +
+        '等于对话数据并未真正加密）。请用 node -e "console.log(require(\'crypto\').randomBytes(32).toString(\'hex\'))" 生成'
+      )
+    }
+    // 微信 AI Skill 的 HMAC 密钥：占位符 = 公开密钥 = 可伪造微信平台回调
+    if (config.wx.aiSigningSecret && isWeakSecret(config.wx.aiSigningSecret)) {
+      throw new Error(
+        '生产环境 WX_AI_SIGNING_SECRET 不能是占位符/弱值（占位符公开后任何人可伪造微信 AI 平台回调，' +
+        '越权读取他人面试数据）。请用 openssl rand -hex 32 生成'
+      )
     }
   }
 }

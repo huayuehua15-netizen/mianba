@@ -37,6 +37,32 @@ module.exports = async function authMiddleware(req, res, next) {
     return res.status(401).json(error(CODES.UNAUTHORIZED, '登录已过期，请重新登录'))
   }
 
+  /* ===== 第二步：断言载荷里必须有 userId（P0 修复，2026-10-10）=====
+     漏洞链条（已在 _tools/audit_p0_auth.cjs 完整复现）：
+       ① 旧代码 `req.userId = decoded.userId` 无条件赋值。若 token 载荷里没有
+          userId（例如历史上换过字段名、或签发方漏传），req.userId 就是 undefined。
+       ② `tv` 缺失时下面整段 DB 校验被跳过 → 直接 next()，req.userId 保持 undefined。
+       ③ 下游一律写 `{ user_id: req.userId }`，而 **Mongoose 的 strictQuery 会把
+          `{ user_id: undefined }` 剥成 `{}`** —— 空过滤器匹配**全部文档**。
+       ④ 于是 DELETE /user/data 变成 Interview.deleteMany({}) —— **删光所有用户的数据**；
+          DELETE /user/account 变成 User.findByIdAndDelete(undefined) —— 删掉任意用户。
+
+     实测（探针输出）：4 个模型（Interview / ScoreReport / InterviewRound / User）
+     的 `{user_id: undefined}` 全部被剥成 `{}`。
+
+     当前线上是否可被利用：**否**。两处 jwt.sign（authController.js:27/78）都必带
+     userId + tv，且已实测线上拒绝用公开占位符密钥伪造的 token。
+     但这是**纯靠"签发端永远不出错"维持的安全**—— 一旦有人新增签发路径、
+     或换用第三方签发，立刻变成灾难级漏洞。所以这里补上断言，
+     把「不可利用」从"巧合"变成"结构性保证"（纵深防御，成本 3 行）。
+
+     ⚠️ 不能用 `!decoded.userId` 之外的花样：userId 必须是可查询的合法值。
+     这里只做存在性 + 类型校验，合法性交给下游的 ObjectId 转换（会抛 CastError → 400）。 */
+  if (!decoded || typeof decoded.userId !== 'string' || !decoded.userId) {
+    logger.warn(`token 载荷缺少 userId，拒绝鉴权（可疑 token）: openid=${decoded && decoded.openid}`)
+    return res.status(401).json(error(CODES.UNAUTHORIZED, '登录凭证无效，请重新登录'))
+  }
+
   req.userId = decoded.userId
   req.openid = decoded.openid
 

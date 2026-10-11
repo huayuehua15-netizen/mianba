@@ -644,11 +644,17 @@ const navBarStyle = computed(() => ({
 }))
 
 onMounted(() => {
-  initNavMetrics()
   loadSettings()
   calcCacheSize()
   setTimeout(() => { loading.value = false }, 150)
 })
+
+/* v30：几何初始化提到模块级 —— 必须**首帧就是真值**。
+   原先放在上面的 onMounted 里，导致首帧用兜底 44/96 渲染、挂载后才跳成真值，
+   整页"跳一下"，并在转场时留下错位残影（首页那个 bug 的同族问题）。
+   面试页的注释早写明这条规则，这里与它对齐。
+   注意：onShow 里若需要重测（旋转屏/分屏）仍可再调一次，本函数可复用。 */
+initNavMetrics()
 </script>
 
 <style lang="scss" scoped>
@@ -672,12 +678,14 @@ onMounted(() => {
   position: relative;
 }
 .nav-side {
+  /* v30：热区 64→88rpx（32pt→44pt，微信可点元素建议值）。
+     只放大热区，.nav-back-icon 仍是 44rpx —— 视觉零变化，纯可用性修复。 */
   flex-shrink: 0;
   display: flex;
   align-items: center;
   padding: 0 24rpx;
   box-sizing: border-box;
-  height: 64rpx;
+  height: 88rpx;
 }
 .nav-left { justify-content: flex-start; padding-left: 0; }
 .nav-right { width: 56rpx; flex-shrink: 0; }
@@ -717,14 +725,9 @@ onMounted(() => {
   gap: 14rpx;
   padding: 0 4rpx 16rpx;
 }
-/* 编号：mono 字体 + 极浅黑，是高级排版物目录页的标志 */
+/* 编号：mono 字体 + 极浅黑，是高级排版物目录页的标志（v29 收进全站 @mixin mono-index） */
 .group-index {
-  font-family: $font-mono;
-  font-size: 20rpx;
-  font-weight: $weight-bold;
-  color: #C8C8C8;
-  letter-spacing: 1rpx;
-  flex-shrink: 0;
+  @include mono-index;
 }
 .group-title-text {
   font-size: 24rpx;

@@ -237,6 +237,9 @@ onPullDownRefresh(async () => { await loadData(true); uni.stopPullDownRefresh() 
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  /* v29：这行含「共 x/y 轮」「2026-10-08」等数字。列表滚动时若不用等宽数字，
+     数字宽度会随内容变化让整行左右微抖 —— 统计页 .strip-num 早已加，这里补齐。 */
+  font-variant-numeric: tabular-nums;
 }
 
 /* 有分数：巨数字 + 段位方块徽章（与首页最近面试卡同款，整站统一） */

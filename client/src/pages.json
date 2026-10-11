@@ -45,7 +45,10 @@
     },
     {
       "path": "pages/history-detail/index",
-      "style": { "navigationBarTitleText": "面试详情" }
+      "style": {
+        "navigationBarTitleText": "面试详情",
+        "navigationStyle": "custom"
+      }
     },
     {
       "path": "pages/stats/index",

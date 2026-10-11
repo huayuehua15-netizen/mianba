@@ -146,6 +146,11 @@ const questionLoading = ref(true)
 /* 出题失败标记：与 questionLoading 分开，避免"没在加载"被误读为"加载失败"。
    失败时展示错误态 + 重新出题出口。 */
 const questionFailed = ref(false)
+/* 出题请求 in-flight 标记（v30 P0 修复）：防重入必须用它，不能用 questionLoading。
+   原因见 loadQuestion 顶部注释 —— questionLoading 初值 true 是 UI 语义，
+   拿来当"是否正在请求"会把首次加载直接掐死。
+   用普通变量而非 ref：它只控制流程，不参与渲染。 */
+let loadInFlight = false
 
 const voiceAvailable = ref(false)
 const onVoiceError = (e) => {
@@ -161,8 +166,18 @@ const initVoice = () => {
 }
 
 const loadQuestion = async () => {
-  // 只在「正在加载」时防重入；失败态下允许点「重新出题」重试
-  if (questionLoading.value) return
+  /* ⚠️ 防重入必须用**独立的 in-flight 标记**，不能用 questionLoading（v30 修复 P0）。
+     原来的写法 `if (questionLoading.value) return` 与「初值 true」直接互锁：
+       · questionLoading 初值是 true（为了让首帧显示"出题中"而非闪错误态，见上方注释）
+       · onLoad 唯一调用点 loadQuestion() 一进来就命中 `if (questionLoading.value) return`
+       · 于是 try/finally 从未执行，questionLoading 永远是 true
+       · 模板三分支 question → questionLoading → questionFailed 卡在中间那个，
+         永远显示「正在出题…」，而「换一题」「重新出题」两个出口分属另外两个分支，
+         整块不渲染 → 用户零出路，快速练习 100% 不可用
+         （三个入口 index.vue:407/478/493 都是无参跳转，question 恒为空，必现）
+     现在：in-flight 用独立标记，questionLoading 只负责"界面显示什么"。 */
+  if (loadInFlight) return
+  loadInFlight = true
   try {
     questionLoading.value = true
     questionFailed.value = false
@@ -183,6 +198,7 @@ const loadQuestion = async () => {
     uni.showToast({ title: '获取题目失败，请重试', icon: 'none' })
   } finally {
     questionLoading.value = false
+    loadInFlight = false
   }
 }
 
@@ -253,7 +269,12 @@ onMounted(initVoice)
 
 <style lang="scss" scoped>
 .page {
-  padding: 24rpx 48rpx calc(180rpx + env(safe-area-inset-bottom));
+  /* 底部留位 = 固定提交按钮的实占位 + 呼吸位。
+     .submit-btn 是 position:fixed，bottom:32rpx、高 104rpx → 实占 136rpx。
+     原本留 180rpx，多出 44rpx（≈23px）死白：答题区滚到底时，
+     输入框下方凭空一段空白，浮在上面的按钮却还隔着老远。
+     136 + 40 呼吸 = 176rpx。 */
+  padding: 24rpx 48rpx calc(176rpx + env(safe-area-inset-bottom));
   min-height: 100vh;
   background: #FFFFFF;
   box-sizing: border-box;
@@ -352,7 +373,8 @@ onMounted(initVoice)
   height: 24rpx;
   flex-shrink: 0;
 }
-.q-refresh:active { background: rgba(255, 255, 255, 0.10); transform: scale(0.975); }
+/* v29：scale 0.975 字面量 → $press-scale */
+.q-refresh:active { background: rgba(255, 255, 255, 0.10); transform: scale($press-scale); }
 .q-content {
   font-size: 38rpx;
   font-weight: 800;
@@ -475,18 +497,13 @@ onMounted(initVoice)
   margin-bottom: 16rpx;
 }
 .section-index {
-  font-family: $font-mono;
-  font-size: 20rpx;
-  font-weight: 700;
-  color: #C8C8C8;
-  letter-spacing: 1rpx;
-  flex-shrink: 0;
+  @include mono-index;
 }
+/* v29：原 30rpx/700/+1rpx 字距。同角色在首页/统计页是 32rpx/800/-0.5rpx，
+   本页是唯一的例外档；中文加正字距（+1rpx）还会让标题显松散。
+   归到全站多数值（uni.scss 的 @mixin sec-heading）。 */
 .section-title {
-  font-size: 30rpx;
-  font-weight: 700;
-  color: #1A1A1A;
-  letter-spacing: 1rpx;
+  @include sec-heading;
   flex-shrink: 0;
 }
 .section-line {
@@ -548,8 +565,11 @@ onMounted(initVoice)
   padding-bottom: 24rpx;
 }
 .ai-disclaimer text {
-  font-size: 20rpx;
-  color: #C8C8C8;
+  /* v29：20rpx/$text-4(#C8C8C8) 在白底上仅 1.67:1 —— 合规标识做成"几乎看不见"
+     属于形式合规、实质规避。面试页与报告页的同一句声明已在 v24 改成
+     24rpx/$text-3(3.54:1)，本页是当时唯一漏网的一处，对齐它们。 */
+  font-size: 24rpx;
+  color: $text-3;
   line-height: 1.5;
   letter-spacing: 0.5rpx;
 }

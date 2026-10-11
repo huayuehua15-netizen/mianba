@@ -33,6 +33,23 @@ const connectDB = async () => {
       logger.error(`MongoDB 连接超时（${config.mongodbUri}），进入降级模式：数据库接口将不可用，内存/Redis 能力不受影响`)
       return null
     }
+    /* P0 修复（2026-10-10）：不能只看 mongoose.connect() 的返回值。
+       启动竞态下（容器先于 Mongo 就绪）连接可能停在 readyState===2（connecting），
+       而 mongoose 对**同一个 URI 的重复 connect** 会直接 early-return 已有连接对象
+       —— 于是 `conn` 是真值、`Promise.race` 也不超时，但数据库其实还没连上。
+       此时若置 degraded=false，护栏就关了而查询必然失败。
+
+       实测（本次审计）：Mongo 不可达时，自愈轮询一直「成功」并清掉自己的定时器，
+       65s 内 isDBDegraded() 恒为 false。
+
+       现在以 readyState 为唯一判据：1 = connected 才算成功。
+       （'connected' 事件也会同步置位，两条路径一致。） */
+    const state = mongoose.connection.readyState
+    if (state !== 1) {
+      degraded = true
+      logger.error(`MongoDB 未真正就绪（readyState=${state}），保持降级模式：数据库接口将不可用`)
+      return null
+    }
     degraded = false
     dbConnection = conn
     return dbConnection
@@ -48,11 +65,31 @@ const isDBDegraded = () => degraded
 
 /**
  * 尝试重连（供被降级后重试，例如 Docker Mongo 启动完成后）
+ *
+ * P0 修复（2026-10-10）：**不能在这里预先清 degraded**。
+ * 旧实现是 `degraded = false; return connectDB()` —— 乐观地先把护栏关掉再连。
+ * 于是连接失败时出现最坏组合：**护栏已关（isDBDegraded() 返回 false）+
+ * 实际没连上** -> app.js 的 503 守卫放行 -> 请求打到未连接的 Mongoose ->
+ * bufferCommands=false 下直接抛 MongooseError -> 用户看到 500 而不是
+ * 「服务正在连接数据库，请稍后重试」；/health 也会谎报 db:connected。
+ *
+ * 实测（本次审计）：Mongo 不可达时连续 65s，isDBDegraded() 恒为 false，
+ * 守卫在 40s 窗口里有 32.5s 处于关闭状态（88% 漏放）。
+ *
+ * 现在：degraded 只由「确实连上」的路径清除 ——
+ *   · connectDB() 成功分支（degraded = false）
+ *   · mongoose 'connected' 事件（运行期恢复）
+ * 失败时保持/置为 true，护栏不松。
  */
 const reconnect = async () => {
   if (dbConnection) return dbConnection
-  degraded = false
-  return connectDB()
+  try {
+    return await connectDB()
+  } catch (e) {
+    // connectDB 内部已处理异常并置 degraded，这里只保证标记不会被乐观清除
+    degraded = true
+    throw e
+  }
 }
 
 /* ===================== 降级自愈（P0 修复，2026-10-08） =====================

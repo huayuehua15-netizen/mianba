@@ -132,7 +132,7 @@ const noop = () => {}
   width: 64rpx;
   height: 8rpx;
   border-radius: $radius-pill;
-  background: #E0E0E0;
+  background: $track;
   margin: 0 auto 28rpx;
 }
 

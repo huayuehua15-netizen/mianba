@@ -97,9 +97,13 @@ const props = defineProps({
 const WEEKDAYS = ['一', '二', '三', '四', '五', '六', '日']
 
 /* ===== 尺寸口径（750rpx 设计稿） =====
- * 格 40rpx 高、列宽由 flex 均分（564rpx 网格宽下 ≈39.7rpx，视觉正方），
- * 格距 8rpx。触控热区 = 整格（格 + 缝 ≈ 48rpx 宽 × 40rpx 高）。 */
-const TILE_H = 40
+ * v30：格高 40 → 56rpx。原口径是「格 40rpx 高 × 列宽 ≈39.7rpx，视觉正方」——
+ * 正方是这个组件的视觉语言（坐标纸格子），所以列宽不能动（flex 均分），
+ * 只能加高；加高后比例从 1:1 变成约 1:1.4，仍读作格子，但不再是标准正方。
+ * 这是为触控热区付的代价：原热区 20×20pt 不到建议值一半。
+ * 触控热区 = 整格（格 + 缝 ≈ 46rpx 宽 × 56rpx 高 ≈ 23×28pt）。
+ * ⚠️ 格高有两处必须同步：.hm-slot 与 .hm-wd-cell（星期标签与格行要同心）。 */
+const TILE_H = 56
 
 /* 入场节奏：列从左到右每列 22ms，行再叠 6ms（盖章从左往右打）。
  * 错峰跨度 11×22 + 6×6 = 278ms，单格 320ms。 */
@@ -261,7 +265,11 @@ $hm-gap: 8rpx;
     display: flex;
     flex-direction: column;
     .hm-wd-cell {
-      height: 40rpx;              // = 一格高，星期标签与格行严格同心
+      /* v30：40 → 56rpx，必须与下面 .hm-slot 的 height 同步改。
+         原注释「= 一格高，星期标签与格行严格同心」说明这两个值是成对的，
+         只改一个会让星期标签与格行错位。
+         为什么加高：见 .hm-slot 的说明（热区 20pt）。 */
+      height: 56rpx;
       display: flex;
       align-items: center;
       justify-content: center;
@@ -283,7 +291,18 @@ $hm-gap: 8rpx;
   .hm-row + .hm-row { margin-top: $hm-gap; }
 
   .hm-slot {
-    height: 40rpx;
+    /* v30：40 → 56rpx。
+       格宽 ≈ 38rpx（内容宽 654 − 星期列 32 − 12×gap 8 ÷ 12），格高原 40rpx
+       → 热区只有 **20×20pt**，不到微信建议值 44pt 的一半。这是全站最小的可点目标，
+       而它恰好是「点某天看详情」的唯一入口 —— 误点旁边格子却毫无反馈，是真的难点中。
+
+       为什么不是 88rpx(44pt)：12 周 × 88rpx = 1056rpx，卡片会被撑到近屏高，
+       统计页的日历就变成一个需要滚动才能看完的巨物 —— 那是更大的代价。
+       56rpx(28pt) 是在「密度」与「可点性」之间取的折中：
+       总高 568 → 760rpx（+192rpx ≈ +100px），仍在统计页首屏可接受范围。
+
+       ⚠️ 改这里必须同步改 .hm-wd-cell 的 height（两处靠注释绑定）。 */
+    height: 56rpx;
     position: relative;
     display: flex;
     align-items: stretch;

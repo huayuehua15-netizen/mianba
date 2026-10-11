@@ -1,22 +1,24 @@
 // API 请求封装
 //
 // ===== 上线必读 =====
-// 后端部署在阿里云服务器（47.102.152.63:3100，Docker：mianba-app/mongo/redis），
-// 开发/真机调试直接连该地址即可，不依赖本机局域网 IP，换 Wi-Fi 无需任何操作。
-// 开发者工具需勾选「不校验合法域名」（project.config.json 的 urlCheck:false 已默认关闭）；
-// 真机预览需点右上角胶囊菜单「开启调试」。
+// 生产：HTTPS 域名 https://api.ddntqts.cn（已备案 + Let's Encrypt 证书，
+//   Nginx 443 反代容器 3100，配置见 scripts/setup_nginx_tls.py）。
+// 开发：仍直连 http://47.102.152.63:3100（IP+HTTP），换 Wi-Fi 无需任何操作。
 //
-// ⚠️ 正式上线前必须做两件事（域名备案通过后）：
-//   1) 把下面的 PROD_BASE_URL 换成已备案的 HTTPS 域名，如 https://api.mianba-ai.com/api/v1
-//   2) 微信公众平台「开发设置 → 服务器域名」添加该 request 合法域名
-//   然后重新执行 npm run build:mp-weixin。IP + HTTP 只能用于开发调试，审核不会通过。
-//   完整流程见 server/deploy/自有服务器上线（备案路线）.md。
+// ✅ 2026-10-10：域名备案完成 + 证书签发 + Nginx 443 已就绪，PROD_BASE_URL 已切到 HTTPS。
+//    微信公众平台「开发设置 → 服务器域名」需添加：https://api.ddntqts.cn
+//    （不带端口、不带路径、只能填子域名、须 HTTPS）
+//
+// ⚠️ 验证域名必须用**真机体验版**：开发者工具开着「不校验合法域名」
+//    （project.config.json 的 urlCheck:false），工具里能跑不代表真机能跑。
 //
 // 临时覆盖（联调用）：uni.setStorageSync('api_base_url', 'http://IP:3100/api/v1')，
 // 下次请求即生效、无需重编译；上线前务必 uni.removeStorageSync('api_base_url')。
 import { useUserStore } from '@/store/modules/user'
 
-const PROD_BASE_URL = 'http://47.102.152.63:3100/api/v1'
+// 生产：备案 HTTPS 域名（微信硬性要求 HTTPS + 已备案域名，IP/HTTP 审核不通过）
+const PROD_BASE_URL = 'https://api.ddntqts.cn/api/v1'
+// 开发：直连服务器 IP，省去本地起后端；HTTP 仅开发可用
 const DEV_BASE_URL = 'http://47.102.152.63:3100/api/v1'
 
 const resolveBaseUrl = () => {
@@ -108,6 +110,18 @@ const request = (options) => {
           // 502/503/504 通常是后端未启动、端口被防火墙拦截或局域网 IP 失效导致，
           // 给出可操作的提示，避免开发者误以为是前端代码报错。
           const isGatewayError = [502, 503, 504].includes(res.statusCode)
+          /* v30：非 2xx 一律要带上**服务端的 message**。
+             此前的写法是裸 `reject(res)` —— 传的是 uni.request 的原始响应，
+             它只有 { data, statusCode, errMsg }，**没有 message 字段**，
+             而调用方一致读 `e?.message`（全站 10 处）→ 恒为 undefined →
+             一律落到兜底文案。真实后果：后端 `userController.js:404`
+             返回的「头像图片过大，请更换更小的图片」经 HTTP 400 抵达前端后
+             变成一句笼统的「保存失败」，用户不知道该换小图。
+             三种 reject 形态（本支 / code!==0 的 res.data / streamRequest 的合并对象）
+             在此归一到相同形状：{ code, message, statusCode, data }。 */
+          const serverMsg = (res.data && typeof res.data === 'object' && res.data.message)
+            ? res.data.message
+            : ''
           if (isGatewayError) {
             uni.showToast({
               title: '服务暂时不可用，请稍后重试',
@@ -119,9 +133,18 @@ const request = (options) => {
               `Windows 防火墙已放行对应端口，且局域网 IP 未变化。`
             )
           } else if (!options.silent) {
-            uni.showToast({ title: '网络错误，请重试', icon: 'none' })
+            /* 文案按状态码分流：4xx 是**请求本身的问题**，说「网络错误」会把人
+               引向排查网络（实际是参数/权限/内容不合规），属诊断误导。
+               有服务端文案就用服务端的（它最清楚哪里不对）。 */
+            const fallback = res.statusCode >= 500
+              ? '服务暂时不可用，请稍后重试'
+              : (res.statusCode === 404 ? '请求的内容不存在' : '请求失败，请重试')
+            uni.showToast({ title: serverMsg || fallback, icon: 'none' })
           }
-          reject(res)
+          reject(Object.assign({}, res.data, {
+            statusCode: res.statusCode,
+            message: serverMsg || (res.statusCode >= 500 ? '服务暂时不可用，请稍后重试' : '请求失败，请重试')
+          }))
         }
       },
       fail: (err) => {

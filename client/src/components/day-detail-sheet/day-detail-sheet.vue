@@ -944,7 +944,7 @@ const onScroll = (e) => {
   height: 8rpx;
   margin-top: -4rpx;
   border-radius: 4rpx;
-  background: #E9E9E9;
+  background: $track;
   transform-origin: left center;
   animation: ddsTrackIn 0.45s cubic-bezier(0.16, 1, 0.3, 1) 0.18s backwards;
 }

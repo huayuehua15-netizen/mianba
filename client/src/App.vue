@@ -256,7 +256,7 @@ view, text { -webkit-user-select: none; user-select: none; }
   letter-spacing: 0;
   transition: opacity $motion-fast $ease-out, transform $motion-fast $ease-out, background-color $motion-fast $ease-out;
 }
-.btn:active { opacity: 0.72; transform: scale(0.975); }
+.btn:active { opacity: $press-opacity; transform: scale($press-scale); }
 
 /* 主按钮：纯黑实底 */
 .btn-primary {
@@ -315,11 +315,22 @@ view, text { -webkit-user-select: none; user-select: none; }
 /* ===== 按压反馈（全站唯一实现，页面不得再各自覆写） =====
  * 进入有过渡；配合基础类上的 transition，回弹同速 → 手感一致不生硬。
  * v23：参数收敛到 $press-* 变量（此前散见 8 组野生值）。
+ * v29：补 .hover-press-strong 给大体量元素（hero 卡、大卡）。
  */
 .hover-press {
   opacity: $press-opacity;
   transform: scale($press-scale);
   transition: opacity $motion-fast $ease-out, transform $motion-fast $ease-out;
+}
+
+/* 大体量元素的按压：同一语义、更浅的幅度。
+ * 0.72 对一张 88rpx 的小行是「明确按下去」，对一张占半屏的 hero 卡却像「界面卡了一下」——
+ * 元素越大，同样的比例缩放读起来越重。两套值让首页 hero、报告页 hero、
+ * 我的页 hero 的手感对齐，这是「跨页一致」最容易被忽略的一环。 */
+.hover-press-strong {
+  opacity: $press-opacity-strong;
+  transform: scale($press-scale-strong);
+  transition: opacity $motion-base $ease-out, transform $motion-base $ease-out;
 }
 
 /* ===== 重试 / 错误按钮（全站统一） =====

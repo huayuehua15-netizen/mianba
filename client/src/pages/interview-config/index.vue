@@ -94,7 +94,7 @@
         <!-- 岗位库请求失败时给重试入口，不能只是「暂无岗位」把人打发走 -->
         <view v-if="loadError" class="reload-row">
           <text class="reload-text">岗位加载失败</text>
-          <text class="reload-btn" @click="reloadPositions">重试</text>
+          <text class="reload-btn" hover-class="hover-press" @click="reloadPositions">重试</text>
         </view>
       </view>
     </view>
@@ -646,7 +646,10 @@ onUnmounted(() => {
   align-items: center;
   padding: 20rpx 4rpx;
   border-bottom: 1rpx solid #EBEBEB;
-  transition: border-color $motion-fast $ease-out;
+  /* v29：补 opacity —— 本行的 :active 只改 opacity，而 transition 原本只声明了
+     border-color，于是按压是瞬切（按下瞬间变淡、松手瞬间变回），没有那层
+     "顿一下"的触感。 */
+  transition: border-color $motion-fast $ease-out, opacity $motion-fast $ease-out;
 }
 /* 展开时触发行底线加深，是「这一块正开着」的状态确认 */
 .position-selector:active { opacity: $press-opacity; }
@@ -705,7 +708,7 @@ onUnmounted(() => {
   border-radius: $radius-pill;
   background: transparent;
   font-size: 25rpx;
-  color: #6E6E6E;
+  color: $text-muted;
   /* 缓动换全站 $ease-out（原裸 ease 是第三种曲线） */
   transition: background-color $motion-base $ease-out, color $motion-base $ease-out, box-shadow $motion-base $ease-out;
 }
@@ -832,6 +835,9 @@ onUnmounted(() => {
   color: #1A1A1A;
   font-weight: 600;
   padding: 4rpx 16rpx;
+  /* v29：这是错误分支里唯一的出口，按下去必须给反馈。
+     纯 <text> 默认不支持 hover-class 的视觉变化，补上 transition 才平滑。 */
+  transition: opacity $motion-fast $ease-out, transform $motion-fast $ease-out;
 }
 
 .difficulty-options {
@@ -932,6 +938,20 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   justify-content: center;
+  position: relative;
+  /* v30：热区 64→88rpx(32pt→44pt)，圆钮仍是 64rpx。
+     这是「面试轮数」步进器 —— 每次点都直接改变面试的题目数量，
+     32pt 在真机上偏难点中。步进器两侧有 8rpx gap，
+     ::after 只纵向扩 12rpx、横向 4rpx（横向扩太多会让相邻两钮的热区互相吞掉，
+     反而更容易误按）。 */
+  &::after {
+    content: '';
+    position: absolute;
+    top: -12rpx;
+    bottom: -12rpx;
+    left: -4rpx;
+    right: -4rpx;
+  }
 }
 /* 全宽字符 −／＋ 替代裸 -/+：字模在圆钮内视觉居中，不再是 ASCII 减号贴中线、加号占全高的偏心 */
 .step-btn-glyph {

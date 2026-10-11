@@ -5,6 +5,48 @@
   <page-meta :page-style="sheetLockStyle" />
 
   <view class="page">
+    <!-- ===== 自定义导航栏（v31 · 转场"串页"根治）=====
+     *
+     * 症状（用户实锤截图）：点「最近面试」记录进本页 / 在本页点「继续这场面试」，
+     * 转场瞬间屏幕顶部那一条会露出**首页的内容**（当时滚到的「平均分 / D / 场次」），
+     * 只持续一瞬间。
+     *
+     * 根因（结构性，不是几何/时序问题）：本页此前是全项目**唯一**几个用
+     * **原生导航栏**的页面（pages.json 里只给了 navigationBarTitleText）。
+     * 原生导航页的 webview **不覆盖「状态栏 + 导航栏」那一条** —— 那一条由原生层绘制。
+     * 转场期间原生层那一笔还没画上去，那一条就露出了**它下面那层 webview**，
+     * 也就是页面栈里本页下面那个页面。首页是自定义导航页（webview 一直铺到 y=0）
+     * 且当时处于滚动状态，于是露出的正好是首页滚到那个位置的「平均分 / D / 场次」。
+     *
+     * 为什么从历史页进来就不明显：历史页滚到那个位置是白底记录卡，与页面底色同色；
+     * 首页那里是深色文字/黑卡，所以一眼就看见。两者机制相同，只是可见度不同 ——
+     * 这也解释了为什么之前按"首页几何算错了"去修（改 statusBar 初始化时机、
+     * 改 100vh、改 redirectTo）全都无效：露出的内容本来就不属于本页的布局。
+     *
+     * 修法：本页改用**自定义导航栏**（与全站其余 10 个页面同一套做法）。
+     * 本页 webview 从此覆盖 y=0 起，顶部那一条由**本页自己**画成不透明白底 +
+     * 标题 + 返回键 —— 原生层不再有"窗口"，也就没有东西可以漏出来。
+     * 顺带补齐：加载中/加载失败时也必须有返回键（原生栏时这两个态一样能返回，
+     * 换成自定义栏必须自己给，否则出错态会把用户困在页面里）。
+     *
+     * ⚠️ 几何必须在**首帧就是真值**：初始化在模块级同步执行，不能丢进 onMounted。
+     *    （本项目反复踩过的坑，见面试页/设置页/关于页同处注释。） -->
+    <view class="nav" :style="navBarStyle">
+      <!-- 导航栏入场分层（v31.4）：转场时导航栏是"突然出现"的，和整页滑动
+           不同步，观感上像被"啪"地拍上来。拆成两层错开时机：
+           ① 白色底（含状态栏那条）整条从上往下**擦出**，与转场同步；
+           ② 标题/返回键内容**上移淡入**，比底晚一点，跟得上整页节奏。
+           两者都用全局 fadeUp / motion 曲线，与全站入场动效同源。 -->
+      <view class="nav-bg"></view>
+      <view class="nav-side nav-left anim-in nav-in-back" hover-class="hover-press" @click="goBack">
+        <image class="nav-back-icon" :src="ICONS['arrow-left']" mode="aspectFit" />
+      </view>
+      <view class="nav-center">
+        <text class="nav-title anim-in nav-in-title">面试详情</text>
+      </view>
+      <view class="nav-side nav-right"></view>
+    </view>
+
     <template v-if="detail">
       <!-- 页头：岗位大标题 + meta 一行 + 继续按钮 -->
       <view class="page-head">
@@ -101,6 +143,16 @@
 
       <view v-if="rounds.length === 0" class="empty-tip">这场面试暂无轮次记录</view>
 
+      <!-- AI 生成内容声明（v30 补）。
+           本页会原样回放每一轮的 AI 点评（.feedback-block 的 ai_feedback），
+           属于「展示 AI 生成内容」；但此前**整页没有任何标识** ——
+           而面试页、报告页、快速练习页三处展示 AI 内容的地方都有。
+           按微信对生成式内容标识的要求与本站既有口径补齐，文案与报告页同源。
+           位置：危险操作之前，避免与页尾删除入口挤在一起。 -->
+      <view class="ai-disclaimer">
+        <text>本页 AI 点评由大模型生成，仅供学习参考，不构成任何录用或评价依据</text>
+      </view>
+
       <!-- 页尾危险操作（v25 重做 · 定稿）。
            ① 图标归位：本页原先自己手搓了一个 data-URI 垃圾桶（简化形、描边 1.8、红色），
               而注册表里早有 settings 页在用的 Lucide Trash2（描边 2.0）——手搓那个
@@ -127,6 +179,9 @@
     </view>
     <view v-else class="loading">加载中...</view>
 
+    <!-- 转场期间盖住底部 tabBar 高度带（见 script 里 VEIL_TOP_OFFSET 的根因说明） -->
+    <view v-if="enterVeil" class="enter-veil" :style="veilStyle"></view>
+
     <!-- 删除确认：light 变体 + 红色确认键（破坏性语义） -->
     <confirm-sheet
       v-model:visible="delSheetVisible"
@@ -143,7 +198,7 @@
 
 <script setup>
 import { ref, computed } from 'vue'
-import { onLoad } from '@dcloudio/uni-app'
+import { onLoad, onReady } from '@dcloudio/uni-app'
 import { getInterviewDetail, deleteInterview } from '@/api/interview'
 import { getInterviewProgress, clearInterviewProgress } from '@/utils/interview'
 import { formatDuration } from '@/utils/format'
@@ -182,6 +237,9 @@ const progressText = computed(() => {
 })
 
 const goResume = () => {
+  /* v31 更新：转场串页的真正根因已找到（本页原用原生导航栏，见模板顶部说明），
+     与跳转方式无关。这里保留 navigateTo —— 它只有一步 push，
+     比 redirectTo 的"先弹栈再推入"少一次露出底层的窗口，仍然是更稳的选择。 */
   uni.navigateTo({ url: `/pages/interview/index?id=${interviewId.value}` })
 }
 
@@ -229,6 +287,138 @@ onLoad((options = {}) => {
   interviewId.value = options.id || ''
   loadData()
 })
+
+/* ===== 自定义导航栏（v31 · 见模板顶部根因说明）=====
+ * 返回键：本页既可能从首页/历史页/统计页 navigateTo 进来，也可能是被分享/扫码
+ * 直接打开的第一个页面。栈里还有页面就回退，否则回首页 —— 换成自定义导航栏后
+ * 原生返回键没了，这条兜底必须自己写，否则用户会被困在详情页。
+ * （与设置页/关于页的 goBack 同源。） */
+const goBack = () => {
+  const pages = getCurrentPages()
+  if (pages.length > 1) uni.navigateBack()
+  else uni.switchTab({ url: '/pages/index/index' })
+}
+
+/* 几何：状态栏高度 + 胶囊避让宽度。 */
+const navMetrics = ref({ statusBar: 44, capsuleGap: 96 })
+const initNavMetrics = () => {
+  try {
+    const win = typeof uni.getWindowInfo === 'function' ? uni.getWindowInfo() : uni.getSystemInfoSync()
+    const statusBar = win.statusBarHeight || 44
+    let capsuleGap = 96
+    // #ifdef MP-WEIXIN
+    try {
+      const rect = uni.getMenuButtonBoundingClientRect()
+      if (rect && rect.width > 0) capsuleGap = win.windowWidth - rect.left + 14
+    } catch (e) {}
+    // #endif
+    navMetrics.value = { statusBar, capsuleGap }
+  } catch (e) {}
+}
+const navBarStyle = computed(() => ({
+  paddingTop: navMetrics.value.statusBar + 'px',
+  paddingRight: navMetrics.value.capsuleGap + 'px'
+}))
+
+/* ⚠️ 必须**模块级同步执行**，不能放进 onMounted：
+ * 首帧就要用真值渲染，否则挂载后整页"跳一下"，转场时会留下错位残影。
+ * 这正是本次要修的转场串页问题的同族坑（见模板顶部说明）。 */
+initNavMetrics()
+
+/* ===== 转场"底部露底"遮挡（v31.2 · 与顶部同一根因的另一半）=====
+ *
+ * 症状：从 **tabBar 页**（首页/历史/统计）点一条记录进本页，转场瞬间
+ * 屏幕最下方那一条会露出**本页自己的底部内容**（截图里是黑底 AI 点评块 + 「追问1」卡）。
+ *
+ * 根因：源页是 tabBar 页，它的 webview 高度 = 窗口高 − tabBar 高，
+ * **不覆盖最下面那一条**；本页不是 tabBar 页，webview 是满高的，且转场前就已渲染好。
+ * 转场期间原生 tabBar 收起 → 那一条就露出本页的内容，而屏幕其余部分还是源页，
+ * 读起来就是"穿帮"。
+ *
+ * 为什么只有本页需要遮挡：从本页进面试页时，源页是**本页**（非 tabBar 页，webview 满高），
+ * 那一条显示的就是源页自己 —— 属于正常。所以"源页是 tabBar 页"是本问题的充要条件，
+ * 而本页正是所有 tabBar 页跳转的目标页。
+ *
+ * 修法：本页进入时用一条不透明白底把那一条盖住，转场结束后淡出。
+ * 白色是唯一"存在感为零"的填充：它正常状态下的邻居就是白色 tabBar / 白色页面底。
+ *
+ * ⚠️ v31 首版实测**未生效**（用户复测），原因是**高度不够**：
+ *   首版写 `height: calc(100rpx + env(safe-area-inset-bottom))` ——
+ *   100rpx 只有 **50px**，而那条带是「tabBar 50px + 底部安全区 34px」≈ **84px**，
+ *   于是只盖住下半截，**上半截的黑块继续露出来**（用户看到的就是"还在"）。
+ *   另外 `env()` 一旦不被支持，整条 calc 会失效、height 退回 auto（空 view = 0 高）。
+ *   → 现在用**纯 px**，并留足余量：覆盖 120px > 84px。
+ *
+ * 定位：只用 `top`，不用 `bottom`。
+ *   本项目已验证：`position: fixed` 的包含块是**视口**（webview），
+ *   且**不跟随转场动画平移**（见面试页 `.interview-page` 的注释）。
+ *   本页是自定义导航页，webview 铺满整屏 → 视口高 = 窗口高。
+ *   所以 `top = windowHeight − 120` 就是"从屏幕底边往上 120px 处"，
+ *   正好压在那一条上；高度给 400px 让它向下溢出屏幕（多出部分看不见），
+ *   因此不依赖容器实际高度。
+ *   CSS 里另留 `bottom:0 + height:160px` 兜底：万一量不到窗口高，
+ *   仍能靠视口锚定盖住那一条（而不是像首版那样整层消失）。
+ *
+ * 时长：`onReady` 后 **420ms 直接撤除，不做淡出**。
+ *
+ *   关键认知：遮挡层**只在转场期间有意义**。
+ *   转场结束后，本页（非 tabBar 页，webview 满高）已覆盖整屏，
+ *   最下面那一条显示的就是本页**自己的**内容 —— 那是正确的；
+ *   此时遮挡层反而变成缺陷：它用白色盖住 120px 真实内容。
+ *
+ *   ⚠️ 为什么是 420ms（这个数是量出来的，不是猜的）：
+ *   `onReady`（首屏渲染完成）**早于**转场动画开始，不是同步。
+ *   实测反推：`onReady` 大约落在动画开始前 100ms 量级，
+ *   所以撤除时间必须 = **转场时长 + onReady→动画开始的提前量**，
+ *   而不是"转场时长本身"。
+ *   - 250ms：比转场结束早约 150ms → 撤得太早，**转场收尾段露出下层内容**
+ *     （用户截图：黑底 AI 点评块 + 「追问1」卡又在底部露出来了）← v31.3 失败
+ *   - 420ms：转场(300ms) + 提前量(≈120ms) → 撤除点正落在转场结束后不久
+ *
+ *   ⚠️ v31.3 曾因一个**错误的推理**踩坑，这里记下来以免再犯：
+ *   我当时写"早撤不可怕，因为滑动收尾时那一条显示的正是本页自己的内容"。
+ *   **这是错的** —— 恰恰相反：转场越接近结束，本页越还没铺满屏幕，
+ *   底部那一条露出的越是**下层/源页**内容，穿帮最刺眼。
+ *   → **宁可晚，不可早**。
+ *
+ *   ⚠️ v31.3 时序返工（用户复测反馈）：
+ *   v31.2 是"`onReady` + 500ms 后开始 240ms 淡出"，即最长 **740ms** 都在盖内容，
+ *   而且是**当着用户的面慢慢淡掉**。用户反馈：进页之后白条还赖着，
+ *   然后能看见它消失的动画，像闪了一下。
+ *   这一版保留 ① 时长（420ms，覆盖到转场结束），
+ *   只改 ② **删掉 opacity 过渡** —— 有过渡就一定有"看得见的消失动画"，
+ *   而这一层的正确归宿是"使命结束即无声消失"。
+ *   不做淡出还有一层理由：撤除瞬间露出的本来就是该露出的正确内容，
+ *   不需要用淡出去掩饰任何东西，淡出反而把注意力引到底部。 */
+const VEIL_TOP_OFFSET = 120
+const VEIL_H = 400
+
+const veilTop = ref(null)
+try {
+  const win = typeof uni.getWindowInfo === 'function' ? uni.getWindowInfo() : uni.getSystemInfoSync()
+  // 视口高 = windowHeight（包含块就是视口）；量不到再退回 screenHeight
+  const vh = win.windowHeight || win.screenHeight || 0
+  if (vh > VEIL_TOP_OFFSET) veilTop.value = vh - VEIL_TOP_OFFSET
+} catch (e) {}
+
+const enterVeil = ref(true)
+const veilStyle = computed(() => {
+  const s = {}
+  // 量不到屏幕高就**不覆盖 top**：交给 CSS 的 bottom:0 + height:160px 兜底，
+  // 而不是整层隐藏（首版那样做等于完全没遮挡）。
+  if (veilTop.value != null) {
+    s.top = veilTop.value + 'px'
+    s.height = VEIL_H + 'px'
+  }
+  return s
+})
+
+onReady(() => {
+  // 420ms = 转场 300ms + onReady→动画开始的提前量(≈120ms)。
+  // 撤太早(250ms)会在转场收尾段露馅(用户截图复现)，撤太晚会看到白条赖着不走。
+  // 无过渡：使命结束即无声消失，避免"看得见的消失动画"。
+  setTimeout(() => { enterVeil.value = false }, 420)
+})
 </script>
 
 <style lang="scss" scoped>
@@ -239,6 +429,104 @@ onLoad((options = {}) => {
   box-sizing: border-box;
 }
 .page::before { display: none; }
+
+/* 转场底部遮挡：盖住屏幕最下方那一条（tabBar 高度带）。
+   ⚠️ 高度必须 ≥ 那条带：tabBar 50px + 底部安全区 34px ≈ 84px。
+   这里给 160px 兜底 —— v31 首版只给了 50px（100rpx + env 解析为 0），
+   结果只盖住下半截、上半截继续露黑块（用户复测"还在"）。宁可多盖。
+   `bottom: 0` 是兜底锚点：本项目已验证 position:fixed 的包含块是**视口**且
+   不跟随转场动画平移（见面试页注释），所以 bottom:0 就是屏幕底边。
+   量到屏幕高时由 veilStyle 用 top/height 精确覆盖（此时 bottom 被 top 覆盖不影响）。
+   pointer-events: none —— 纯遮挡层，绝不能吃到「删除这条记录」的点击。
+   z-index 99 < confirm-sheet 的 1000，不会压住删除确认弹窗。
+   ⚠️ **不要加 transition**：v31.2 加了 240ms 淡出，用户看到"白条当着面慢慢消失"
+   （见 script 里 v31.3 时序说明）。使命只有转场那 300ms，之后瞬间撤除。 */
+.enter-veil {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 160px;
+  background: #FFFFFF;
+  pointer-events: none;
+  z-index: 99;
+}
+
+/* ===== 自定义导航栏（v31 · 转场串页根治）=====
+   这一层就是替代原生导航栏的那一层，**必须是不透明白底**：
+   转场期间它就是"盖住下面那层 webview"的东西（原生导航栏不再存在，
+   也就没有"原生层还没画上去"的窗口）。
+   负边距把导航栏从 .page 的内边距里拉出来做满宽 —— 状态栏那一条也由本页绘制，
+   而不是靠原生层。padding-top 由 navBarStyle 动态给（状态栏高度）。 */
+.nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: -24rpx -48rpx 8rpx;
+  padding: 0 48rpx 16rpx;
+  /* 背景交给 .nav-bg（要做擦出动画）—— 若这里也写 background:#FFFFFF，
+     整条就是常白的，擦出动画就看不见了。 */
+  background: transparent;
+  box-sizing: border-box;
+  position: relative;
+}
+
+/* ===== v31.4 导航栏入场 =====
+ * 原来导航栏没有任何入场动效：转场滑动中它就那么"突然出现"，
+ * 和整页的横向滑动不同步 → 观感是"被拍上来"，很生硬。
+ *
+ * 拆两层、错开时机，各司其职：
+ * ① **.nav-bg 白色底擦出**（scaleY 0→1，transform-origin: top）：
+ *    转场期间原生导航栏已经不在了，本层同时承担"盖住下层 webview"的职责，
+ *    所以它必须**从第一帧就完全不透明**，不能有淡入，否则又把穿透放回来。
+ *    → 用 scaleY 擦出（不改变不透明度），既能看出擦的过程，又始终不透明。
+ * ② **标题/返回键内容淡入上移**：这部分不参与遮挡，可以老老实实淡入，
+ *    用全站 fadeUp 语言 + 小延迟，跟上整页节奏。
+ *
+ * 时长/曲线全部取全局 token（$motion-fast / $ease-out），与全站入场一致。 */
+.nav-bg {
+  position: absolute;
+  left: 0; right: 0; top: 0; bottom: 0;
+  background: #FFFFFF;
+  transform-origin: top center;
+  animation: navWipe $motion-fast $ease-out both;
+}
+@keyframes navWipe {
+  from { transform: scaleY(0); }
+  to   { transform: scaleY(1); }
+}
+/* 内容层：比白色底晚一点点，制造"底先落位、内容再浮现"的层次 */
+.nav-in-title   { animation: fadeUp $motion-base $ease-out 0.06s both; }
+.nav-in-back    { animation: fadeUp $motion-base $ease-out 0.09s both; }
+.nav-side {
+  /* 热区 88rpx（44pt，微信可点元素建议值），与全站自定义导航栏同刻度 */
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  padding: 0 24rpx;
+  box-sizing: border-box;
+  height: 88rpx;
+  position: relative;
+  z-index: 1;
+}
+.nav-left { justify-content: flex-start; padding-left: 0; }
+.nav-right { width: 56rpx; flex-shrink: 0; }
+.nav-back-icon { width: 44rpx; height: 44rpx; display: block; }
+.nav-center {
+  position: absolute;
+  left: 0; right: 0; top: 0; bottom: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  z-index: 1;
+}
+.nav-title {
+  font-size: 34rpx;
+  font-weight: 800;
+  color: #1A1A1A;
+  letter-spacing: -0.5rpx;
+}
 
 /* 页头 */
 .page-head {
@@ -498,6 +786,21 @@ onLoad((options = {}) => {
 .state-block .btn-retry { margin-top: 32rpx; }
 
 .loading { text-align: center; padding: 160rpx 0; color: $text-3; font-size: 24rpx; }
+
+/* ===== AI 生成内容声明（v30 补）=====
+   与面试页/报告页/快速练习页同为一处合规标识：24rpx + $text-3(3.54:1)。
+   ⚠️ 不要照抄 v24 之前的 20rpx/$text-4(#C8C8C8) —— 白底上仅 1.67:1，
+   属于"做了标识但读不出来"，等于形式合规、实质规避（该修法见面试页同处注释）。 */
+.ai-disclaimer {
+  padding: 40rpx 0 0;
+  text-align: center;
+}
+.ai-disclaimer text {
+  font-size: 24rpx;
+  color: $text-3;
+  line-height: 1.5;
+  letter-spacing: 0.5rpx;
+}
 
 /* ===== 页尾危险操作（v25 定稿）=====
    形态：一行安静的入口，上方一条发丝线与内容分隔。

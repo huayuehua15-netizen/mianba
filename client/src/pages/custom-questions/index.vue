@@ -177,7 +177,9 @@ onMounted(loadData)
     0 12rpx 28rpx rgba(26, 26, 26, 0.20);
   transition: opacity $motion-fast $ease-out, transform $motion-fast $ease-out;
 }
-.add-btn:active { opacity: $press-opacity; transform: scale($press-scale); }
+/* v29：删掉 .add-btn:active —— 模板已挂 hover-class="hover-press"，且用的是同一组
+   $press-* 值。值相同所以肉眼无差，但留着等于给后人一个「可以两处都写」的错觉
+   （interview/voice-button 那两处就是照抄了它才叠出 0.94/0.92 的野生值）。 */
 .add-btn-text {
   font-size: 30rpx;
   font-weight: $weight-bold;

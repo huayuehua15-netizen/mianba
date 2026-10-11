@@ -144,11 +144,13 @@
           <text
             class="tab-item"
             :class="{ active: activeTab === 'comments' }"
+            hover-class="hover-press"
             @click="activeTab = 'comments'"
           >逐题点评</text>
           <text
             class="tab-item"
             :class="{ active: activeTab === 'suggestions' }"
+            hover-class="hover-press"
             @click="activeTab = 'suggestions'"
           >改进建议</text>
         </view>
@@ -585,9 +587,15 @@ onHide(() => { pageVisible.value = false })
     不能再叠加 --status-bar-height，否则顶部会出现「导航栏 + 44px」的双重空白。
     只有 navigationStyle: custom 的页面才需要自己补状态栏高度。 */
 .report-page {
-  /* 底部留位 = fixed footer 实高（20+88+16+92+24 ≈ 240rpx，双行按钮）+ 60rpx 呼吸，
-      否则免责声明最后一行会被 footer 盖住（真机实锤） */
-  padding: 24rpx 48rpx calc(300rpx + env(safe-area-inset-bottom));
+  /* 底部留位 = fixed footer 实高 + 呼吸位。
+     实高按 footer 的真实构成逐项加出来：
+       padding-top 20 + 行1按钮 88 + gap 16 + 行2按钮 88 + padding-bottom 24 = 236rpx
+     原本留 300rpx，多出 64rpx（≈33px）死白 —— 内容滚到底时会看到
+     免责声明下面凭空一段空白，再下面才是底栏。这段注释原本就写着
+     "≈240rpx"，只是数值没跟着改，属于注释与实现对不上。
+     236 + 40 呼吸 = 276rpx：既不遮住最后一行（真机实锤必须留位），
+     也不再留一截无意义的空白。 */
+  padding: 24rpx 48rpx calc(276rpx + env(safe-area-inset-bottom));
   background: #FFFFFF;
   min-height: 100vh;
   box-sizing: border-box;
@@ -811,9 +819,12 @@ onHide(() => { pageVisible.value = false })
   background: #1A1A1A;
   flex-shrink: 0;
 }
+/* v29：30rpx → 32rpx/weight-heavy。同一「栏目标题」角色在首页与统计页是
+   32rpx/800/-0.5rpx，本页 30rpx 是第四种写法；从面试页切到报告页时
+   标题会肉眼可见地缩一档。归到全站多数值。 */
 .sec-label {
-  font-size: 30rpx;
-  font-weight: $weight-bold;
+  font-size: 32rpx;
+  font-weight: $weight-heavy;
   color: #1A1A1A;
   letter-spacing: -0.5rpx;
 }
@@ -846,7 +857,7 @@ onHide(() => { pageVisible.value = false })
   position: relative;
   flex: 1;
   height: 8rpx;
-  background: #F0F0F0;
+  background: $track;
   border-radius: $radius-pill;
   margin: 0 18rpx;
   overflow: hidden;
@@ -917,7 +928,10 @@ onHide(() => { pageVisible.value = false })
   color: $text-3;
   border-radius: $radius-pill;
   background: #F5F5F5;
-  transition: background 0.24s $ease-out, color 0.24s $ease-out;
+  /* v29：补 transform/opacity —— 这两个 tab 现在挂了 hover-class="hover-press"，
+     而本条 transition 原本只含 background/color，没有这两项的话按压会瞬切。 */
+  transition: background-color $motion-base $ease-out, color $motion-base $ease-out,
+              opacity $motion-fast $ease-out, transform $motion-fast $ease-out;
 }
 .tab-item.active {
   background: #1A1A1A;

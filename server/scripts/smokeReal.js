@@ -79,26 +79,58 @@ const run = async () => {
   assert(firstRound && firstRound.question === created.first_question, '首轮已归档')
 
   console.log('\n=== 4. 多轮回答（走 Mock AI）===')
-  let round = 1
+  /* ⚠️ 轮次推进规则（2026-10-10 修正，此前本脚本在此**假失败**）：
+     追问(follow_up)属于**同一轮**，round_number 不变；只有 next_question 才推进。
+     这与前端 store/modules/interview.js 的 currentRound 行为一致
+     （那里也是只有 next_question 分支才推进 currentRound）。
+     旧写法每轮无条件 round++，第一轮恰好撞上 follow_up →
+     第二次提交带 round_number=2，而 session.rounds 只有 1 项 →
+     interviewService 抛 BadRequestError('轮次不存在')，脚本报 FAIL。
+     **那是脚本的 bug，不是产品缺陷** —— 产品行为一直是对的。
+     正确的推进口径与 scripts/apiSmoke.js:121 保持一致：
+       仅当 feedback_type === 'next_question' 时才 currentRound++。 */
+  let currentRound = 1
+  let submitted = 0
   let lastFeedback = 'next_question'
-  while (round <= 4 && lastFeedback !== 'ending') {
+  const maxSubmits = 12   // 防守：Mock AI 若异常反复追问，不要无限循环
+  let sawFollowUp = false
+  let sawNextQuestion = false
+  // 下一次提交的归属：追问回填 followUps[i]，否则写本轮主回答（与前端 store 一致）
+  let nextIsFollowUp = false
+  let nextFollowUpIndex = -1
+
+  while (submitted < maxSubmits && lastFeedback !== 'ending') {
     const r = await interviewService.processAnswer({
       interview_id: created.interview_id,
       user_id: user._id,
-      round_number: round,
+      round_number: currentRound,
       answer: '我在上家公司负责订单系统，用 Redis 缓存热点数据，QPS 从 800 提升到 3000，P99 从 200ms 降到 40ms。',
       answer_mode: 'text',
-      answer_duration: 30
+      answer_duration: 30,
+      // 与前端一致的归属声明：追问回填 followUps[i]，否则写本轮主回答
+      answer_role: nextIsFollowUp ? 'follow_up' : 'main',
+      follow_up_index: nextIsFollowUp ? nextFollowUpIndex : -1
     })
-    assert(['follow_up', 'next_question', 'ending'].includes(r.feedback_type), `第${round}轮 feedback_type 合法: ${r.feedback_type}`)
+    assert(['follow_up', 'next_question', 'ending'].includes(r.feedback_type), `第${submitted + 1}次作答 feedback_type 合法: ${r.feedback_type}`)
     if (r.round_score) {
       const vals = Object.values(r.round_score)
-      assert(vals.every(v => v >= 1 && v <= 10), `第${round}轮分数在 1-10: ${JSON.stringify(r.round_score)}`)
+      assert(vals.every(v => v >= 1 && v <= 10), `分数在 1-10: ${JSON.stringify(r.round_score)}`)
     }
     lastFeedback = r.feedback_type
-    console.log(`  · 第${round}轮 -> ${r.feedback_type} | 内容: ${String(r.content).slice(0, 30)}...`)
-    round++
+    if (lastFeedback === 'follow_up') {
+      sawFollowUp = true
+      nextIsFollowUp = true
+      nextFollowUpIndex += 1
+    } else {
+      nextIsFollowUp = false
+      nextFollowUpIndex = -1
+    }
+    if (lastFeedback === 'next_question') { sawNextQuestion = true; currentRound++ }
+    console.log(`  · 第${submitted + 1}次作答(round=${currentRound}) -> ${lastFeedback} | ${String(r.content).slice(0, 30)}...`)
+    submitted++
   }
+  assert(sawFollowUp, '至少发生过一次追问（覆盖 follow_up 分支）')
+  console.log(`  ✔ 共作答 ${submitted} 次，最终轮次=${currentRound}，追问分支已覆盖=${sawFollowUp}`)
 
   console.log('\n=== 5. 结束面试 + 评分报告 ===')
   const completed = await interviewService.completeInterview(created.interview_id, user._id)
@@ -125,7 +157,7 @@ const run = async () => {
   assert(roundsAfter.length === 0 && reportsAfter.length === 0, '轮次与报告级联删除')
 
   console.log(`\n=== 结论 ===`)
-  console.log(`SMOKE REAL: PASS | 回答轮次=${round - 1} 总分=${report.total_score} 等级=${report.grade}`)
+  console.log(`SMOKE REAL: PASS | 作答题次=${submitted} 轮次=${currentRound - (lastFeedback === 'next_question' ? 1 : 0)} 总分=${report.total_score} 等级=${report.grade}`)
   // 收尾清理（容错，避免无害异常影响退出码）
   try { await mongoose.connection.close() } catch (_) {}
   try { if (mongod) await mongod.stop() } catch (_) {}

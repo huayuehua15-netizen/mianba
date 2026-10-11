@@ -139,7 +139,7 @@
           <text class="section-title">热门岗位</text>
           <text class="section-title-no">01</text>
         </view>
-        <view class="section-more" @click="goToPositions">
+        <view class="section-more" hover-class="hover-press" @click="goToPositions">
           <text class="section-more-text">岗位库</text>
           <image class="section-more-arrow" :src="ICONS['chevron-right-gray']" mode="aspectFit" />
         </view>
@@ -174,7 +174,7 @@
           <text class="section-title">最近面试</text>
           <text class="section-title-no">02</text>
         </view>
-        <view class="section-more" @click="goToHistory">
+        <view class="section-more" hover-class="hover-press" @click="goToHistory">
           <text class="section-more-text">查看全部</text>
           <image class="section-more-arrow" :src="ICONS['chevron-right-gray']" mode="aspectFit" />
         </view>
@@ -221,17 +221,51 @@ const pageVisible = ref(false)
 
 const userStore = useUserStore()
 
-const statusBar = ref(44)
-// 胶囊避让：首页是自定义导航页，右上角设置图标必须避开微信胶囊（原生层级在页面之上，
-// 不避让会被胶囊盖住点不到）。与 settings/help 等页同一套几何。
-const capsuleGap = ref(96)
-const initStatusBar = () => {
+/* ===== 顶部几何：必须在**首帧就是真实值**（v30 修复）=====
+ *
+ * 症状（用户实锤）：从首页进「最近面试 → 详情页」，再点详情页的「继续这场面试」，
+ * 转场瞬间顶部会露出一块本不属于该页的内容（首页的「平均分 / D / 段位 / 场次」）。
+ * 而**从历史页走同一条路径却不会**。
+ *
+ * 根因是**初始化时机不一致**：
+ *   历史页：`initStatusBar()` 在模块级**同步**调用 → 首帧 geometry 就是真值
+ *   首页  ：`onMounted(() => initStatusBar())` → 首帧先用兜底 44px 渲染，
+ *           挂载后才跳成真实高度
+ * 于是首页首帧的 `.status-bar` 占位高度是错的，整页内容相对真值偏移；
+ * 这个偏移在离开页面/转场时表现为顶部那块错位的残影。
+ *
+ * ⚠️ 面试页早就修过同一个问题，它的注释写得很清楚：
+ *   「几何必须在首帧就是真实值：初始化在模块级同步执行，而不是丢到 onMounted。
+ *     否则首帧用假几何渲染、onMounted 后再跳到真几何，整页内容会跟着跳一下」
+ * 首页是同一个 bug 的**漏网实例** —— 改成同一套做法。
+ *
+ * 为什么保留 ref：几何变了要触发重渲染（如旋转屏、分屏）；
+ * 但**初值必须是同步实测值**，不能是兜底常量。 */
+const measureHeaderMetrics = () => {
+  const def = { statusBar: 44, capsuleGap: 96 }
   try {
     const win = typeof uni.getWindowInfo === 'function' ? uni.getWindowInfo() : uni.getSystemInfoSync()
-    statusBar.value = win.statusBarHeight || 44
-    const rect = typeof uni.getMenuButtonBoundingClientRect === 'function' ? uni.getMenuButtonBoundingClientRect() : null
-    if (rect && rect.left && win.windowWidth) capsuleGap.value = win.windowWidth - rect.left + 14
-  } catch (e) {}
+    const statusBar = win.statusBarHeight || 44
+    // 胶囊避让：首页是自定义导航页，右上角设置图标必须避开微信胶囊
+    //（原生层级在页面之上，不避让会被盖住点不到）。与 settings/help 等页同一套几何。
+    let capsuleGap = 96
+    try {
+      const rect = typeof uni.getMenuButtonBoundingClientRect === 'function'
+        ? uni.getMenuButtonBoundingClientRect() : null
+      if (rect && rect.left && win.windowWidth) capsuleGap = win.windowWidth - rect.left + 14
+    } catch (e) { /* 部分环境无胶囊 API，保留兜底值 */ }
+    return { statusBar, capsuleGap }
+  } catch (e) { return def }
+}
+
+// 模块级同步求值：首帧即真实几何（这是本次修复的核心）
+const initMetrics = measureHeaderMetrics()
+const statusBar = ref(initMetrics.statusBar)
+const capsuleGap = ref(initMetrics.capsuleGap)
+const initStatusBar = () => {
+  const m = measureHeaderMetrics()
+  statusBar.value = m.statusBar
+  capsuleGap.value = m.capsuleGap
 }
 const recentInterviews = ref([])
 const hotPositions = ref([])
@@ -486,6 +520,21 @@ onPullDownRefresh(async () => {
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
+  position: relative;
+  /* v30：热区 72→88rpx(36pt→44pt)，**圆形按钮仍是 72rpx**。
+     齿轮是首页右上唯一的常驻入口（每个 tab 页都有），却只有 36pt。
+     这里不能直接加到 88 —— 顶栏高度是跟着状态栏走的，
+     圆钮涨到 88 会把 header 顶出一块、破坏与其他 tab 页顶栏的对齐。
+     所以用透明 ::after 把热区撑出去：伪元素属于本节点，点它等于点按钮，
+     视觉尺寸与顶栏布局一分不变。 */
+  &::after {
+    content: '';
+    position: absolute;
+    top: -8rpx;
+    bottom: -8rpx;
+    left: -8rpx;
+    right: -8rpx;
+  }
 }
 .header-settings:active { background: $bg-fill-strong; }
 .settings-icon { width: 36rpx; height: 36rpx; }
@@ -512,10 +561,20 @@ onPullDownRefresh(async () => {
     inset 0 0 0 1rpx rgba(255, 255, 255, 0.13),
     inset 0 2rpx 0 rgba(255, 255, 255, 0.30),
     0 24rpx 56rpx rgba(26, 26, 26, 0.32);
-  transition: transform $motion-fast $ease-out, box-shadow $motion-fast $ease-out;
+  /* v29：落影随之收浅，做出「压下去」的物理感；scale/opacity 交回全局
+     $press-*-strong 刻度（原先写死 0.985，与 token 漂了两轮）。 */
+  transition: opacity $motion-base $ease-out, transform $motion-base $ease-out,
+              box-shadow $motion-base $ease-out;
 }
+/* v29：按压幅度用 $press-*-strong 这组"大体量"刻度（0.85 / 0.985），
+   而不是行级的 0.72 / 0.975 —— 对一张占半屏的黑卡，行级值读作"界面顿了一下"。
+   写在本地 .hero-press 而不是靠两个 hover-class 并列：
+   **微信只保证 hover-class 绑定单个 class 名**（传 "a b" 在部分基础库上
+   整条失效，按压会毫无反应），且这也省掉一次样式解析。
+   我的页 hero 已改挂全局 .hover-press-strong，两边手感一致。 */
 .hero-press {
-  transform: scale(0.985);
+  opacity: $press-opacity-strong;
+  transform: scale($press-scale-strong);
   box-shadow:
     inset 0 0 0 1rpx rgba(255, 255, 255, 0.13),
     inset 0 2rpx 0 rgba(255, 255, 255, 0.30),
@@ -651,7 +710,12 @@ onPullDownRefresh(async () => {
   overflow: hidden;
   transition: transform $motion-fast $ease-out, box-shadow $motion-fast $ease-out;
 }
-.hero-cta:active { transform: scale(0.97); box-shadow: 0 6rpx 18rpx rgba(0, 0, 0, 0.28); }
+/* v29：scale 0.97 → $press-scale-strong。这颗白胶囊是黑卡上唯一的高对比实体，
+   体量接近按钮，原值比全站刻度更深，按下去会明显"缩一格"。 */
+.hero-cta:active {
+  transform: scale($press-scale-strong);
+  box-shadow: 0 6rpx 18rpx rgba(0, 0, 0, 0.28);
+}
 .hero-cta-icon { width: 30rpx; height: 30rpx; }
 .hero-cta-text { font-size: 30rpx; font-weight: 700; color: #1A1A1A; }
 /* CTA 箭头小圆点：黑底白箭头，与主按钮的"实心黑"语言呼应，
@@ -857,25 +921,35 @@ onPullDownRefresh(async () => {
 .sub-desc { font-size: 22rpx; color: #888888; font-weight: 500; }
 .sub-arrow { width: 17rpx; height: 17rpx; flex-shrink: 0; }
 /* ===== 区块通用 ===== */
-.section { margin-bottom: 28rpx; }
+/* v30：28 → 48rpx。本页 .section 只用于「热门岗位」与「最近面试」两个块，
+   所以这 28rpx 就是**两个栏目之间的实际间距** —— 而 uni.scss 的基座铁律
+   第 4 条写着「区块间距 ≥48rpx，宁可空不可挤」。首页是全站唯一破例的一处，
+   两个栏目挤在一起，与统计页/设置页/帮助页同样的两栏并置手感不一致。
+   注：.section 上方的 resume / sub-action 已各自带 margin-bottom，
+   它们的间距是另算的，不受这条影响。 */
+.section { margin-bottom: 48rpx; }
 .section-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 18rpx; padding: 0 4rpx; }
 .section-title-wrap { display: flex; align-items: center; gap: 14rpx; }
 /* 标题左侧小竖条：编辑式眉标，是"刊物栏目"的质感来源 */
 .section-title-mark { width: 8rpx; height: 28rpx; border-radius: 4rpx; background: #1A1A1A; flex-shrink: 0; }
-.section-title { font-size: 32rpx; font-weight: 800; color: #1A1A1A; letter-spacing: -0.5rpx; }
-/* 栏目编号：mono 小字、极淡，是"期刊栏目"的质感，不与标题抢重量 */
+.section-title { @include sec-heading; }
+/* 栏目编号：mono 小字、极淡，是"期刊栏目"的质感，不与标题抢重量。
+   v29 字重 600 → $weight-bold，与统计/设置/帮助/关于页的同角色编号对齐
+   （此前全站并存 600 / 700 / bold 三档，编号是栏目记号，不该比标题还轻）。 */
 .section-title-no {
-  font-family: $font-mono;
-  font-size: 20rpx;
-  font-weight: 600;
-  color: #C8C8C8;
-  letter-spacing: 1rpx;
+  @include mono-index;
   margin-left: 2rpx;
 }
 /* 区块「更多」入口：v28 由 `<text>岗位库 ›</text>` 改为 label + chevron 图标。
    箭头尺寸 13rpx 按"字符墨迹等高"标定（原 font-size 24rpx 下字符墨迹仅 8.6rpx，
    见 _tools/arrow_size_calibration.py）；图标与文字基线靠 align-items:center 对齐。 */
-.section-more { display: flex; align-items: center; gap: 6rpx; }
+.section-more {
+  display: flex;
+  align-items: center;
+  gap: 6rpx;
+  /* v29：两个「更多」入口补 hover-press，配套的 transition 也在这里 */
+  transition: opacity $motion-fast $ease-out, transform $motion-fast $ease-out;
+}
 .section-more-text { font-size: 24rpx; color: #888888; }
 .section-more-arrow { width: 13rpx; height: 13rpx; flex-shrink: 0; }
 
