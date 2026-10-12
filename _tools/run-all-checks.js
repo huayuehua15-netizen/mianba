@@ -75,6 +75,9 @@ const E2E = [
   '_tools/e2e_dangerous_paths.js',
   '_tools/e2e_voice_removal.js',
   '_tools/e2e_trend_null.js',
+  /* 练习时长口径：曾把"创建面试→点结束的墙钟时间"当作答时长，
+     14 场只有 3 个回答却统计出 25.4 小时。此测试造"挂机 3 小时"场景守住口径。 */
+  '_tools/e2e_practice_duration.js',
   'server/scripts/smokeReal.js'
 ]
 

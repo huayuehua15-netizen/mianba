@@ -85,7 +85,12 @@ const MEDAL_DEFS = [
   { id: 11, kind: 'minutes', target: 60 }
 ]
 
-const calcMedalMeta = (interviews, reports) => {
+const calcMedalMeta = (interviews, reports, practiceSecondsOf) => {
+  /* practiceSecondsOf：单场真实作答秒数（由 getStats 计算后注入）。
+     缺省回落 duration_seconds —— 保持函数被独立调用时也安全。 */
+  const secondsOf = typeof practiceSecondsOf === 'function'
+    ? practiceSecondsOf
+    : (i) => i.duration_seconds || 0
   /* 勋章口径与 getStats 同源，但**按勋章各自对应的指标取口径**（见下方 avgNow/dimsNow 注释）。 */
   const validReports = countableReports(reports)
   // 面试按时间升序排，早数据可能缺 started_at，用 ObjectId 内置时间戳兜底
@@ -93,7 +98,7 @@ const calcMedalMeta = (interviews, reports) => {
   // 会导致「第 N 场达成日期 / 答题量 / 时长」类勋章的达成日期算错。
   const interviewTime = (i) => i.started_at || (i._id && typeof i._id.getTimestamp === 'function' ? i._id.getTimestamp() : null)
   const sortedInterviews = interviews
-    .map(i => ({ t: interviewTime(i), rounds: i.completed_rounds || 0, seconds: i.duration_seconds || 0 }))
+    .map(i => ({ t: interviewTime(i), rounds: i.completed_rounds || 0, seconds: secondsOf(i) }))
     .filter(x => x.t)
     .sort((a, b) => a.t - b.t)
 
@@ -105,7 +110,7 @@ const calcMedalMeta = (interviews, reports) => {
     .sort((a, b) => a.t - b.t)
 
   // 场次类：第 N 场完成的那天。作答量同理，用 completed_rounds 前缀和。
-  // 时长类同理，用 duration_seconds 前缀和（target 是分钟）。
+  // 时长类同理，用 secondsOf（真实作答秒数）前缀和（target 是分钟）。
   let accQuestions = 0
   let accSeconds = 0
   const interviewHits = {} // target -> 达成日期
@@ -183,7 +188,7 @@ const calcMedalMeta = (interviews, reports) => {
   const totalInterviews = interviews.length
   const streakNow = calcStreak(new Set(dayKeys))
   const totalQuestions = interviews.reduce((s, i) => s + (i.completed_rounds || 0), 0)
-  const totalMinutes = interviews.reduce((s, i) => s + (i.duration_seconds || 0), 0) / 60
+  const totalMinutes = interviews.reduce((s, i) => s + secondsOf(i), 0) / 60
   /* 勋章口径原则：**每枚勋章的进度必须与页面上挨着它的那个数字一致**。
      · 「平均分 85+」挨着统计页的平均分 → 用 scoreOf（未作答按 0 参与），
        否则用户看到「平均分 5.4」而勋章说「进度 90%」，会以为坏了。
@@ -249,6 +254,46 @@ exports.getStats = async (req, res, next) => {
       ScoreReport.find({ user_id: userId }).lean()
     ])
 
+    /* ⚠️ 2026-10-12 时长口径修复：真实「作答时长」必须从 InterviewRound 汇总，
+       不能用 Interview.duration_seconds（见下方 practiceSecondsOf 的完整说明）。
+
+       ⚠️ 字段陷阱（我第一版就踩了，务必注意）：
+       **InterviewRound 模型里没有 user_id 字段**（见 models/InterviewRound.js），
+       它只通过 `interview_id` 关联到 Interview。所以
+         `$match: { user_id: ... }` 永远匹配不到任何文档 → 聚合返回空数组
+         → 静默回落到旧的 duration_seconds → 看起来"修复没生效"。
+       （实测：原生日志里 `user_id` 是 undefined。）
+       正确做法：用上面已查到的 interviews 的 _id 列表做 `$in` 匹配。 */
+    const interviewIds = interviews.map(i => i._id).filter(Boolean)
+    const answerAgg = interviewIds.length
+      ? await InterviewRound.aggregate([
+          { $match: { interview_id: { $in: interviewIds } } },
+          { $group: { _id: '$interview_id', seconds: { $sum: { $ifNull: ['$answer_duration_seconds', 0] } } } }
+        ])
+      : []
+
+    /* 每场面试的**真实作答秒数**（逐题 answer_duration_seconds 之和）。
+       为什么要换掉 Interview.duration_seconds：
+         旧值 = `Date.now() - started_at`，语义是「从**创建面试**到点结束的墙钟时间」。
+         它把挂机、切后台、甚至隔夜再回来点「结束」全都算进去 ——
+         实测案例：14 场只有 3 个回答轮次却统计出 25.4 小时"练习时长"
+         （平均每场 1.8 小时），数字明显失真，用户一眼看出不对。
+         而 answer_duration_seconds 是前端 startTimer() 逐题计的：
+         每道新题（含追问）重置计时，提交时把真实作答秒数传上来 ——
+         这才是「答题时长」，也正是用户对这个数字的预期。
+       兜底：极老的数据可能没有轮次记录，此时回落到 duration_seconds（好过显示 0）。 */
+    const answerSecondsByInterview = new Map(
+      (answerAgg || []).map(r => [String(r._id), r.seconds || 0])
+    )
+    /* 单场真实作答秒数：优先逐题汇总；没有轮次记录时回落旧字段。
+       抽成函数是为了 total / 热力图 / 明细三处**同源** ——
+       三处口径不一致会出现「总时长 25 小时但明细加起来 3 小时」这种自相矛盾。 */
+    const practiceSecondsOf = (itv) => {
+      const fromRounds = answerSecondsByInterview.get(String(itv._id))
+      if (fromRounds && fromRounds > 0) return fromRounds
+      return itv.duration_seconds || 0
+    }
+
     /* 统计口径统一在 utils/reportScoring.js（含完整决策来龙去脉），此处只做调用：
        · 平均分：未作答的场次按 **0 分** 计入（诚实 + 防止靠不答刷分）
        · 雷达：只统计真正评估过的（「没测过」不该说成「能力很低」）
@@ -260,7 +305,7 @@ exports.getStats = async (req, res, next) => {
     const scoreReports = countableReports(reports)
 
     const totalInterviews = interviews.length
-    const totalPracticeMinutes = interviews.reduce((sum, i) => sum + (i.duration_seconds || 0), 0) / 60
+    const totalPracticeMinutes = interviews.reduce((sum, i) => sum + practiceSecondsOf(i), 0) / 60
     const totalQuestions = interviews.reduce((sum, i) => sum + (i.completed_rounds || 0), 0)
     const avgResult = averageScoreOf(reports)
     const averageScore = avgResult.value
@@ -353,7 +398,12 @@ exports.getStats = async (req, res, next) => {
       const shifted = new Date(t.getTime() + TZ_OFFSET_MS)
       entry.sessions.push({
         time: `${pad2(shifted.getUTCHours())}:${pad2(shifted.getUTCMinutes())}`,
-        minutes: Math.round((i.duration_seconds || 0) / 60),
+        /* ⚠️ 与 total_practice_minutes 必须**同源**（都用 practiceSecondsOf）。
+            旧实现这里直接读 i.duration_seconds（墙钟跨度），
+            而总数若改用作答时长，两者就会打架：
+            「总时长 3 小时」但点开某天明细加起来 25 小时 —— 自相矛盾。
+            取整到分钟：不足 1 分钟时前端按「不足 1 分钟」显示（不凑数）。 */
+        minutes: Math.round(practiceSecondsOf(i) / 60),
         position: i.position_name || '',
         // 面试 id：点选当日明细后可跳转该场面试详情（历史详情页入参为 id）。
         // 早期客户端不读这个字段，无兼容风险；旧数据缺 _id 时给空串，前端视为不可点。
@@ -387,7 +437,10 @@ exports.getStats = async (req, res, next) => {
       heatmap_range: heatmapRange,
       // 各勋章的解锁状态 / 达成日期 / 进度（驱动勋章墙与详情弹层）。
       // 达成日期由 interviews/reports 历史时间戳推算，不需要额外存表。
-      medal_meta: calcMedalMeta(interviews, reports)
+      // ⚠️ 传入 practiceSecondsOf：勋章里的「练习时长」类指标必须与
+      //    total_practice_minutes 同源（都用作答时长），否则同一屏里
+      //    「总时长」与「时长勋章进度」会互相矛盾。
+      medal_meta: calcMedalMeta(interviews, reports, practiceSecondsOf)
     }))
   } catch (err) {
     next(err)
