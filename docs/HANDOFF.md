@@ -1,5 +1,50 @@
 # 面霸AI — 开发交接文档
 
+> ## 🆕 第七批（2026-10-12 下午）—— 上线前自检收尾 + 提交审核
+>
+> **状态**：代码层面已具备提交审核条件。41 项自动化检查全绿（含真实上游）。
+>
+> ### 本批修的问题（按用户实锤顺序）
+>
+> | # | 问题 | 根因 | 修复位置 |
+> |---|---|---|---|
+> | 1 | **日历格子被纵向拉长十几倍** | v31 用 `padding-top:100%` 撑高，而百分比 padding 相对**包含块宽度**（整行≈542rpx）解析，不是格子自身 | 回退到 `7fe1da5` 参数：`flex:1` + `height:40rpx`。新增 `_tools/check_calendar_geometry.js` |
+> | 2 | **练习时长显示 25 小时** | ① 用 `Interview.duration_seconds`（=创建到点结束的**墙钟时间**，含挂机）② 回退逻辑把 89444 秒的脏值捡回来 ③ 计时器被 `timer_enabled` 门控（默认 false）→ 作答秒数根本没记录 | 改用 `InterviewRound.answer_duration_seconds` 汇总；**绝不回落旧字段**；计时永远跑、仅显示受开关控制。新增 `_tools/e2e_practice_duration.js` |
+> | 3 | **趋势图俯冲到 0** | 把"AI 没评出分"画成 0 分 | 后端该天返回 `null`（折线断开）；前端 `bestRecent` 不再把 null 变 0 |
+> | 4 | **勋章详情关闭无动画** | `v-if` 直接移除 DOM，没有退场载体 | 移植 `day-detail-sheet` 的自管挂载（mounted/active），入改 transition 驱动。新增 `_tools/check_nav_transitions.js` |
+> | 5 | **分享海报闪烁** | `<image mode="widthFix">` 解码前**高度为 0**，占位块提前撤掉 → 面板塌陷再撑开 | 占位块常在（撑高度）+ 图片绝对定位 + `onLoad` 后才淡入；揭晓动画对齐报告页 `gradeLand` |
+> | 6 | **快速练习未登录报错** | 该页**完全没有登录判断**，直接请求 → 401 → 显示"网络波动" | 补 `needLogin` 门禁 + 登录引导卡（复用统计页同款做法） |
+> | 7 | **配额次日不刷新** | 只在 `onMounted` 拉一次，而页面实例常驻 | 补 `onShow` 重拉（与全站另外 6 页同惯例） |
+> | 8 | **登录页无协议提示** | 协议只藏在设置页 | 登录按钮下方加可点链接的同意提示 |
+>
+> ### 关键教训（务必读，避免重犯）
+>
+> - **开发者工具的渲染结果不能当验收依据**。曾因模拟器里看到"跳转闪现"，
+>   连试 5 种方案无效后把 v31 的转场设计全删了 —— 用户真机实测**根本不闪**。
+>   工具是 Chromium 模拟层，真机是原生渲染层 + 微信合成器；canvas/video/input
+>   在工具里被降级为普通 DOM。**涉及原生组件/转场/合成的改动一律真机验收。**
+> - **改断言去迁就实现 = 把守卫变成帮凶**。日历那个 bug 就是我把两个守卫改成
+>   接受错误写法后"全绿"的。
+> - **`InterviewRound` 模型没有 `user_id` 字段**（只通过 `interview_id` 关联）。
+>   第一版时长聚合写 `$match:{user_id}` → 永远匹配不到 → 静默回落 → 看起来"修复没生效"。
+> - **微信小程序不支持 `animationType`**（uni-app 文档：「本API仅App支持」）。
+>   `utils/nav.js` 里那套转场预设在小程序端**从未生效**，保留是为了将来发 App 端。
+>
+> ### 本批新增的工具与守卫
+>
+> - `_tools/run-all-checks.js` —— 总入口，41 项（`--with-real` 加真实上游）
+> - `_tools/check_calendar_geometry.js` —— 日历格几何（禁止百分比撑高、宽高同源）
+> - `_tools/check_nav_transitions.js` —— 转场设计存在性（含反向自测）
+> - `_tools/e2e_practice_duration.js` / `e2e_trend_null.js` / `e2e_voice_removal.js`
+> - `_preview/` 视觉沙箱已接入套件（17 作业，真编译 + 真 SSR）
+>
+> ### 环境事实
+>
+> - 后端已部署：`python scripts/deploy-backend.py`（58 文件，docker cp + 重启 + 健康检查）
+> - 生产：`https://api.ddntqts.cn`（已备案 + HTTPS，**域名与备案早已配好**）
+> - 产物：`client/dist/build/mp-weixin/`（**不是** `dist/dev`，后者已停更）
+> - 提交审核前自检清单：`docs/提交审核前自检清单-2026-10-12.md`
+
 > ## 🆕 第五批（2026-10-11 20:40）—— 岗位扩充 / 每日限次 / 语音过载降级
 >
 > 用户需求四条：语音并发兜底、每日 10 次限额、岗位库+题库扩充、前端设计优化。
