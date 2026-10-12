@@ -41,16 +41,14 @@ onLaunch(async () => {
     } catch (e) {}
     if (envVersion === 'release' && typeof uni.getUpdateManager === 'function') {
       const um = uni.getUpdateManager()
-      // 有新版本且下载完成：静默记录，等用户下次冷启动自动生效。
-      // 不弹窗 —— 启动瞬间的弹窗打断感很强，且用户往往选"稍后"，
-      // 反而推迟更新。设置页仍保留手动检查 + 弹窗确认的路径。
-      um.onUpdateReady(() => {
-        console.log('[update] 新版本已下载，下次启动自动生效')
-      })
+      /* 有新版本且下载完成：静默等待用户下次冷启动自动生效。
+         不弹窗 —— 启动瞬间的弹窗打断感很强，且用户往往选"稍后"，反而推迟更新。
+         设置页仍保留手动检查 + 弹窗确认的路径。
+         ⚠️ 这里**不写 console.log**：本项目规范要求提交前无调试输出，
+             且自动更新是后台行为，用户与审核都无需看到日志。 */
+      um.onUpdateReady(() => {})
       // 下载失败不打扰用户：微信会在下次启动重试
-      um.onUpdateFailed(() => {
-        console.log('[update] 新版本下载失败，下次启动将重试')
-      })
+      um.onUpdateFailed(() => {})
     }
   } catch (e) {
     // 更新检查失败绝不能影响启动流程

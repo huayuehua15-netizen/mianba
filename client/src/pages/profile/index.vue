@@ -186,6 +186,17 @@
       <view class="main-btn" hover-class="hover-press-strong" @click="onMainAction">
         <text class="main-btn-text">{{ userStore.isLoggedIn ? '开始今日练习' : '登录' }}</text>
       </view>
+      <!-- ⚠️ 2026-10-12 审核合规补：登录按钮下方必须有协议同意提示。
+           微信审核对「收集用户信息」的核心要求是**用户知情且主动同意**。
+           此前协议只藏在设置页里，登录入口完全没有提示 —— 这是最常见的驳回点之一
+           （"未向用户明示收集使用规则即获取用户信息"）。
+           文案用行业标准表述，并把两个协议做成可点链接（可点开阅读，非装饰文字）。 -->
+      <view class="login-agree" v-if="!userStore.isLoggedIn">
+        <text class="login-agree-text">登录即代表你已阅读并同意</text>
+        <text class="login-agree-link" @click.stop="goAgreementPage">《用户协议》</text>
+        <text class="login-agree-text">与</text>
+        <text class="login-agree-link" @click.stop="goPrivacyPage">《隐私政策》</text>
+      </view>
     </view>
 
     <!-- ===== 列表：原来散落的「快捷入口」图标块与设置列表合并成一张卡 =====
@@ -495,6 +506,10 @@ const goPositions = () => uni.navigateTo({ url: '/pages/positions/index' })
 const goSettings = () => uni.navigateTo({ url: '/pages/settings/index' })
 const goHelp = () => uni.navigateTo({ url: '/pages/help/index' })
 const goAbout = () => uni.navigateTo({ url: '/pages/about/index' })
+/* 登录按钮下方的协议链接（审核合规，见模板 .login-agree 注释）。
+   用 navigateTo 而非 switchTab —— 二者都是普通页面，可正常返回。 */
+const goAgreementPage = () => uni.navigateTo({ url: '/pages/agreement/index' })
+const goPrivacyPage = () => uni.navigateTo({ url: '/pages/privacy/index' })
 
 // 退出登录 → 自研确认弹层（light 变体 + 黑色确认键）。
 // v25：原生 showModal → confirm-sheet。
@@ -1099,6 +1114,32 @@ page::before { display: none !important; }
  * 纯黑实底 + 顶部内亮边（受光面）+ 大落影，比一块扁平黑色多出「切削感」。 */
 .main-action {
   margin-bottom: 44rpx;
+}
+/* ===== 登录同意提示（2026-10-12 审核合规）=====
+ * 字号 22rpx（与全站脚注同阶）、$text-3 灰 —— 可见但不喧宾夺主。
+ * 链接用 $text-1 深色 + 无下划线（小程序对 text-decoration 支持不稳，
+ * 用颜色对比区分可点性，这也与全站"深色即可点"的语义一致）。
+ * 行高 1.6 + flex-wrap：窄屏上文本会折行而不是溢出。 */
+.login-agree {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  margin-top: 20rpx;
+  padding: 0 8rpx;
+}
+.login-agree-text {
+  font-size: 22rpx;
+  line-height: 1.6;
+  color: $text-3;
+}
+.login-agree-link {
+  font-size: 22rpx;
+  line-height: 1.6;
+  color: $text-1;
+  font-weight: $weight-medium;
+  /* 点击热区：文字本身只有 22rpx 高，补上下内边距到可点尺寸 */
+  padding: 8rpx 2rpx;
 }
 .main-btn {
   transition: opacity $motion-fast $ease-out, transform $motion-fast $ease-out, box-shadow $motion-fast $ease-out;
