@@ -84,6 +84,9 @@ const E2E = [
   /* 出题提速：曾因"无岗位名就跳过题库分支"导致每次必走 AI（900~17900ms）。
      此测试断言无岗位名也能命中题库（毫秒级），且题库为空时仍能兜底。 */
   '_tools/e2e_question_speed.js',
+  /* 每日额度跨天重置：曾只在 onMounted 拉一次，而页面实例常驻 → 第二天不刷新。
+     用"注入 now"做时间穿越验证（含北京时间 0-8 点不能被算成前一天的时区边界）。 */
+  '_tools/e2e_daily_quota_reset.js',
   'server/scripts/smokeReal.js'
 ]
 
