@@ -14,10 +14,18 @@ let mainClient = null
 // 备选模型客户端
 let backupClient = null
 
-// 大模型调用超时（毫秒）。无超时会导致：AI 服务无响应时接口无限挂起，
-// 违反开发文档 §3.1（AI 提问响应 ≤3s）与 §3.4（可用性降级）要求。
-// 流式响应等"首字"在网络建立后即有数据，chunk 间不重置超时，
-// 因此流式场景同样适用固定超时。
+/* 大模型调用超时（毫秒）。无超时会导致：AI 服务无响应时接口无限挂起，
+   违反开发文档 §3.1（AI 提问响应 ≤3s）与 §3.4（可用性降级）要求。
+   流式响应等"首字"在网络建立后即有数据，chunk 间不重置超时，
+   因此流式场景同样适用固定超时。
+
+   ⚠️ 2026-10-12 改为「默认值 + 可按调用覆盖」：
+   实测上游延迟波动极大（同一 prompt 1.7s ~ 17.9s）。对**首题**这种
+   "内容本就可预期、用户正在全屏 loading 干等"的调用，60s 上限过宽 ——
+   万一上游抖动，用户会在 loading 页等到 60s（主模型失败再切备选则是 120s）。
+   允许调用方传更短的 timeoutMs（见 generateFirstQuestion），超时后走它自己的
+   兜底开场题，用户几乎无感。其余调用（流式答题、报告生成）仍用默认 60s ——
+   那些场景内容不可预期，等久一点也好过拿到兜底文案。 */
 const AI_TIMEOUT_MS = 60000
 
 const initClients = () => {
@@ -43,6 +51,10 @@ const initClients = () => {
 const callChat = async (messages, options = {}) => {
   initClients()
   const { temperature = 0.7, maxTokens = 2000, stream = false, onChunk } = options
+  /* 单次调用可覆盖超时（见 AI_TIMEOUT_MS 上方说明）。
+     兜底再乘 2：主模型 + 备选模型各等一次，总时长不应超过 timeoutMs 的两倍预算，
+     否则"缩短超时"就失去意义。 */
+  const perCallTimeout = Number(options.timeoutMs) > 0 ? Number(options.timeoutMs) : AI_TIMEOUT_MS
 
   // 未配置 API key：立即抛错，由调用方走兜底流程（不等待网络超时）
   if (!config.ai.apiKey) {
@@ -57,7 +69,7 @@ const callChat = async (messages, options = {}) => {
       temperature,
       max_tokens: maxTokens,
       stream,
-      timeout: AI_TIMEOUT_MS
+      timeout: perCallTimeout
     })
   }
 
@@ -176,7 +188,16 @@ const generateFirstQuestion = async (params) => {
   const prompt = firstQuestionPrompt({ position_name, interview_type, difficulty, total_rounds, interviewer_persona, question_sample })
   let content
   try {
-    content = await callChat([{ role: 'user', content: prompt }], { temperature: 0.7 })
+    /* ⚠️ 2026-10-12 提速：首题单独设 8s 超时（默认 60s）。
+       为什么可以这么短：
+         · 首题内容**本就可预期**（固定是「自我介绍」开场，题库样本已在 prompt 里锚定），
+           AI 只是把人设/难度/开场白组织得更自然 —— 拿不到润色版也不影响面试成立。
+         · 用户此刻在**全屏 loading 页干等**（"AI 面试官正在入场"），
+           实测上游延迟波动 1.7s~17.9s，长尾那几次就是"某些岗位进去特别慢"的来源。
+         · 超时后走下方已有的兜底开场题（中性、合规、可直接开面），用户几乎无感。
+       为什么不改全局：流式答题、报告生成的内容**不可预期**，等久一点也好过拿兜底文案，
+       那些路径仍用默认 60s。 */
+    content = await callChat([{ role: 'user', content: prompt }], { temperature: 0.7, timeoutMs: 8000 })
   } catch (e) {
     logger.warn(`首题生成 AI 调用失败，使用兜底开场题: ${e.message}`)
     return {
@@ -438,7 +459,11 @@ const generatePracticeQuestion = async ({ position_name = '', question_type = '�
 
   let content
   try {
-    content = await callChat([{ role: 'user', content: prompt }], { temperature: 0.8, maxTokens: 500 })
+    /* 与首题同理（2026-10-12）：快速练习的"换一题"用户是在页面上等结果，
+       且题目短（≤80 字）、内容可预期，给 8s 上限；超时走兜底。
+       注意：本函数现在已是**极少数路径**——practiceController 已改为
+       优先从 2078 道题库取题（无岗位名也能取），只有题库为空才会到这里。 */
+    content = await callChat([{ role: 'user', content: prompt }], { temperature: 0.8, maxTokens: 500, timeoutMs: 8000 })
   } catch (e) {
     logger.warn(`练习题生成 AI 调用失败，使用兜底题目: ${e.message}`)
     return {

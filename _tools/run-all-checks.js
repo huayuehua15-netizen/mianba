@@ -81,6 +81,9 @@ const E2E = [
   /* 练习时长口径：曾把"创建面试→点结束的墙钟时间"当作答时长，
      14 场只有 3 个回答却统计出 25.4 小时。此测试造"挂机 3 小时"场景守住口径。 */
   '_tools/e2e_practice_duration.js',
+  /* 出题提速：曾因"无岗位名就跳过题库分支"导致每次必走 AI（900~17900ms）。
+     此测试断言无岗位名也能命中题库（毫秒级），且题库为空时仍能兜底。 */
+  '_tools/e2e_question_speed.js',
   'server/scripts/smokeReal.js'
 ]
 
