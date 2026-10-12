@@ -26,8 +26,25 @@
       :src="posterImage"
       mode="widthFix"
     />
+    <!-- 生成中占位：复用全站 loading 语言（IP 吉祥物 + 三点跳动），
+         而不是干巴巴一行"正在生成海报…"。
+         ⚠️ 2026-10-12：用户反馈"刚点击后一片空白还在生产中，然后内容突然出现，
+         看起来像闪了一下"。根因就是这段时间只有一行小字、视觉上是"空"的，
+         海报图片一出现就形成"跳变"。现在给足视觉重量，并把图片做成淡入，
+         生成完成的瞬间是"平滑过渡"而非"跳出来"。 -->
     <view v-else class="poster-placeholder">
-      <text class="poster-placeholder-text">{{ exportFailed ? '海报生成失败，请关闭后重试' : '正在生成海报…' }}</text>
+      <template v-if="!exportFailed">
+        <image class="poster-loading-mascot" src="/static/ip_mianba_smile.png" mode="aspectFit" />
+        <view class="poster-loading-dots">
+          <view class="poster-loading-dot"></view>
+          <view class="poster-loading-dot"></view>
+          <view class="poster-loading-dot"></view>
+        </view>
+        <text class="poster-placeholder-text">正在生成海报…</text>
+      </template>
+      <template v-else>
+        <text class="poster-placeholder-text">海报生成失败，请关闭后重试</text>
+      </template>
     </view>
 
     <view class="poster-actions">
@@ -506,19 +523,63 @@ const saveToAlbum = async () => {
   width: 100%;
   border-radius: 16rpx;
   box-shadow: 0 4rpx 24rpx rgba(26, 26, 26, 0.08);
+  /* ⚠️ 2026-10-12：图片淡入，避免"生成完成的瞬间跳出来"。
+     这就是用户说的"内容突然出现，看起来像闪了一下"——
+     loading 有视觉重量 + 结果淡入，观感就是平滑过渡而非跳变。
+     注意：这是普通 <image>（非原生组件），做 opacity 动画是安全的；
+     会跟父级动画冲突的是 canvas 那种原生组件（已单独处理）。 */
+  animation: posterImgIn 0.28s ease-out both;
+}
+@keyframes posterImgIn {
+  from { opacity: 0; transform: translateY(8rpx); }
+  to   { opacity: 1; transform: translateY(0); }
 }
 .poster-placeholder {
   /* 高度 = 图片等比高度（300×560 = 600×1120rpx），生成完成前后布局不跳动；
-     不透明灰底盖住下层的绘制画布，生成期间用户只看到占位文案 */
+     不透明灰底盖住下层的绘制画布，生成期间用户只看到 loading。
+     2026-10-12：改为纵向排列（吉祥物 + 三点 + 文案），
+     原先是纯居中一行字，视觉上等于"空白"，图片出现时观感是"跳变/闪"。 */
   position: relative;
   z-index: 1;
   width: 100%;
   height: 1120rpx;
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
+  gap: 20rpx;
   background: #FAFAFA;
   border-radius: 16rpx;
+}
+/* 复用全站 loading 语言（与 loading-overlay 同源的 IP + 三点跳动） */
+.poster-loading-mascot {
+  width: 96rpx;
+  height: 96rpx;
+  animation: posterFloat 2.4s ease-in-out infinite;
+}
+@keyframes posterFloat {
+  0%, 100% { transform: translateY(0); }
+  50%      { transform: translateY(-8rpx); }
+}
+.poster-loading-dots {
+  display: flex;
+  align-items: center;
+  gap: 10rpx;
+}
+.poster-loading-dot {
+  width: 10rpx;
+  height: 10rpx;
+  border-radius: 50%;
+  background: $ink;
+  opacity: 0.25;
+  animation: posterDot 1.4s infinite ease-in-out both;
+}
+.poster-loading-dot:nth-child(1) { animation-delay: -0.32s; }
+.poster-loading-dot:nth-child(2) { animation-delay: -0.16s; }
+.poster-loading-dot:nth-child(3) { animation-delay: 0s; }
+@keyframes posterDot {
+  0%, 80%, 100% { opacity: 0.25; transform: scale(0.8); }
+  40%           { opacity: 1;    transform: scale(1); }
 }
 .poster-placeholder-text {
   font-size: 24rpx;
