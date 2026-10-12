@@ -9,6 +9,20 @@
       </view>
     </view>
 
+    <!-- 未登录：给明确的登录引导，而不是让请求去打 401 报错（2026-10-12）
+         此前本页**完全没有登录判断**：未登录进来直接请求出题接口 → 401 →
+         落到「题目没拿到 / 可能是网络波动」的错误态。用户看到的是"报错"，
+         但真实原因只是没登录 —— 文案在说谎，且没给出正确出口。
+         现在按全站既有做法（stats/index.vue、index/index.vue 同款）：
+         显式登录引导 + 微信一键登录按钮。 -->
+    <view v-if="needLogin && !userStore.isLoggedIn" class="login-guide">
+      <image class="lg-mascot" src="/static/ip_mianba_smile.png" mode="aspectFit" />
+      <text class="lg-title">登录后即可开始练习</text>
+      <text class="lg-sub">快速练习需要登录才能出题与保存点评记录</text>
+      <view class="lg-btn" hover-class="hover-press" @click="onLogin">微信一键登录</view>
+    </view>
+
+    <template v-else>
     <!-- 题目卡：深色材质。题目是本页唯一的主角，黑卡承载，
          和统计页/个人页的深色锚点同一语言 -->
     <view class="question-card" v-if="question">
@@ -119,6 +133,7 @@
     <view class="ai-disclaimer" v-if="result">
       <text>AI 点评由大模型生成，仅供学习参考</text>
     </view>
+    </template>
   </view>
 </template>
 
@@ -153,6 +168,25 @@ const questionFailed = ref(false)
 let loadInFlight = false
 
 const voiceAvailable = ref(false)
+/* 未登录引导（2026-10-12）：本页此前无登录判断，未登录进来直接请求 → 401 →
+   显示"题目没拿到 / 可能是网络波动"，文案在说谎且没有正确出口。
+   现在先判登录态：未登录就展示登录引导，不发任何需要鉴权的请求。 */
+const needLogin = ref(false)
+
+/* 登录：复用全站做法（stats/index.vue:260 同款）。
+   登录成功后重新出题，用户无需手动返回再进。 */
+const onLogin = () => {
+  if (userStore.isLoggedIn) { needLogin.value = false; loadQuestion(); return }
+  uni.showLoading({ title: '登录中...', mask: true })
+  userStore.wxLogin(true)
+    .then(() => {
+      needLogin.value = false
+      loadQuestion()
+    })
+    .catch(() => uni.showToast({ title: '登录失败，请重试', icon: 'none' }))
+    .finally(() => uni.hideLoading())
+}
+
 const onVoiceError = (e) => {
   uni.showToast({ title: e?.errMsg || '语音识别不可用，请使用文字输入', icon: 'none' })
 }
@@ -179,6 +213,16 @@ const loadQuestion = async () => {
   if (loadInFlight) return
   loadInFlight = true
   try {
+    /* ⚠️ 2026-10-12：未登录时不发请求。
+       本页出题接口需要鉴权，未登录请求必然 401，然后落到 catch 显示
+       "获取题目失败，请重试" —— 用户看到的是网络错误，真实原因却是没登录。
+       先判登录态并展示引导，把"错误的报错"变成"正确的引导"。 */
+    if (!userStore.isLoggedIn) {
+      needLogin.value = true
+      questionFailed.value = false
+      return
+    }
+    needLogin.value = false
     questionLoading.value = true
     questionFailed.value = false
     const res = await getPracticeQuestion({
@@ -310,6 +354,62 @@ onMounted(initVoice)
   box-shadow: $ink-edge, 0 16rpx 40rpx rgba(26, 26, 26, 0.26);
 }
 /* 出题失败态：与题目卡同高（min-height 对齐卡片量级），避免布局塌陷成一行字 */
+/* ===== 未登录引导（2026-10-12）=====
+ * 复用全站语言：IP 吉祥物 + 标题/说明两级文案 + 黑材质主按钮。
+ * 卡片容器与 .question-error 同源（同圆角/同边距/同浅底），
+ * 让"未登录"和"出题失败"在视觉上属于同一类"需要用户处理"的状态。 */
+.login-guide {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 560rpx;
+  padding: 60rpx 40rpx;
+  margin-bottom: 24rpx;
+  border-radius: $radius-xl;
+  background: $bg-muted;
+  border: 1rpx solid $border-glass;
+}
+.lg-mascot {
+  width: 140rpx;
+  height: 140rpx;
+  margin-bottom: 28rpx;
+  animation: lgFloat 2.4s ease-in-out infinite;
+}
+@keyframes lgFloat {
+  0%, 100% { transform: translateY(0); }
+  50%      { transform: translateY(-10rpx); }
+}
+.lg-title {
+  font-size: 32rpx;
+  font-weight: $weight-bold;
+  color: $text-1;
+  letter-spacing: 0.2rpx;
+}
+.lg-sub {
+  margin-top: 12rpx;
+  font-size: 24rpx;
+  line-height: 1.6;
+  color: $text-3;
+  text-align: center;
+}
+.lg-btn {
+  margin-top: 40rpx;
+  height: 88rpx;
+  padding: 0 56rpx;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: $radius-btn;
+  /* 与首页/提交按钮同源的黑材质（渐变受光面 + 内亮边 + 落影） */
+  background-image: $ink-gradient;
+  box-shadow: $ink-edge, 0 10rpx 24rpx rgba(26, 26, 26, 0.30);
+  color: #FFFFFF;
+  font-size: 30rpx;
+  font-weight: $weight-bold;
+  transition: opacity $motion-fast $ease-out, transform $motion-fast $ease-out;
+}
+
 .question-error {
   display: flex;
   flex-direction: column;

@@ -19,6 +19,43 @@ onLaunch(async () => {
   // 若用户未授权会统一弹窗（配合 manifest 的 __usePrivacyCheck__: true）
   registerPrivacyInterceptor()
 
+  /* ===== 启动时自动检查更新（2026-10-12 新增）=====
+   * 为什么必须有这个（而不是只靠设置页那个手动按钮）：
+   *   微信小程序的更新机制是「启动时静默检查 → 下载新包 → **下次冷启动生效**」。
+   *   如果代码里不注册 onUpdateReady，用户可能长期停留在旧版本 ——
+   *   而手动点「检查更新」只有在"小程序一直没被杀掉（热启动）"时才查得到，
+   *   刚冷启动完点往往查不到（微信尚未同步）。所以**自动检查才是主路径**。
+   *
+   * 体验设计：这里**不弹窗打断**（用户刚打开小程序，弹"发现新版本"很烦），
+   *   只做静默下载 + 标记；真正的"是否重启"询问交给设置页的手动入口。
+   *   若确实需要强制更新，微信会在下次冷启动自动应用新包。
+   *
+   * 只在正式版启用：开发版/体验版每次重新编译都被视为新版本，
+   *   会在调试时反复触发 applyUpdate 导致页面重启、影响调试
+   *   （设置页 checkUpdate 里有同样的判断，原因一致）。 */
+  try {
+    let envVersion = ''
+    try {
+      const account = uni.getAccountInfoSync()
+      envVersion = (account && account.miniProgram && account.miniProgram.envVersion) || ''
+    } catch (e) {}
+    if (envVersion === 'release' && typeof uni.getUpdateManager === 'function') {
+      const um = uni.getUpdateManager()
+      // 有新版本且下载完成：静默记录，等用户下次冷启动自动生效。
+      // 不弹窗 —— 启动瞬间的弹窗打断感很强，且用户往往选"稍后"，
+      // 反而推迟更新。设置页仍保留手动检查 + 弹窗确认的路径。
+      um.onUpdateReady(() => {
+        console.log('[update] 新版本已下载，下次启动自动生效')
+      })
+      // 下载失败不打扰用户：微信会在下次启动重试
+      um.onUpdateFailed(() => {
+        console.log('[update] 新版本下载失败，下次启动将重试')
+      })
+    }
+  } catch (e) {
+    // 更新检查失败绝不能影响启动流程
+  }
+
   // 登录态自愈：任何接口 401 时（token 过期/被顶号），除了清 storage，
   // 还要清掉 store 内存里的 token，否则 isLoggedIn 一直为 true、wxLogin 也放行不了重新登录。
   // 关键：走 clearSession 而非 logout——logout 会写「已退出」标记，把「token 过期」
