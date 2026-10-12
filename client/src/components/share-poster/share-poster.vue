@@ -20,31 +20,46 @@
       ></canvas>
     </view>
 
-    <image
-      v-if="posterImage"
-      class="poster-img"
-      :src="posterImage"
-      mode="widthFix"
-    />
-    <!-- 生成中占位：复用全站 loading 语言（IP 吉祥物 + 三点跳动），
-         而不是干巴巴一行"正在生成海报…"。
-         ⚠️ 2026-10-12：用户反馈"刚点击后一片空白还在生产中，然后内容突然出现，
-         看起来像闪了一下"。根因就是这段时间只有一行小字、视觉上是"空"的，
-         海报图片一出现就形成"跳变"。现在给足视觉重量，并把图片做成淡入，
-         生成完成的瞬间是"平滑过渡"而非"跳出来"。 -->
-    <view v-else class="poster-placeholder">
-      <template v-if="!exportFailed">
-        <image class="poster-loading-mascot" src="/static/ip_mianba_smile.png" mode="aspectFit" />
-        <view class="poster-loading-dots">
-          <view class="poster-loading-dot"></view>
-          <view class="poster-loading-dot"></view>
-          <view class="poster-loading-dot"></view>
-        </view>
-        <text class="poster-placeholder-text">正在生成海报…</text>
-      </template>
-      <template v-else>
-        <text class="poster-placeholder-text">海报生成失败，请关闭后重试</text>
-      </template>
+    <!-- ===== 结果区：占位块与图片**叠放在同一个位置**，图片加载完才淡入 =====
+         ⚠️ 2026-10-12 第二次修复（重要，勿改回 v-if/v-else）：
+         上一版用 v-if="posterImage" / v-else 切换，仍然"突然出现 + 闪"。
+         根因：`mode="widthFix"` 的 <image> 在**图片真正解码完成之前高度为 0**。
+         v-if 切过去的瞬间，1120rpx 的占位块已被移除、图片却还是 0 高 →
+         面板高度塌陷 → 图片加载完再撑回 1120rpx：这一塌一撑就是用户看到的闪烁。
+         淡入动画作用在"元素插入那一刻"，那时图片还没加载完，等于白做。
+
+         正确做法（本版）：
+           · 占位块**留在文档流里**（撑住 1120rpx 高度），直到图片 onLoad 才收起
+           · 图片绝对定位铺在占位块之上，onLoad 后才加 .img-in 淡入
+           · 高度由占位块全程撑住 → 全程无塌陷、无跳变
+         代价：多渲染一个占位块节点（可忽略），换来绝对稳定的高度。 -->
+    <view class="poster-stage">
+      <!-- 占位：图片加载完成前一直撑住高度 -->
+      <view class="poster-placeholder" v-if="!imgLoaded">
+        <template v-if="!exportFailed">
+          <image class="poster-loading-mascot" src="/static/ip_mianba_smile.png" mode="aspectFit" />
+          <view class="poster-loading-dots">
+            <view class="poster-loading-dot"></view>
+            <view class="poster-loading-dot"></view>
+            <view class="poster-loading-dot"></view>
+          </view>
+          <text class="poster-placeholder-text">正在生成海报…</text>
+        </template>
+        <template v-else>
+          <text class="poster-placeholder-text">海报生成失败，请关闭后重试</text>
+        </template>
+      </view>
+
+      <!-- 结果图：onLoad 后才淡入（此时它的高度已经确定） -->
+      <image
+        v-if="posterImage"
+        class="poster-img"
+        :class="{ 'img-in': imgLoaded }"
+        :src="posterImage"
+        mode="widthFix"
+        @load="onImgLoad"
+        @error="onImgError"
+      />
     </view>
 
     <view class="poster-actions">
@@ -102,6 +117,20 @@ const saving = ref(false)
 const posterImage = ref('')
 // 导出彻底失败（重试耗尽）：占位块改显失败文案，并销毁画布
 const exportFailed = ref(false)
+/* ⚠️ 2026-10-12（第二次修复）：图片是否**真正加载完成**。
+   关键认知：`<image mode="widthFix">` 在图片解码完成前**高度是 0**。
+   如果一拿到 posterImage 就用 v-if 把占位块换掉，面板会先塌陷再被撑开，
+   这个"塌陷→撑开"就是用户看到的闪烁。所以必须等 @load 事件，
+   在那之前占位块一直留在文档流里撑住 1120rpx。 */
+const imgLoaded = ref(false)
+const onImgLoad = () => { imgLoaded.value = true }
+/* 图片加载失败（tempFilePath 失效、相册权限异常等）：
+   不能一直停在 loading，要给失败出口。 */
+const onImgError = () => {
+  exportFailed.value = true
+  posterImage.value = ''
+  uni.showToast({ title: '海报加载失败，请关闭后重试', icon: 'none' })
+}
 /* ⚠️ 2026-10-12 闪烁修复（第二道保险）：
    画布挂载再推迟一帧。原生 canvas 插入 DOM 时若弹层正在做任何合成动画
    （父级 opacity/transform），微信原生组件可能不跟随动画而以全不透明闪现。
@@ -518,27 +547,40 @@ const saveToAlbum = async () => {
   top: -2000rpx;
 }
 /* 弹层里展示的是导出后的图片：普通组件，圆角/投影随便加，不会再有渲染怪象 */
+/* ===== 结果区舞台（2026-10-12）=====
+ * 占位块与结果图叠放在同一位置：
+ *   · 占位块**在文档流里**，负责撑住 1120rpx 高度
+ *   · 结果图 position:absolute 铺满，onLoad 后才淡入
+ * 这样图片解码期间高度由占位块顶着，全程无"塌陷→撑开"的跳变。 */
+.poster-stage {
+  position: relative;
+  width: 100%;
+  min-height: 1120rpx;
+}
 .poster-img {
   display: block;
   width: 100%;
   border-radius: 16rpx;
   box-shadow: 0 4rpx 24rpx rgba(26, 26, 26, 0.08);
-  /* ⚠️ 2026-10-12：图片淡入，避免"生成完成的瞬间跳出来"。
-     这就是用户说的"内容突然出现，看起来像闪了一下"——
-     loading 有视觉重量 + 结果淡入，观感就是平滑过渡而非跳变。
-     注意：这是普通 <image>（非原生组件），做 opacity 动画是安全的；
-     会跟父级动画冲突的是 canvas 那种原生组件（已单独处理）。 */
-  animation: posterImgIn 0.28s ease-out both;
+  /* 绝对定位覆盖在占位块之上：图片自身高度变化不影响布局 */
+  position: absolute;
+  top: 0;
+  left: 0;
+  /* 淡入：未 onLoad 前不可见。onLoad 后才加 .img-in 转为可见。
+     用 opacity 而不是 v-if —— 元素一直在，只是透明度变化，
+     不触发任何布局重算。 */
+  opacity: 0;
+  transition: opacity 0.26s ease-out;
 }
-@keyframes posterImgIn {
-  from { opacity: 0; transform: translateY(8rpx); }
-  to   { opacity: 1; transform: translateY(0); }
+/* onLoad 之后淡入（此时图片高度已确定，不会塌陷） */
+.poster-img.img-in {
+  opacity: 1;
 }
 .poster-placeholder {
-  /* 高度 = 图片等比高度（300×560 = 600×1120rpx），生成完成前后布局不跳动；
-     不透明灰底盖住下层的绘制画布，生成期间用户只看到 loading。
-     2026-10-12：改为纵向排列（吉祥物 + 三点 + 文案），
-     原先是纯居中一行字，视觉上等于"空白"，图片出现时观感是"跳变/闪"。 */
+  /* 高度 = 图片等比高度（300×560 = 600×1120rpx）。
+     ⚠️ 这个高度**必须一直撑到图片 onLoad**（见 .poster-stage 说明）：
+     widthFix 图片解码前高度为 0，占位块若提前撤掉，面板会塌陷再撑开 —— 那就是闪烁。
+     不透明灰底同时盖住下层的绘制画布。 */
   position: relative;
   z-index: 1;
   width: 100%;
