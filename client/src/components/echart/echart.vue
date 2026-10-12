@@ -1,9 +1,9 @@
 <template>
-  <view :id="uid" class="echart-svg" :style="{ height: height + 'px' }">
+  <view :id="uid" class="echart-svg" :style="{ height: heightPx + 'px' }">
     <!-- 图形层：SVG data-URL 经 image 渲染（同 score-circle 的已验证路线）。
          纯网页内容、无原生层——弹窗/遮罩可以正常盖住它，不存在 canvas
          同层渲染退化后的原生组件穿透问题（§0.34 / v27.3-v27.6 整段抗争的根治）。 -->
-    <image v-if="render.url" class="echart-img" :src="render.url" :style="{ height: height + 'px' }" />
+    <image v-if="render.url" class="echart-img" :src="render.url" :style="{ height: heightPx + 'px' }" />
     <!-- 文字层：SVG-as-image 的 <text> 在部分安卓图片解码器不可靠（score-circle 同款取舍），
          标签用真实 WXML 文字按计算好的坐标绝对定位，字体渲染与页内文字完全一致 -->
     <text
@@ -47,12 +47,23 @@ const TEXT_3 = '#888888'
 
 const props = defineProps({
   option: { type: Object, required: true },
-  height: { type: Number, default: 240 }
+  /* height 的语义（2026-12-12 多机型适配修正）：
+   *   · 传 0（或不传）→ **按实测宽度等比**：height = widthPx × 0.845
+   *     这样同一张图在任何机型上形状一致（不会小屏变窄高条、大屏变扁宽条）；
+   *   · 传具体数值 → 按传值走（向后兼容，有固定设计需求时用）。
+   * 此前默认 240 且 stats 页写死 300，而宽度是自适应的 → 小屏图表窄高、大屏扁宽。 */
+  height: { type: Number, default: 0 }
 })
 
 const uid = 'ec-' + Math.random().toString(36).slice(2, 8)
 const widthPx = ref(300)
 const instance = getCurrentInstance()
+
+/* 最终生效高度（模板与渲染共用）：传了具体值按传值；否则按实测宽度等比。
+ * 必须抽出来 —— 模板的 :style 和 render computed 都要用，两处各算一遍会不一致。 */
+const heightPx = computed(() =>
+  props.height > 0 ? props.height : Math.round(widthPx.value * 0.845)
+)
 
 /* 画布宽度不靠「窗口宽度 - 常量」估算——不同页面的卡片内边距不同，
  * 估算偏宽时图表会溢出卡片右缘，末端数据点/标签被裁（统计页趋势图曾因此翻车）。
@@ -398,7 +409,8 @@ const buildLine = (w, h, option) => {
 /* ---------- 渲染出口：option / 宽度变化即重出 SVG（纯 computed，无命令式重绘） ---------- */
 const render = computed(() => {
   const w = widthPx.value
-  const h = props.height
+  /* 高度：统一走 heightPx（传值优先，否则按宽度等比）——模板与渲染共用一个值 */
+  const h = heightPx.value
   const option = props.option
   const labels = []
   let els = []

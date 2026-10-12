@@ -93,13 +93,25 @@
       <view class="score-card" v-if="detail.status === 'completed' && detail.total_score != null">
         <view class="score-main">
           <text class="score-label">本场总分</text>
-          <view class="score-row">
+          <!-- P1 修复（2026-10-11）：评分降级时必须与报告页同口径。
+               降级 = AI 全程不可用导致**没有任何真实评分**，此时 total_score 的 0
+               代表「无数据」，不是「能力差」。此前这里无条件渲染数字与等级，
+               于是同一场面试：报告页显示「— + 本次未能完成评分」，
+               历史详情页却显示「0 分 · D 级」—— 把服务故障说成了用户能力问题。
+               降级判据取自报告本体（detail.report.scoring_degraded），
+               报告尚未生成（detail.report 为空）时保持原样显示数字。 -->
+          <view class="score-row" v-if="isScoringDegraded">
+            <text class="score-num">—</text>
+          </view>
+          <view class="score-row" v-else>
             <text class="score-num">{{ detail.total_score }}</text>
             <text class="score-unit">分</text>
             <view class="score-grade" :class="'g-' + (detail.grade || 'D')" v-if="detail.grade">
               <text class="score-grade-text">{{ detail.grade }}</text>
             </view>
           </view>
+          <!-- 「—」必须自带解释，否则会被读成「页面坏了」而不是「这次没评上分」 -->
+          <text class="score-degraded-note" v-if="isScoringDegraded">本次未能完成评分</text>
         </view>
         <view
           class="score-go"
@@ -235,6 +247,13 @@ const progressText = computed(() => {
   const n = Number(detail.value?.completed_rounds) || 0
   return detail.value?.status === 'completed' ? `完成 ${n} 轮` : `已进行 ${n} 轮`
 })
+
+/* 评分降级（P1 修复，2026-10-11）：与报告页同口径。
+   降级 = AI 全程不可用、没有任何真实评分。此时 total_score 的 0 是「无数据」，
+   必须显示「—」而不是「0 分 D 级」—— 后者会把我们的服务故障说成用户能力差。
+   判据：报告本体上的 scoring_degraded（后端 scoreService 落的库字段）。
+   报告还没生成时 detail.report 为空，保持原样显示，不做推测。 */
+const isScoringDegraded = computed(() => !!detail.value?.report?.scoring_degraded)
 
 const goResume = () => {
   /* v31 更新：转场串页的真正根因已找到（本页原用原生导航栏，见模板顶部说明），
@@ -692,6 +711,15 @@ onReady(() => {
   font-variant-numeric: tabular-nums;
 }
 .score-unit { font-size: 22rpx; color: rgba(255, 255, 255, 0.55); font-weight: $weight-medium; }
+/* 降级说明：黑卡上的弱化文字。用白 62% 与 .score-label 同档，
+   保证在黑材质卡上对比度充足（白 62% 压 #161616 约 7:1）。
+   字号 22rpx 与 .score-label / .score-unit 同档，不引入新字阶。 */
+.score-degraded-note {
+  margin-top: 10rpx;
+  font-size: 22rpx;
+  font-weight: $weight-medium;
+  color: rgba(255, 255, 255, 0.62);
+}
 /* 段位方块：黑卡上的反白徽章（与列表页的实心徽章区分开——这里是深底） */
 .score-grade {
   width: 40rpx;

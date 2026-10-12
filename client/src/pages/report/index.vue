@@ -488,8 +488,16 @@ const pollReport = async () => {
   }
 
   const delay = POLL_INTERVALS_MS[pollRound]
-  pollRound += 1
+  /* ⚠️ pollRound 必须在**请求真正发出之后**才自增（P1 修复，2026-10-11）。
+     旧写法在这里就 `pollRound += 1`，而 onHide 会无条件清掉这个已排程的 timer ——
+     于是「排程后、触发前切后台」这一拍会把配额白白烧掉、请求根本没发出去。
+     用户切几次后台回来，6 档配额就消耗殆尽，pollExhausted 又因为
+     `pollReport` 再没被调用过而始终为 false，于是：
+        showLoading = !report && !pollExhausted → **恒真** → 遮罩永久盖住错误态与
+        「重新加载」按钮 → 用户彻底没有出口（只能靠系统返回键）。
+     现在改为在回调内自增：只有真的发出了请求才消耗一档退避。 */
   pollTimer = setTimeout(async () => {
+    pollRound += 1
     try {
       const data = await getReport(interviewId.value).catch(() => null)
       if (data) {
@@ -619,9 +627,18 @@ onShow(() => {
    * 而 onUnload 只在页面**销毁**时触发 —— 用户中途切走（去别的 tab、接电话、
    * 进后台）页面只是被 hide 不卸载，于是它在后台继续每 8 秒打一次 /report：
    * 既费流量，又在用户回来时可能撞上一个早已过期的轮次。
-   * pollRound 保留，退避档位不会从头再来。 */
-  if (!report.value && !pollExhausted.value && pollRound < POLL_INTERVALS_MS.length) {
-    pollReport()
+   * pollRound 保留，退避档位不会从头再来。
+   *
+   * P1 兜底（2026-10-11）：退避档位已耗尽却仍无报告时，必须**立刻**置 pollExhausted。
+   * 否则 showLoading（= !report && !pollExhausted）恒为真，遮罩会永久盖住错误态
+   * 与「重新加载」按钮，用户在这个页面没有任何出口。这里是最后一道保险：
+   * 无论 pollRound 因何走到尽头，都要保证错误态可见。 */
+  if (!report.value && !pollExhausted.value) {
+    if (pollRound >= POLL_INTERVALS_MS.length) {
+      pollExhausted.value = true
+    } else {
+      pollReport()
+    }
   }
 })
 onHide(() => {

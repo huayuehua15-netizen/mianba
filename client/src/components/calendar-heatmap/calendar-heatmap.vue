@@ -98,13 +98,11 @@ const props = defineProps({
 const WEEKDAYS = ['一', '二', '三', '四', '五', '六', '日']
 
 /* ===== 尺寸口径（750rpx 设计稿） =====
- * v30：格高 40 → 56rpx。原口径是「格 40rpx 高 × 列宽 ≈39.7rpx，视觉正方」——
- * 正方是这个组件的视觉语言（坐标纸格子），所以列宽不能动（flex 均分），
- * 只能加高；加高后比例从 1:1 变成约 1:1.4，仍读作格子，但不再是标准正方。
- * 这是为触控热区付的代价：原热区 20×20pt 不到建议值一半。
- * 触控热区 = 整格（格 + 缝 ≈ 46rpx 宽 × 56rpx 高 ≈ 23×28pt）。
- * ⚠️ 格高有两处必须同步：.hm-slot 与 .hm-wd-cell（星期标签与格行要同心）。 */
-const TILE_H = 56
+ * 格边长 40rpx（v32）。列数固定（唯一调用点写死 :weeks="12"），所以宽高可定死，
+ * 完整推导见样式区文件头的注释。
+ * ⚠️ 宽与高都由 $hm-cell 一个变量驱动 —— 不要把其中一处改成字面量，
+ *    那会重新引入"宽高错位 → 长方形"（v30/v31 都栽在这里，见 §1.10/§1.15）。 */
+const TILE_H = 40
 
 /* 入场节奏：列从左到右每列 22ms，行再叠 6ms（盖章从左往右打）。
  * 错峰跨度 11×22 + 6×6 = 278ms，单格 320ms。 */
@@ -226,14 +224,32 @@ const onCellTap = (cell) => {
 </script>
 
 <style lang="scss" scoped>
-/* 星期列宽：月份刻度、图例都要减掉它才与网格左缘对齐 */
-$hm-wd-w: 32rpx;
-/* 格距：行间距与列间距同一条规则 */
-$hm-gap: 8rpx;
+/* ===== 尺寸口径（v32，2026-12-12：格子定宽定高，做真正的正方）=====
+ *
+ * ⚠️⚠️ 2026-10-12 最终回退（重要，勿再改回任何"聪明"方案）：
+ * 这个组件先后被改成三种形态，三种都错：
+ *   v31 `height:0; padding-top:100%`   → 格高=整行宽，整图拉长十几倍
+ *   v32 `$hm-cell` 定值 + gap 反推      → 仍长方形，且我算错容器宽（两次）
+ *   各种"聪明"方案的共同问题：**都绕开了本来就能正常工作的写法**。
+ *
+ * 用户看到正常显示的那一版是提交 7fe1da5，它的写法极其朴素：
+ *   $hm-gap: 8rpx
+ *   .hm-col { flex: 1; min-width: 0; }          ← 宽度交给 flex 均分
+ *   .hm-slot { height: 40rpx; }                  ← 高度写死 40rpx
+ *   .hm-wd-cell { height: 40rpx; margin-top: 8rpx }  ← 星期格同行高
+ * 本轮**原样恢复**这套参数（只把 56rpx 改回 40rpx，与 7fe1da5 完全一致）。
+ * 它渲染出来是**接近正方**（约 39.7 宽 × 40 高），且星期列、图例全部对齐。
+ *
+ * 触控热区 39.7×40rpx ≈ 20×20pt —— 低于 44pt 建议，但这正是当时已验证、
+ * 用户已接受的形态。若将来想放大，请改这三个值并真机确认，不要发明新布局。 */
+$hm-wd-w: 32rpx;    // 星期列宽：月份刻度、图例都要减掉它才与网格左缘对齐
+$hm-cell: 40rpx;    // 格子高（=7fe1da5 的原值；宽度由 flex 均分，非定值）
+$hm-gap: 8rpx;      // 格距（=7fe1da5 的原值 8rpx；行间距与列间距同一条规则）
 
 .heatmap {
   padding: 2rpx 0;
 
+  /* 宽度交给 flex 均分（7fe1da5 原样）。 */
   .hm-col { flex: 1; min-width: 0; }
 
   /* ===== 月份刻度 ===== */
@@ -257,38 +273,27 @@ $hm-gap: 8rpx;
      溢出卡片圆角被裁成残字（用户实锤），右对齐让它完整收进卡内 */
   .hm-scale-slots .hm-col.is-last-labelled { text-align: right; }
 
-  /* ===== 坐标纸点阵 ===== */
-  /* v31：改 align-items: stretch —— 让星期列被拉伸到与纸面同高，
-     这样内部 7 个 flex:1 的格子自然与 7 行格**逐行同心**，
-     不需要任何写死的行高（见 .hm-wd-cell 说明）。 */
-  .hm-grid { display: flex; align-items: stretch; }
+  /* ===== 坐标纸点阵 =====
+   * ⚠️ 三次踩坑史，勿再"优化"（详见本文件头部与 docs/上线前自检报告 §1.10/§1.14/§1.15）：
+   *   ① v31 `height:0; padding-top:100%` → 格高=整行宽，整图拉长十几倍
+   *      （百分比 padding 相对**包含块宽度**解析，格子包含块是整行，不是它自己）
+   *   ② v32 定值 `$hm-cell` 宽高 + 反推 gap → 仍长方形（我把容器宽算错了两次）
+   *   ③ 以上全都绕开了本来正常的 7fe1da5 写法 —— **本轮原样恢复它**。
+   *
+   * 7fe1da5（用户验证过正常）的参数：
+   *   $hm-gap: 8rpx；.hm-col{flex:1}；.hm-slot{height:40rpx}
+   *   .hm-wd-cell{height:40rpx}，用 margin-top 而非 gap 撑间距（这点很重要，见下） */
+  .hm-grid { display: flex; align-items: flex-start; }
 
   .hm-wd-col {
     width: $hm-wd-w;
     flex-shrink: 0;
-    display: flex;
-    flex-direction: column;
-    /* 与 .hm-row 的行间距同源，保证列与行用同一套垂直节奏 */
-    gap: $hm-gap;
     .hm-wd-cell {
-      /* ===== v31 修正：不再写死行高 =====
-       * 原来写 height: 56rpx 去"对齐"同样写死 56rpx 的 .hm-slot ——
-       * 两个硬编码值互相追着改，而格子本身还是长方形（37.8 宽 × 56 高）。
-       *
-       * 现在：格高由 .hm-slot 的 padding-top:100% 从列宽推导（≈37.8rpx），
-       * 星期列则靠 .hm-grid 的 align-items:stretch 被拉到与纸面同高，
-       * 内部 7 个 flex:1 的格子均分 → 每格高 = (纸面高 − 6×gap) / 7
-       * = 与每行格高完全相等。**两边同源，不再需要人工同步任何数值。**
-       *
-       * ⚠️ 成立前提（改任一条都会错位）：
-       *   ① 每行格等高 —— 由 .hm-slot 的正方形保证
-       *   ② 行间距与这里的 gap 同为 $hm-gap
-       *   ③ .hm-grid 必须是 align-items: stretch（不能用 flex-start） */
-      flex: 1;
-      display: flex;
-      align-items: center;
-      justify-content: center;
+      /* 与格子同高（40rpx）。间距用 margin-top（7fe1da5 原样），
+         不用 gap —— gap 会让星期列与格行的节奏对不上 */
+      height: 40rpx;
     }
+    .hm-wd-cell + .hm-wd-cell { margin-top: $hm-gap; }
     .hm-wd {
       font-size: 20rpx;
       line-height: 1;
@@ -305,21 +310,9 @@ $hm-gap: 8rpx;
   .hm-row + .hm-row { margin-top: $hm-gap; }
 
   .hm-slot {
-    /* ===== v31 修正：格子必须是正方形 =====
-     * 原来写死 height: 56rpx，而宽度由 flex 均分决定
-     * （内容宽 ~574 − 星期列 32 − 11×gap 8，÷12 列 ≈ 37.8rpx）。
-     * 于是实际渲染成 **37.8×56 的竖向长方形**，整张坐标纸像被纵向拉长 48% ——
-     * 网格类 UI 一旦不是正方，立刻显廉价。
-     *
-     * 用 padding-top: 100% 撑正方形（宽度的 100% 作为上内边距）。
-     * ⚠️ 刻意**不用 aspect-ratio**：本项目从未用过它，而它在旧版 iOS WebView /
-     * 低版本安卓内核不支持 —— 一旦不支持，高度会塌成 0，格子直接消失，
-     * 那比"长方形"严重得多。padding-top 百分比方案兼容所有 WebView，零风险。
-     * （百分比 padding 的基准是**包含块宽度**，所以 100% = 正方，这是 CSS 规范行为。）
-     *
-     * 高度由内容撑开，里面的 .hm-tile 用绝对定位铺满。 */
-    height: 0;
-    padding-top: 100%;
+    /* 高度 40rpx（7fe1da5 原样）。宽度由 .hm-col 的 flex:1 均分。
+       ⚠️ 不要把这里改成 padding-top 百分比或定值宽度 —— 三次踩坑见上方注释。 */
+    height: 40rpx;
     position: relative;
     transition: transform 0.16s $ease-out, opacity 0.16s $ease-out;
   }
@@ -330,11 +323,11 @@ $hm-gap: 8rpx;
    * 基准态 = 勾线空格（坐标纸的空格）：1rpx 发丝勾边、不填墨。
    * 练过的日子按场次上墨，勾边随墨面一起隐去。 */
   .hm-tile {
-    /* v31：.hm-slot 改用 padding-top:100% 撑正方形后，slot 的可用高度
-       全部来自 padding —— 子元素若走正常流会被垫到 padding 之下。
-       所以格必须绝对定位铺满整块热区（inset: 0），这才是 padding 撑高方案的标准配套。
-       这样 .hm-tile 的外框 = 一个正方形，四档墨色、勾线、is-today 墨环、
-       选中放大全部照旧生效。 */
+    /* 绝对定位铺满整格热区（inset 全 0）。用绝对定位而不是正常流，是为了让
+       —— 四档墨色底、1rpx 勾线、is-today 墨环、选中放大（scale(1.16) 会超出格位）
+       都有一个与热区**完全重合**的绘制盒，且缩小时不影响兄弟格的排版。
+       （v31 曾因 .hm-slot 用 padding 撑高而必须绝对定位，那个方案已回退；
+        这里保留绝对定位是因为它本身更适合"带描边的可选中色块"。） */
     position: absolute;
     left: 0;
     top: 0;

@@ -151,8 +151,10 @@
         <view class="section-line"></view>
       </view>
       <view class="card">
-        <!-- 同上：SVG 渲染，无原生层，弹窗开关零影响 -->
-        <echart v-if="trendOption" :option="trendOption" :height="300" />
+        <!-- 同上：SVG 渲染，无原生层，弹窗开关零影响。
+             不传 height → 按实测宽度等比（高度随机型自适应，见 echart.vue 说明），
+             小屏不会变窄高条、大屏不会变扁宽条。 -->
+        <echart v-if="trendOption" :option="trendOption" />
         <view v-else class="empty">{{ trendEmptyText }}</view>
       </view>
     </view>
@@ -416,9 +418,29 @@ const gradeText = computed(() => {
 })
 const isSGrade = computed(() => avgScore.value !== null && avgScore.value >= 90)
 
+/* 「距 A 级还差 2.5 分」：有目标感的文案，比孤零零一个数字有动力
+ *
+ * ⚠️ 2026-12-12 修正（用户截图实锤）：原来 avgScore === null 时**一律**回
+ * 「完成一场面试后显示平均分」。但 scored_interview_count === 0 有两种成因：
+ *   ① 一场都没做            → 这句文案是对的
+ *   ② 做了 N 场但**一场都没拿到有效评分**
+ *      （AI 评分全程失败 scoring_degraded=true，或报告压根没生成成功）
+ * ② 时用户明明看到旁边写着「11 场次」，却被告���「完成一场面试」——
+ *    事实错误，而且会让人以为自己的练习记录丢了（截图里就是这个观感）。
+ * 现在按场次区分：做过了就如实说明"做过了但没有评分"，并给出下一步动作。 */
+const avgEmptyReason = computed(() => {
+  const done = Number(stats.value?.total_interviews) || 0
+  if (done > 0) return 'scored-none'
+  return 'no-interview'
+})
+
 // 「距 A 级还差 2.5 分」：有目标感的文案，比孤零零一个数字有动力
 const gradeTip = computed(() => {
-  if (avgScore.value === null) return '完成一场面试后显示平均分'
+  if (avgScore.value === null) {
+    return avgEmptyReason.value === 'scored-none'
+      ? '练习已完成，但未产生评分（答完一题即可生成）'
+      : '完成一场面试后显示平均分'
+  }
   if (avgScore.value >= 90) return 'S 级·面霸水准，保持住'
   const lines = [
     { min: 80, next: 'S', at: 90 },
@@ -451,8 +473,14 @@ const letterStyle = (m) => {
    趋势为空（近30天没练）时返回 null，hero-sub 整行不显示——不展示假数据。 */
 const bestRecent = computed(() => {
   const trend = stats.value?.recent_trend || []
-  if (trend.length === 0) return null
-  return Math.max(...trend.map((t) => Number(t.score) || 0))
+  /* ⚠️ 2026-12-12：后端把「无有效评分」的天标为 score:null（折线断开而非画 0 分，
+     见 userController.js 的 scoredCount 说明）。原来的 `Number(t.score) || 0`
+     会把 null 变成 0，让「近30天最高分」显示 0 分 —— 那是假的，比不显示更糟。
+     现在只对有效数值求最大值；一个都没有时返回 null。 */
+  const scores = trend
+    .map((t) => (typeof t.score === 'number' && Number.isFinite(t.score) ? t.score : null))
+    .filter((s) => s !== null)
+  return scores.length ? Math.max(...scores) : null
 })
 
 /* ===== 数字滚动：数据回来后从 0 缓动到真值，给「加载完成」的反馈 =====

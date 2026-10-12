@@ -352,8 +352,22 @@ const gradeText = computed(() => {
   if (avgScore.value >= 60) return 'C'
   return 'D'
 })
+/* ⚠️ 2026-12-12 修正（与 stats 页同源，用户截图实锤）：
+   avgScore === null 时**一律**回「完成一场面试后显示平均分」，但 counted===0 有两种成因：
+     ① 一场都没做            → 这句文案对
+     ② 做了 N 场但一场都没拿到有效评分（AI 评分失败 scoring_degraded / 报告没生成）
+   ② 时首页同一屏右侧就写着「N 场次」，却被告���「完成一场面试」——
+   事实错误，且会让人怀疑自己的练习记录丢了。按场次区分。 */
+const avgEmptyReason = computed(() => {
+  const done = Number(userStore.stats?.total_interviews) || 0
+  return done > 0 ? 'scored-none' : 'no-interview'
+})
 const gradeTip = computed(() => {
-  if (avgScore.value === null) return '完成一场面试后显示平均分'
+  if (avgScore.value === null) {
+    return avgEmptyReason.value === 'scored-none'
+      ? '练习已完成，但未产生评分'
+      : '完成一场面试后显示平均分'
+  }
   if (avgScore.value >= 90) return 'S 级 · 面霸水准，保持住'
   const lines = [
     { min: 80, next: 'S', at: 90 },

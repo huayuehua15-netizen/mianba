@@ -543,6 +543,13 @@ const readAsBase64 = (filePath) => {
 }
 
 /* ===== 保存 ===== */
+/* 页面销毁标记（v31）：saveProfile 是一次网络往返，且成功后有 600ms 延迟返回。
+   用户完全可能在保存进行中点左上角返回 —— 那时续体仍会执行：
+   弹 toast、setTimeout 再 navigateBack 一次，把用户从**他已经到达的页面**再退一层。
+   所有 await 之后与延迟回调开头都要判它。 */
+let destroyed = false
+let backTimer = null
+
 const handleSave = async () => {
   if (saving.value) return
   if (!canSave.value) {
@@ -562,6 +569,8 @@ const handleSave = async () => {
     if (avatarChanged.value && avatarBase64Raw) payload.avatar_url = avatarBase64Raw
 
     await userStore.saveProfile(payload)
+    // 页面已关闭：数据已存好，不必再改状态 / 弹 toast / 触发返回
+    if (destroyed) return
     // 保存成功后把新状态重为基线：按钮回到「保存」灰显态，用户清楚知道没有待提交的改动了
     snapshot.nickname = nickname.value
     snapshot.bio = bio.value
@@ -573,11 +582,11 @@ const handleSave = async () => {
     avatarUrl.value = avatarBase64Raw
     avatarPreview.value = ''
     uni.showToast({ title: '已保存', icon: 'success' })
-    setTimeout(() => uni.navigateBack(), 600)
+    backTimer = setTimeout(() => { if (!destroyed) uni.navigateBack() }, 600)
   } catch (e) {
-    uni.showToast({ title: e?.message || '保存失败', icon: 'none' })
+    if (!destroyed) uni.showToast({ title: e?.message || '保存失败', icon: 'none' })
   } finally {
-    saving.value = false
+    if (!destroyed) saving.value = false
   }
 }
 
@@ -624,8 +633,12 @@ onMounted(() => {
    面试页的注释早写明这条规则，这里与它对齐。 */
 initNavMetrics()
 
-/* v31：注销键盘监听，避免页面销毁后回调继续改 bottom */
+/* v31：注销键盘监听，避免页面销毁后回调继续改 bottom。
+   同时置销毁标记并取消「保存成功 600ms 后返回」的定时器：
+   否则用户手动返回后，那个定时器还会再退一层（把用户从他已经到达的页面退走）。 */
 onUnload(() => {
+  destroyed = true
+  clearTimeout(backTimer)
   // #ifdef MP-WEIXIN
   if (typeof wx.offKeyboardHeightChange === 'function') wx.offKeyboardHeightChange()
   // #endif

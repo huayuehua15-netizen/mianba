@@ -1,20 +1,24 @@
 <template>
   <view class="poster-wrap">
-    <!-- 绘制画布：绝对定位压在占位块下方，只负责离屏绘制。
+    <!-- 绘制画布：套在离屏容器里移出可视区，只负责离屏绘制。
          ⚠️ 不能用 position: fixed 把画布藏到屏幕外——微信官方对原生组件的限制写明
          「无法定义原生组件为 position: fixed」，同层渲染一旦退化（iOS 节点树不稳定 /
          Android 缺同层渲染内核），fixed 立即失效：本该在屏幕外的画布会漂进视野并
          跟随页面滚动（用户实锤的「滚动漂移」bug，同层渲染正常时它表现为偶发错位）。
          也不能给 canvas 加 background / box-shadow / 圆角（v6 实锤会触发同层渲染退化）。
-         对策：弹层内绝对定位 + 导出成功立即 v-if 销毁，DOM 里不留常驻原生节点；
+         对策（2026-10-12 闪烁修复）：绝对定位 top:-2000rpx 移出可视区 + 父容器
+         overflow:hidden 裁掉 —— 同层渲染正常/退化两种情形都不会闪现在弹层里；
+         导出成功立即 v-if 销毁画布，DOM 里不留存原生 canvas 节点；
          弹层只展示导出后的 <image>，普通组件不存在这些问题 -->
-    <canvas
-      v-if="canvasVisible"
-      type="2d"
-      id="posterCanvas"
-      class="poster-canvas"
-      :style="{ width: CANVAS_W + 'rpx', height: CANVAS_H + 'rpx' }"
-    ></canvas>
+    <view class="poster-canvas-offscreen">
+      <canvas
+        v-if="canvasVisible"
+        type="2d"
+        id="posterCanvas"
+        class="poster-canvas"
+        :style="{ width: CANVAS_W + 'rpx', height: CANVAS_H + 'rpx' }"
+      ></canvas>
+    </view>
 
     <image
       v-if="posterImage"
@@ -450,14 +454,36 @@ const saveToAlbum = async () => {
   flex-direction: column;
   align-items: center;
 }
+/* ===== 画布离屏容器（2026-10-12 闪烁修复）=====
+ *
+ * 用户实锤：点「分享海报」时画面闪一下 —— 与跳转穿透是**不同的机制**：
+ *   本页的画布是 **canvas 2d 原生组件**。同层渲染一旦退化（iOS 节点树不稳定 /
+ *   Android 缺内核），原生组件会浮到所有普通 view 之上，且**不受 z-index 控制** ——
+ *   于是「占位块 z-index:1 盖住 canvas」这个假设失效，canvas 连同它的白底
+ *   在绘制/导出过程中直接闪现在弹层之上。
+ *
+ * 修法（与 v6.1 的 fixed:-9999px 不同，规避了「原生组件不能 fixed」的官方限制）：
+ *   画布仍用 `position:absolute`（原生组件允许），但用 `top:-2000rpx` **移出可视区**，
+ *   再套一层 `overflow:hidden` 的父容器把溢出部分裁掉 —— 双保险，
+ *   同层渲染正常与退化两种情形下画布都不会闪现在弹层里。
+ *   绘制与导出不受影响：canvasToTempFilePath 对屏外画布照常工作。
+ * 占位块保持不变（生成期间显示"正在生成海报…"）。 */
+.poster-canvas-offscreen {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 0;              /* 不占布局高度 */
+  overflow: hidden;       /* 把 -2000rpx 的画布裁掉 → 视觉上完全不可见 */
+  pointer-events: none;
+}
 .poster-canvas {
-  /* 绝对定位压在占位块区域（不能用 fixed，见模板顶部注释）。
+  /* 位于离屏容器内：移出可视区（top:-2000rpx），被容器的 overflow:hidden 裁掉。
      不设任何 background / box-shadow / 圆角——带视觉样式的 canvas 2d
-     会触发同层渲染退化（v6 实锤）。层级在占位块之下，由不透明的占位块盖住 */
+     会触发同层渲染退化（v6 实锤）。 */
   position: absolute;
   left: 0;
-  top: 0;
-  z-index: 0;
+  top: -2000rpx;
 }
 /* 弹层里展示的是导出后的图片：普通组件，圆角/投影随便加，不会再有渲染怪象 */
 .poster-img {

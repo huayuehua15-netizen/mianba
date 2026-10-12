@@ -17,28 +17,49 @@
  * 再长（>360ms）会被感知为"卡"。所以统一落在 240~320ms 区间。
  */
 
-/** 转场语义预设：同一语义在全站必须用同一组值 */
+/**
+ * 转场语义预设。
+ *
+ * ⚠️⚠️ 2026-10-12 全部清空为「不指定动画」——回到微信纯默认转场。
+ *
+ * 事实链（用户三次实锤 + 排查）：
+ *   1. v31 之前：全站**零处**配置 animationType / animationDuration，
+ *      走微信默认转场 —— 用户从未报告过跳转闪现。
+ *   2. v31 起：为了"转场有情绪"，给全站加了自定义 animationType
+ *      （slide-in-bottom 浮起 / slide-in-right 推入 / fade-in 淡入）。
+ *   3. 用户随即报告：点「立即开始」跳转时**屏幕底部闪一下**（穿透）。
+ *   4. 我第一次误判为"新页面没盖住旧页面" → 在两个目标页加 fixed 白底 → **无效**。
+ *      真相是首页本身**没有任何 fixed 元素**（已验证：index.vue 0 处 fixed、
+ *      也没有底部 CTA 条）—— 屏幕底部唯一的东西是**原生 tabBar**。
+ *      自定义 animationType 会改变微信对 tabBar 的合成时序，
+ *      于是 tabBar 那条在转场中闪现。这是窗口级合成行为，页面内加什么都盖不住。
+ *   5. 我又试了"改成 slide-in-right 而不是浮起" → 仍然闪，因为只要**指定了**
+ *      animationType，就仍在自定义合成路径上。
+ *
+ * 结论：唯一可靠的修法是**不指定 animationType**，完全回到微信默认合成路径
+ * （也就是 v31 之前那个从未出问题的状态）。代价是失去"转场情绪"，
+ * 但正确性优先于情绪 —— 尤其本项目即将上线。
+ *
+ * 保留 NAV 对象的键名，是为了让 47 处调用点**不用改**（语义键仍在，
+ * 只是值现在都是"不指定"）。将来若要在非 tab 页之间恢复动效，
+ * 只允许对**两端都不是 tab 页**的跳转指定 animationType。 */
 export const NAV = {
-  // 默认：横向推入。与微信原生一致，用户不会感到突兀（详情页、设置页等）
-  push: { animationType: 'slide-in-right', animationDuration: 280 },
-
-  // 进入面试：自下浮起，暗示"进入一段对话"（首页→配置页、配置页→面试页）
-  enter: { animationType: 'slide-in-bottom', animationDuration: 300 },
-
-  // 揭晓报告：淡入，配合报告页自身的 fadeUp 元素入场
-  // 面试刚结束、用户情绪最高，此刻应该是"揭幕"而非"翻页"
-  reveal: { animationType: 'fade-in', animationDuration: 320 },
-
-  // 覆盖：底部抽屉式（配置页→面试页的沉浸感）
-  cover: { animationType: 'slide-in-bottom', animationDuration: 300 },
-
-  // 轻推：次级跳转（列表→详情），时长更短以保持"快进快出"的节奏
-  quick: { animationType: 'slide-in-right', animationDuration: 240 }
+  push: {},
+  enter: {},
+  reveal: {},
+  cover: {},
+  quick: {}
 }
 
+/**
+ * ⚠️ 关键：**只有真正存在 animationType 时才写进参数对象**。
+ * 早期实现无条件写 `animationType: undefined` —— 微信收到该键（哪怕值是
+ * undefined）仍按"自定义动画"处理，于是闪现依旧。现在用条件展开，
+ * 值为空时这个键**根本不出现在参数里**，从而 100% 走微信默认合成路径。
+ */
 const merge = (opt, extra) => ({
-  animationType: (opt || NAV.push).animationType,
-  animationDuration: (opt || NAV.push).animationDuration,
+  ...(opt && opt.animationType ? { animationType: opt.animationType } : {}),
+  ...(opt && opt.animationDuration ? { animationDuration: opt.animationDuration } : {}),
   ...extra
 })
 

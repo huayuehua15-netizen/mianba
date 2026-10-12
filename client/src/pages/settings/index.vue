@@ -540,8 +540,25 @@ const onClearMyDataConfirm = async () => {
     await clearMyData()
     uni.hideLoading()
     clearSheetVisible.value = false
-    uni.showToast({ title: '已全部清除', icon: 'success' })
-    userStore.fetchStats()
+    /* P3 修复（2026-10-11，实测确认）：服务端在清空数据后会 `$inc: { tokenVersion: 1 }`，
+       让该用户**全部历史 token 立即失效**（隐私设计，见 userController.js:557-560）。
+       也就是说这次调用返回成功的同时，本地这份 token 已经作废了。
+       旧写法紧接着调 `userStore.fetchStats()` —— 用一把已死的 token 再请求，必然是 401。
+       好在 request.js 对 401 会静默重登，用户通常无感；但有两个真实问题：
+         ① 文案只说「已全部清除」，用户不知道会话已被重置。若恰好静默重登失败
+            （弱网/被限流），他随后进面试页会被莫名其妙要求登录；
+         ② 那次注定 401 的请求会额外触发一次 wx.login 往返，纯浪费。
+       这里改为：**主动重建会话**（清掉本地登录态后显式重登一次），
+       并把结果如实告诉用户，而不是让他在无感知中等一次隐式重登。 */
+    userStore.clearSession()
+    try {
+      await userStore.wxLogin(true)
+      userStore.fetchStats()
+      uni.showToast({ title: '已全部清除', icon: 'success' })
+    } catch (e) {
+      // 重登失败不影响"数据已清空"这一事实，但要明确告知需要重新登录
+      uni.showToast({ title: '数据已清除，请重新登录', icon: 'none' })
+    }
   } catch (e) {
     uni.hideLoading()
     uni.showToast({ title: e.message || '操作失败', icon: 'none' })

@@ -275,13 +275,18 @@
           <voice-button :disabled="interviewStore.isLoading" @result="onVoiceResult" @error="onVoiceError" />
         </view>
 
-        <!-- 发送键：胶囊内整圆，无输入时浅灰底灰箭头，有输入时紫实底白箭头（激活态才提亮） -->
+        <!-- 发送键：胶囊内整圆，无输入时浅灰底灰箭头，有输入时黑实底白箭头（激活态才提亮）。
+             ⚠️ disabled 必须真的拦住点击（v31 修复）：
+             此前只切了图标与 class，@click 仍然触发 sendAnswer ——
+             用户在「AI 思考中」点发送，会走到 submitAnswer 的早退分支。
+             配合 sendAnswer 的「受理才清空」，现在两条路径都不会丢输入；
+             这里再补 disabled 让"不可点"与"看起来不可点"一致（避免无谓的点按与 toast 打扰）。 -->
         <view
           v-if="interviewStore.answerMode === 'text'"
           class="send-btn"
           :class="{ active: inputText.trim() && !interviewStore.isLoading, loading: interviewStore.isLoading }"
           hover-class="hover-press"
-          @click="sendAnswer"
+          @click="!interviewStore.isLoading && sendAnswer()"
         >
           <image class="send-icon" :src="inputText.trim() && !interviewStore.isLoading ? ICONS['arrow-up'] : ICONS['arrow-up-muted']" mode="aspectFit" />
         </view>
@@ -385,6 +390,17 @@ const navBarStyle = computed(() => ({ paddingRight: navMetrics.value.capsuleGap 
    必须「清空 → 下一帧再赋值」才能在每条新消息后重新生效（旧实现是常量，只滚一次） */
 const scrollToId = ref('chat-bottom')
 let scrollTimer = null
+
+/* 页面是否已卸载（P1 修复，2026-10-11）。
+   本页有若干「用户手势里发起、却在页面卸载后才 resolve」的长任务：
+     · submitAnswer 的 SSE（AI 最长 60s）
+     · 面试结束分支的两个串行 setTimeout（打字剩余时长 + 1.2s 停留）
+   没有这个标记时，用户提交后立刻返回，几秒后会被**强行 redirectTo 到报告页** ——
+   而那时用户已经在首页了。所有 await 之后与延迟回调开头都必须判它。 */
+let destroyed = false
+// 面试结束收尾的两个定时器（卸载时必须取消，否则在别的页面里触发跳转）
+let endTimer1 = null
+let endTimer2 = null
 const scrollToBottom = async () => {
   scrollToId.value = ''
   await nextTick()
@@ -719,19 +735,32 @@ const onVoiceError = (e) => {
 }
 
 /* 发送（发送键点击 / 键盘"发送"按钮，二者共用）。
- * 防重说明：第 710 行同步清空 inputText 是第一道防线 —— 键盘确认与
- * 点击发送几乎不可能同帧发生，但若有，第二次进来 if 直接短路；
- * 纵深还有 submitAnswer 里的 interviewStore.isLoading 检查。
- * 提交后主动让输入框失焦：键盘右下角已变成"发送"，若保持聚焦，
- * 用户想写下一题得先手动收起键盘，体验上多一步。 */
+ *
+ * ⚠️ 曾经的 P0 数据丢失（2026-10-11 修复，勿改回）：
+ * 旧写法是「无条件先清空，再发」——
+ *     if (inputText.value.trim()) { submitAnswer(inputText.value); inputText.value = '' }
+ * 而 submitAnswer 在 isLoading 时会**早退**（只弹一句 toast），并不消费这段文本。
+ * 于是「AI 思考中，用户在输入框里写下第二条回答，再按发送」这一条完全正常的操作，
+ * 结果是：toast 说「请稍候」，而刚写的字已经被清空、无法找回 —— 用户的输入被静默丢弃。
+ * 而按钮 isLoading 时只是变淡、仍可点；键盘右下角的「发送」同样会触发 @confirm。
+ *
+ * 修法：先判断能不能提交，**提交被受理了才清空**。
+ * 这样"没受理"的路径天然保留输入，用户不需要重打。 */
 const sendAnswer = () => {
-  if (inputText.value.trim()) {
-    submitAnswer(inputText.value)
-    inputText.value = ''
-    inputFocused.value = false
-    // true = 不区分焦点/触摸来源
-    uni.hideKeyboard({ complete: () => {} })
+  const text = inputText.value
+  if (!text.trim()) return
+  // 与 submitAnswer 的守卫同源：AI 处理中不接受新提交，且**必须保留输入**
+  if (interviewStore.isLoading) {
+    uni.showToast({ title: '面试官正在思考，请稍候', icon: 'none' })
+    return
   }
+  // 受理成功才清空：清空与提交是同一决策，不能拆开
+  inputText.value = ''
+  inputFocused.value = false
+  // true = 不区分焦点/触摸来源
+  uni.hideKeyboard({ complete: () => {} })
+  // 不 await：打字机/遮罩时序由 submitAnswer 内部处理，这里只要保证「已受理即清空」
+  submitAnswer(text)
 }
 
 const submitAnswer = async (answer) => {
@@ -749,6 +778,13 @@ const submitAnswer = async (answer) => {
   resetTimer()
   try {
     const result = await interviewStore.submitAnswer(answer, duration)
+    /* P1 修复（2026-10-11）：await 之后页面可能已经被用户关掉了。
+       场景：提交回答 → 「思考中」→ 用户点返回并确认 → 本页 onUnmounted。
+       而这次 await 仍会 resolve，续体会继续往下跑：把状态写回一个已销毁的页面、
+       甚至 redirectTo 到报告页 —— 表现在用户身上就是
+       「我已经退到首页了，几秒后突然自己跳到报告页」，且会话被 resetInterview 清空。
+       所以每个 await 之后、每个延迟回调开头都必须确认页面还在。*/
+    if (destroyed) return
     // SSE 正常关闭但既无 complete 也无 error 帧（流被截断/AI 返回异常）：
     // 静默无下文会让用户不知所措——把输入还回去、恢复计时并提示重发
     if (!result && !interviewStore.interviewEnded) {
@@ -771,16 +807,24 @@ const submitAnswer = async (answer) => {
          读到的永远是 null → 遮罩立刻盖上 → 结束语被吞掉（实测稳定复现）。
          只有本页自己记的「剩余打字时长」与 watcher 时序无关。 */
       const typingMs = typingRemainingMs()
-      // 打字剩余时长 + 至少 1.2s 停留：原实现立即清屏跳转，收尾发言永远看不见
-      setTimeout(() => {
+      /* 打字剩余时长 + 至少 1.2s 停留：原实现立即清屏跳转，收尾发言永远看不见。
+         两个定时器句柄必须保存下来：页面卸载时要能取消，否则它们会在
+         用户已经退到别的页面之后才触发 → resetInterview + 强行 redirectTo 报告页。
+         回调内部同样要判 destroyed（句柄取消与"已销毁"标记双保险：
+         卸载与回调触发可能挤在同一拍）。 */
+      endTimer1 = setTimeout(() => {
+        if (destroyed) return
         isGenerating.value = true
-        setTimeout(() => {
+        endTimer2 = setTimeout(() => {
+          if (destroyed) return
           interviewStore.resetInterview()
           replace(`/pages/report/index?id=${id}`, NAV.reveal)
         }, 1200)
       }, typingMs)
     }
   } catch (e) {
+    // 页面已卸载：此时既不该改状态，也不该弹 toast（toast 会出现在别的页面上）
+    if (destroyed) return
     const msg = e?.message || ''
     /* 轮次失步自愈：SSE 在「服务端已推进轮次」与「客户端收到 complete 帧」之间断开时，
        客户端仍停在旧轮次，此后每次提交都会被服务端以「轮次不匹配」拒绝，
@@ -790,6 +834,7 @@ const submitAnswer = async (answer) => {
       const id = interviewStore.currentInterview?.interview_id
       if (id) {
         const ok = await resumeFromServer(id)
+        if (destroyed) return // resumeFromServer 也是一次网络往返，回来时页面可能已关闭
         if (ok) {
           if (interviewStore.currentRound > submittedRound) {
             // 服务端已推进：这条回答其实已被记录，别让用户白白重打一遍
@@ -1100,12 +1145,18 @@ onHide(() => {
   saveProgress()
 })
 onUnmounted(() => {
+  // 先置销毁标记，再清理：让所有 in-flight 的 await 续体与延迟回调立即失效
+  destroyed = true
   saveProgress()
   stopTimer()
   stopAudio()
   // 页面销毁清掉打字定时器：跳报告页后 setInterval 不能留在内存里继续跑
   clearTypingTimer()
   clearTimeout(scrollTimer)
+  /* 收尾定时器必须取消（P1 修复）：它们原先只挂在闭包里、无人引用，
+     用户中途返回后仍会触发 → resetInterview + redirectTo 报告页。 */
+  clearTimeout(endTimer1)
+  clearTimeout(endTimer2)
   uni.setKeepScreenOn({ keepScreenOn: false })
 })
 </script>

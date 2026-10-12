@@ -287,21 +287,34 @@ const difficulties = [
   { value: 'hard', label: '困难', desc: '压力挑战' }
 ]
 
-// 面试官音色（与后端 ttsService.VOICES 白名单一致；cosyvoice-v3-flash 可用）
+/* 面试官音色（与后端 ttsService.VOICES 白名单一致；cosyvoice-v3-flash 可用）
+ *
+ * ⚠️ 2026-10-11：**已移除「专属复刻音」**（声音复刻音色，value 形如
+ *   `cosyvoice-v3-flash-mianba-955358dc8f504f4295d34d760b090faf`）。
+ * 原因：用户实测反馈该音色播报**有噪音**。它经由"参考音频→克隆"得到，
+ * 即便做过谱减法降噪（v2，SNR 13.2dB）实听仍有杂音 —— 音质达不到播报标准，
+ * 直接下线，只保留 5 个官方音色（音质稳定）。
+ * 后端 `ttsService.DEPRECATED_VOICES` 已把复刻音的新旧两个 voice_id
+ * 都映射到默认音色，因此正在进行的旧会话 / 本地 storage 里残留的复刻音
+ * 仍能正常播报（只是换成默认音色），不会出现"选了却听不到声音"。 */
 const voiceOptions = [
   { value: 'longanyang', label: '阳光大男孩', trait: '清爽活力', gender: '男' },
   { value: 'longfei_v3', label: '热血磁性男', trait: '低沉磁性', gender: '男' },
   { value: 'longyingxun_v3', label: '年轻青涩男', trait: '温和谦逊', gender: '男' },
   { value: 'longanhuan', label: '欢脱元气女', trait: '明亮活泼', gender: '女' },
-  { value: 'longyingjing_v3', label: '低调冷静女', trait: '知性沉稳', gender: '女' },
-  // 声音复刻音色：value 为百炼 customization 接口注册返回的 voice_id，须与后端白名单一致。
-  // v2（2026-09-18）：参考音频降噪后重新注册，旧 voice_id 已废弃，后端白名单同步替换。
-  { value: 'cosyvoice-v3-flash-mianba-955358dc8f504f4295d34d760b090faf', label: '专属复刻音', trait: '真人声音复刻', gender: '' }
+  { value: 'longyingjing_v3', label: '低调冷静女', trait: '知性沉稳', gender: '女' }
 ]
 // 自定义底部弹层：可见性 + 选中即收起
 const voiceSheetVisible = ref(false)
+/* 音色下标：找不到时归一到 0（默认音色）。
+ * 必须做这个兜底 —— 模板直接读 `voiceOptions[voiceIndex]`，
+ * 而 storage/URL 里可能残留已下线的复刻音 ID（findIndex 返回 -1），
+ * 不做归一就会渲染出空标签。 */
 const voiceIndex = computed({
-  get: () => Math.max(0, voiceOptions.findIndex((v) => v.value === form.value.tts_voice)),
+  get: () => {
+    const i = voiceOptions.findIndex((v) => v.value === form.value.tts_voice)
+    return i >= 0 ? i : 0
+  },
   set: (i) => { form.value.tts_voice = voiceOptions[i].value }
 })
 const onVoiceChange = (i) => {
@@ -469,8 +482,7 @@ const startInterview = async () => {
     const custom = uni.getStorageSync('current_custom_questions')
     if (custom) {
       try {
-        const item = typeof custom === 'string' ? JSON.parse(custom) : custom
-        // 后端期望 string[]，自定义题页存的是 { position_name, questions: [] }，这里只取数组
+        const item = typeof custom === 'string' ? JSON.parse(custom) : custom        // 后端期望 string[]，自定义题页存的是 { position_name, questions: [] }，这里只取数组
         if (Array.isArray(item?.questions) && item.questions.length > 0) {
           payload.custom_questions = item.questions
           payload.position_name = item.position_name || payload.position_name
@@ -483,6 +495,11 @@ const startInterview = async () => {
     // 面试页回退到这份 storage，保证恢复的会话也用用户选的音色
     uni.setStorageSync('lastTtsVoice', form.value.tts_voice)
     await interviewStore.startInterview(payload)
+    /* v31（P1）：startInterview 会同步生成首题（AI 最长 60s），期间用户完全可能
+       点返回离开本页。若不判存活，续体会在**用户已经到达的页面**上执行
+       uni.redirectTo —— 表现为「我退出来了，几十秒后它自己跳进面试页」。
+       这里提前退出；面试已在服务端创建，用户可从首页「继续面试」回到它。 */
+    if (destroyed) return
     // 创建成功：本次题组已随面试提交，清掉本地暂存
     if (usedCustomQuestions) uni.removeStorageSync('current_custom_questions')
     // 语音不可用时强制回落文字模式，避免进入面试页后是语音盘却用不了
@@ -491,6 +508,7 @@ const startInterview = async () => {
     // 成功路径不关遮罩：页面随 redirectTo 销毁，遮罩自动消失。
     // 若在这里 starting=false，跳转动画期间会露出配置页 → 闪烁。
   } catch (e) {
+    if (destroyed) return
     starting.value = false
     uni.showToast({ title: e?.message || '创建面试失败，请重试', icon: 'none' })
   }
@@ -604,7 +622,12 @@ onMounted(async () => {
   }
 })
 
+/* 页面销毁标记（v31）：startInterview 会同步生成首题（AI 最长 60s），
+   期间用户可能返回离开；续体必须知道自己已经不在页面上（见 handleStart 的说明）。 */
+let destroyed = false
+
 onUnmounted(() => {
+  destroyed = true
   // 必须解绑：页面销毁后仍监听会在下次进入时重复触发
   uni.$off('positionSelected', onPositionSelected)
 })
@@ -1053,6 +1076,9 @@ onUnmounted(() => {
   /* 实色白 + 顶 hairline，与全局 .glass 一致（底栏不模糊，小程序 backdrop-filter 不稳） */
   background: #FFFFFF;
   border-top: 1rpx solid $border-glass;
+  /* ⚠️ 2026-10-12：底栏 position:fixed 但**原本没设 z-index**，会掉回默认层级
+     与内容层竞位，页面刚进时可能先渲染在内容之后。明确抬到最高层，定位稳定。 */
+  z-index: 10;
 }
 
 /* 预计用时：mono 数字 + tabular-nums，轮次加减时数字宽度不抖 */

@@ -131,10 +131,18 @@ const request = (options) => {
               icon: 'none',
               duration: 2500
             })
-            console.warn(
-              `[request] 网关错误 ${res.statusCode}：请确认后端已运行在 ${BASE_URL}，` +
-              `Windows 防火墙已放行对应端口，且局域网 IP 未变化。`
-            )
+            /* 诊断信息只在开发构建里输出。
+               原因（v31）：这段 console.warn 之前无条件编译进**生产包**，
+               文案里写着「请确认后端已运行在 ${BASE_URL}，Windows 防火墙已放行对应端口，
+               且局域网 IP 未变化」—— 那是**开发者**的排查指引，对正式版用户毫无意义，
+               而且把「这是本地开发环境」的痕迹留在了线上包里（审核/用户都可能看到）。
+               正式版用户遇到 502 只需知道「服务暂时不可用，请稍后重试」。 */
+            if (process.env.NODE_ENV === 'development') {
+              console.warn(
+                `[request] 网关错误 ${res.statusCode}：请确认后端已运行在 ${BASE_URL}，` +
+                `Windows 防火墙已放行对应端口，且局域网 IP 未变化。`
+              )
+            }
           } else if (!options.silent) {
             /* 文案按状态码分流：4xx 是**请求本身的问题**，说「网络错误」会把人
                引向排查网络（实际是参数/权限/内容不合规），属诊断误导。
