@@ -31,13 +31,15 @@ const LEGACY = ['面霸用户', '面试练习者']
 
   /* 造五类用户，覆盖所有边界：
      - 两个历史默认值（都该改）
-     - 两个用户自定义（都不该改，其中一个含旧代号「面霸」）
+     - 两个用户自定义（都不该改，其中一个刻意含旧代号，验证"含关键字但非默认值"也不动）
      - 一个已是当前默认值（跳过）
-     ⚠️ 刻意不加 u_legacy2 —— 见下方用 User.create 时 schema 默认值的影响 */
+     ⚠️ 下面这些昵称**全是我为测试编的夹具**，只存在于内存库，不进生产。
+        "面霸小王子"这个反例刻意做成"含旧代号但属于用户自定义"，
+        用来证明迁移脚本按**完全相等**匹配、不是按关键字模糊匹配。 */
   await User.create([
     { openid: 'u_legacy1', nickname: '面霸用户' },      // ← 该改（第一代默认值）
-    { openid: 'u_custom1', nickname: '面霸小王子' },    // ← 不该改：用户自定义（含面霸）
-    { openid: 'u_custom2', nickname: '小明' },          // ← 不该改：用户自定义
+    { openid: 'u_custom1', nickname: '面霸小王子' },    // ← 不该改（编造的反例：含旧代号但非默认值）
+    { openid: 'u_custom2', nickname: '我自己起的名字' }, // ← 不该改（编造的用户自定义）
     { openid: 'u_new', nickname: NEW_DEFAULT }          // ← 不该改：已是当前默认值
   ])
   /* 第二代默认值单独用 updateMany 造：直接 create 时若传了 nickname 就按传的存，
@@ -77,7 +79,7 @@ const LEGACY = ['面霸用户', '面试练习者']
   ok(by.u_legacy1 === NEW_DEFAULT, `★ 第一代默认值「面霸用户」已改（实际「${by.u_legacy1}」）`)
   ok(by.u_legacy2 === NEW_DEFAULT, `★ 第二代默认值「面试练习者」也已改（实际「${by.u_legacy2}」）`)
   ok(by.u_custom1 === '面霸小王子', `★ 用户自定义「面霸小王子」**未被误伤**（实际「${by.u_custom1}」）`)
-  ok(by.u_custom2 === '小明', `★ 用户自定义「小明」未被动（实际「${by.u_custom2}」）`)
+  ok(by.u_custom2 === '我自己起的名字', `★ 用户自定义「我自己起的名字」未被动（实际「${by.u_custom2}」）`)
   ok(by.u_new === NEW_DEFAULT, '已是当前默认值的不受影响')
 
   console.log('\n════ ④ 幂等：再跑一次 ════')
