@@ -34,8 +34,12 @@
            · 高度由占位块全程撑住 → 全程无塌陷、无跳变
          代价：多渲染一个占位块节点（可忽略），换来绝对稳定的高度。 -->
     <view class="poster-stage">
-      <!-- 占位：图片加载完成前一直撑住高度 -->
-      <view class="poster-placeholder" v-if="!imgLoaded">
+      <!-- 占位块：**永久留在文档流里**（两个职责合一）
+             ① 结构职责：全程撑住 1120rpx 高度 —— widthFix 图片解码前高度为 0，
+                若它被撤掉，面板会塌陷再撑开，那就是闪烁。
+             ② 视觉职责：图片 onLoad 后淡出（.is-done），与图片淡入形成交叉溶解。
+             ⚠️ 不要改成 v-if —— 小程序不支持 Vue <transition>，v-if 会让它硬消失。 -->
+      <view class="poster-placeholder" :class="{ 'is-done': imgLoaded }">
         <template v-if="!exportFailed">
           <image class="poster-loading-mascot" src="/static/ip_mianba_smile.png" mode="aspectFit" />
           <view class="poster-loading-dots">
@@ -50,7 +54,7 @@
         </template>
       </view>
 
-      <!-- 结果图：onLoad 后才淡入（此时它的高度已经确定） -->
+      <!-- 结果图：onLoad 后才揭晓（此时它的高度已经确定，不会塌陷） -->
       <image
         v-if="posterImage"
         class="poster-img"
@@ -566,24 +570,65 @@ const saveToAlbum = async () => {
   position: absolute;
   top: 0;
   left: 0;
+  /* z-index 必须高于占位块（占位块是 z-index:1）——
+     否则交叉溶解时图片会被那层灰底压在下面。 */
+  z-index: 2;
   /* 淡入：未 onLoad 前不可见。onLoad 后才加 .img-in 转为可见。
      用 opacity 而不是 v-if —— 元素一直在，只是透明度变化，
      不触发任何布局重算。 */
   opacity: 0;
   transition: opacity 0.26s ease-out;
 }
-/* onLoad 之后淡入（此时图片高度已确定，不会塌陷） */
+/* ===== 结果图揭晓动画（2026-10-12 精修）=====
+ * 设计目标：从"淡入"升级为"揭幕"——与报告页分数落定（gradeLand/scoreLand）
+ * 同一种手感，因为二者语义相同：都是"等待后结果揭晓"的高光时刻。
+ *
+ * 三段式（克制但有仪式感，不用大位移"飘入"）：
+ *   ① 淡入 + 轻微上浮（12rpx，与全站 .anim-in 的位移量一致）
+ *   ② 有控制的过冲（scale 1.012，远小于报告页的 1.035 ——
+ *      海报是大面积矩形，缩放幅度必须比小字号元素更保守，
+ *      否则边缘会像"呼吸"一样明显）
+ *   ③ 回落稳定，并用 $ease-bounce 收尾（项目已有的回弹曲线）
+ *
+ * 时长 0.46s：比普通入场（0.24s）长、比报告页落定（0.62s）短。
+ * 理由：海报是大图，太快会显得"闪过去"，太慢会让用户等；
+ * 0.46s 落在"能用余光看清它落定"的区间。
+ *
+ * 同时让静置时的落影稍微收一点再展开，强化"放下来"的物理感。 */
 .poster-img.img-in {
   opacity: 1;
+  animation: posterReveal 0.46s $ease-bounce both;
 }
+@keyframes posterReveal {
+  0%   { opacity: 0; transform: translateY(12rpx) scale(0.985); box-shadow: 0 2rpx 12rpx rgba(26, 26, 26, 0.04); }
+  62%  { opacity: 1; transform: translateY(-3rpx) scale(1.012); box-shadow: 0 8rpx 32rpx rgba(26, 26, 26, 0.10); }
+  100% { opacity: 1; transform: translateY(0) scale(1);      box-shadow: 0 4rpx 24rpx rgba(26, 26, 26, 0.08); }
+}
+/* ===== 占位块的退场 = 交叉溶解（2026-10-12 精修）=====
+ * 目标：图片浮上来的同时，灰底沉下去 —— 两层交叉过渡才是"丝滑"的关键。
+ * 若占位块直接消失（v-if 移除），即使图片在淡入，底下那层突然不见
+ * 仍会有"抽一下"的观感。
+ *
+ * ⚠️ 实现选择（重要，勿改成 <transition> 或 v-if）：
+ *   微信小程序**不支持 Vue 的 <transition> 组件**（uni-app 官方限制），
+ *   v-if 移除的节点也不会播退场动画。所以这里用最稳的办法：
+ *   **占位块永久留在文档流里**（它同时负责撑住高度），只切换 opacity。
+ *   · 零构建风险（不用 transition、不用动画钩子）
+ *   · 高度全程稳定（占位块从不离开 → 绝无塌陷）
+ *   · 交叉溶解自然发生（两层各自过渡 opacity）
+ *   opacity:0 后加 pointer-events:none，确保它不再拦截任何交互。 */
 .poster-placeholder {
   /* 高度 = 图片等比高度（300×560 = 600×1120rpx）。
-     ⚠️ 这个高度**必须一直撑到图片 onLoad**（见 .poster-stage 说明）：
-     widthFix 图片解码前高度为 0，占位块若提前撤掉，面板会塌陷再撑开 —— 那就是闪烁。
-     不透明灰底同时盖住下层的绘制画布。 */
+     ⚠️ 这个高度**必须一直在**（见 .poster-stage 说明）：
+     widthFix 图片解码前高度为 0，若占位块提前撤掉，面板会塌陷再撑开 —— 那就是闪烁。
+     所以它是"永久高度占位 + 可淡出的 loading 视觉"两个职责的合体。 */
+  transition: opacity 0.22s ease-out;
+  /* 不透明灰底同时盖住下层的绘制画布 */
   position: relative;
   z-index: 1;
   width: 100%;
+  /* 默认不透明；图片 onLoad 后 .is-done 让它淡出，与图片淡入形成交叉溶解 */
+  opacity: 1;
   height: 1120rpx;
   display: flex;
   flex-direction: column;
@@ -592,6 +637,13 @@ const saveToAlbum = async () => {
   gap: 20rpx;
   background: #FAFAFA;
   border-radius: 16rpx;
+}
+/* 图片已就绪 → 占位视觉淡出。
+   注意：高度仍由本元素撑住（不销毁、不收缩），所以面板高度全程稳定；
+   淡出后加 pointer-events:none，避免这个透明层拦截下方交互。 */
+.poster-placeholder.is-done {
+  opacity: 0;
+  pointer-events: none;
 }
 /* 复用全站 loading 语言（与 loading-overlay 同源的 IP + 三点跳动） */
 .poster-loading-mascot {
