@@ -96,7 +96,7 @@
               <text v-if="isTyping('r' + (idx + 1))" class="q-caret">▍</text>
             </view>
             <view class="q-actions" v-if="showAudio">
-              <view class="tts-pill" :class="{ playing: playingTag === 'q' + idx, paused: audioPaused }" hover-class="hover-press" @click="onUserPlayTap(round.question, 'q' + idx)">
+              <view class="tts-pill" :class="{ playing: playingTag === 'q' + idx, paused: audioPaused }" hover-class="hover-press" @click="playQuestion(round.question, 'q' + idx)">
                 <!-- v28：播报中/暂停两态用 morph-icon 播放 播放↔暂停 的变形帧；
                      空闲态（还没点过）仍是静态灰喇叭，不参与变形。
                      两态图标颜色相反（黑材质底上白图标 / 白底上黑图标），
@@ -156,7 +156,7 @@
                 <text v-if="isTyping(`r${idx + 1}-fu${fIdx + 1}`)" class="q-caret">▍</text>
               </view>
               <view class="q-actions" v-if="showAudio">
-                <view class="tts-pill" :class="{ playing: playingTag === 'q' + idx + '-fu' + fIdx, paused: audioPaused }" hover-class="hover-press" @click="onUserPlayTap(fu.question, 'q' + idx + '-fu' + fIdx)">
+                <view class="tts-pill" :class="{ playing: playingTag === 'q' + idx + '-fu' + fIdx, paused: audioPaused }" hover-class="hover-press" @click="playQuestion(fu.question, 'q' + idx + '-fu' + fIdx)">
                   <!-- 与主问题同款：播报中/暂停两态走 morph-icon 变形，空闲态保持静态灰喇叭 -->
                   <morph-icon
                     v-if="playingTag === 'q' + idx + '-fu' + fIdx"
@@ -652,32 +652,25 @@ const playQuestion = async (text, tag) => {
   // #endif
 }
 
-/* ⚠️ 2026-10-12 审核合规修复：禁止「无用户交互自动播放音频」
- *
- * 问题：原实现是两个 watcher（含 `immediate: true`）—— 页面一挂载就 playQuestion()，
- * 用户**从头到尾没有点过任何按钮**就开始出声。
- * 微信审核明确要求"不得在无用户主动交互的情况下自动播放音视频"，
- * 这是高频驳回项（项目自己的 docs/审核排查报告.md 也已把 TTS 自动播放列为残余风险）。
- *
- * 修法：区分「首次播放」与「后续接播」——
- *   · 首次播放必须由**用户手势**触发（点题干下的播报按钮）→ userGestureDone 置位
- *   · 之后进入对话流，允许自动接播（此时已有用户交互，符合要求，也保住"实时对话"体感）
- * 这样既过审核，又不牺牲语音面试的连贯体验：用户点一次"播放"，
- * 后续每道题依然自动播报。
- *
- * 注意：`immediate` 保留 —— 首题在跳转前就写进 store，没有它首题永远赶不上 watcher。
- * 只是现在首次进入时 userGestureDone 为 false，会安静地等待用户点播放。
- */
-const userGestureDone = ref(false)
-/* 供模板的播报按钮在点击时调用：标记"已有用户手势"，随后照常播放 */
-const onUserPlayTap = (text, tag) => {
-  userGestureDone.value = true
-  playQuestion(text, tag)
-}
+/* 自动接播：题目文字出现的瞬间即开始播报（文字 → 声音无缝衔接，实时对话场景）。
+   immediate: 首题在页面挂载前就已入列（startInterview 先写 store 再跳转），
+   不加 immediate 首题永远赶不上 watcher —— 必须挂载即播。
+   由设置页「语音播报」开关统一控制；手动点播报仍可暂停/继续。
 
+   ⚠️ 2026-10-12 记录一次「改了又撤回」的尝试（勿重犯）：
+   我在审核前自检时把这里改成了"首次播放必须用户点按钮"（userGestureDone 门槛），
+   理由是微信要求"不得无用户交互自动播放音视频"。
+   **该判断过度了，已按用户决定撤回**：
+     · 用户是**主动点了「开始面试」**才进入本页的 —— 这本身就是明确的用户交互，
+       播报是这个连续行为的自然延续，不属于"无交互自动播放"（那是针对
+       "一进首页就放广告/音乐"这类被动播放）。
+     · 更重要的：**进考场即听到面试官开口，是「AI 语音面试」的核心体验**，
+       改成"等用户点一下"会伤掉产品最值钱的部分。
+   · 项目自己的 docs/审核排查报告.md:720 只是把 TTS 自动播放标为
+     "判定存在主观性的残余风险（S1）"，并非确定的驳回点。
+   结论：保留自动播报。若将来审核**真的**因此被驳回，再改成手势门槛不迟
+   （改法见 git 历史 bfd8d37，可直接回退参考）。 */
 watch(() => interviewStore.rounds.length, (n) => {
-  // 没有用户手势前不播（审核要求）；有手势后恢复自动接播
-  if (!userGestureDone.value) return
   if (n > 0 && showAudio.value && !interviewStore.interviewEnded) {
     const last = interviewStore.rounds[n - 1]
     if (last && last.question) playQuestion(last.question, 'q' + (n - 1))
@@ -687,7 +680,6 @@ watch(() => {
   const last = interviewStore.rounds[interviewStore.rounds.length - 1]
   return last ? last.followUps.length : 0
 }, (cnt) => {
-  if (!userGestureDone.value) return
   if (cnt > 0 && showAudio.value) {
     const last = interviewStore.rounds[interviewStore.rounds.length - 1]
     const fu = last && last.followUps[cnt - 1]
