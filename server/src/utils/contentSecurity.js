@@ -16,6 +16,7 @@ const { ContentRiskError, BadRequestError } = require('./errors')
 
 const ACCESS_TOKEN_KEY = 'wx:access_token'
 const MSG_SEC_CHECK_URL = 'https://api.weixin.qq.com/wxa/msg_sec_check?access_token='
+const IMG_SEC_CHECK_URL = 'https://api.weixin.qq.com/wxa/img_sec_check?access_token='
 const TOKEN_URL = 'https://api.weixin.qq.com/cgi-bin/token'
 
 // 内存级 token 缓存（Redis 不可用时的兜底）
@@ -263,10 +264,82 @@ const checkAIOutputBatch = async (texts) => {
   return result
 }
 
+/**
+ * 图片内容安全检测（img_sec_check）—— 2026-10-12 审核前自检新增
+ *
+ * 为什么需要：头像属**用户上传的 UGC 图片**，会入库、会展示给本人与他人。
+ * 此前只校验了体积与 magic bytes（"是不是图片"），**没有校验"图片内容是否违规"**。
+ * magic bytes 防的是伪装成图片的脚本，防不住违禁图片本身 —— 两者是不同的防线。
+ *
+ * 接口限制：img_sec_check 仅支持 ≤1MB 的图片，且需要**二进制**表单上传（非 base64）。
+ * 因此这里接收 base64 payload（去掉 data URL 前缀后的部分），自行转 Buffer。
+ *
+ * 降级策略与文本检测一致：未配置密钥 / 网络异常 / 超时 → **放行**
+ * （宁可漏检一次，也不能因为检测服务抖动让用户换不了头像）。
+ * 但**命中违规时明确拒绝**（返回 pass:false），由调用方决定文案。
+ *
+ * @param {string} base64Payload 纯 base64（不含 data:image/...;base64, 前缀）
+ * @returns {Promise<{pass: boolean, degraded?: boolean, reason?: string}>}
+ */
+const checkImage = async (base64Payload) => {
+  try {
+    if (!base64Payload || typeof base64Payload !== 'string') {
+      return { pass: false, reason: '图片数据为空' }
+    }
+    // 云端未开启时直接放行（与文本检测同口径）
+    if (!config.wx.msgSecCheckEnabled) return { pass: true, degraded: true }
+    if (!config.wx.appid || !config.wx.secret) {
+      logger.debug('内容安全未配置 appid/secret，跳过图片检测')
+      return { pass: true, degraded: true }
+    }
+
+    const buf = Buffer.from(base64Payload, 'base64')
+    // img_sec_check 限制 1MB；超限直接放行（体积上限已在控制器里拦过 750KB base64）
+    if (!buf.length || buf.length > 1024 * 1024) return { pass: true, degraded: true }
+
+    const token = await getAccessToken()
+    if (!token) return { pass: true, degraded: true }
+
+    /* multipart/form-data 手工拼装：微信该接口只接受表单文件上传。
+       不引入 form-data 依赖（仅为这一个接口加依赖不划算）。 */
+    const boundary = '----mianbaImgSec' + Date.now().toString(36)
+    const head = Buffer.from(
+      `--${boundary}\r\n` +
+      `Content-Disposition: form-data; name="media"; filename="a.png"\r\n` +
+      `Content-Type: image/png\r\n\r\n`
+    )
+    const tail = Buffer.from(`\r\n--${boundary}--\r\n`)
+    const body = Buffer.concat([head, buf, tail])
+
+    const res = await fetchWithTimeout(IMG_SEC_CHECK_URL + token, {
+      method: 'POST',
+      headers: {
+        'Content-Type': `multipart/form-data; boundary=${boundary}`,
+        'Content-Length': String(body.length)
+      },
+      body
+    })
+    const data = await res.json()
+    // errcode 0 = 通过；87014 = 内容含违规
+    if (data.errcode === 0) return { pass: true }
+    if (data.errcode === 87014) {
+      logger.warn('图片内容安全命中违规（87014）')
+      return { pass: false, reason: '图片包含违规内容' }
+    }
+    // 其他错误码（如 40001 token 失效、41001 缺参数）按服务异常处理 → 放行
+    logger.warn(`图片内容安全检测异常，放行: ${JSON.stringify(data)}`)
+    return { pass: true, degraded: true }
+  } catch (e) {
+    logger.warn(`图片内容安全检测失败，放行: ${e.message}`)
+    return { pass: true, degraded: true }
+  }
+}
+
 module.exports = {
   checkText,
   checkAIOutput,
   checkAIOutputBatch,
+  checkImage,
   localCheck,
   getAccessToken
 }

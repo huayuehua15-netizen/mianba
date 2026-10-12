@@ -1,9 +1,9 @@
-const mongoose = require('mongoose')
+﻿const mongoose = require('mongoose')
 
 const userSchema = new mongoose.Schema({
   openid: { type: String, required: true, unique: true, index: true },
   unionid: { type: String },
-  nickname: { type: String, default: '面霸用户' },
+  nickname: { type: String, default: '面试练习者' },
   avatar_url: { type: String, default: '' },
   bio: { type: String, default: '', maxlength: 200 },
   target_positions: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Position' }],

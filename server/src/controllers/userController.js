@@ -524,6 +524,20 @@ exports.updateProfile = async (req, res, next) => {
           // 没有声明 mime 但 magic bytes 也不是已知图片，疑似被滥用为"免费文件托管"
           return res.status(400).json({ code: 400, message: '头像格式不支持，仅支持 PNG/JPEG/WebP/GIF', data: null })
         }
+        /* ⚠️ 2026-10-12 审核前自检补：图片**内容**安全检测（img_sec_check）。
+           上面两条校验解决的是"这是不是一张合法图片"（防伪装脚本、防免费图床滥用），
+           但**防不住违禁图片本身** —— 两者是不同的防线。
+           头像属用户上传的 UGC 图片且会入库、会展示，微信要求过内容安全接口。
+           降级策略与文本检测一致：未配密钥/网络异常 → 放行（不能因检测抖动让用户换不了头像）；
+           命中违规（87014）→ 明确拒绝并给出可理解的文案。 */
+        const imgCheck = await contentSecurity.checkImage(payloadBase64)
+        if (!imgCheck.pass) {
+          return res.status(400).json({
+            code: 400,
+            message: '头像图片未通过内容审核，请更换后重试',
+            data: null
+          })
+        }
       }
       /* ⚠️ 不能在这里 slice 截断（P1 修复，2026-10-08）：
          上面的校验放行到 750000 字符，而这里原本又 `slice(0, 500000)` ——

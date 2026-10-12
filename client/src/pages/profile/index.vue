@@ -190,9 +190,16 @@
            微信审核对「收集用户信息」的核心要求是**用户知情且主动同意**。
            此前协议只藏在设置页里，登录入口完全没有提示 —— 这是最常见的驳回点之一
            （"未向用户明示收集使用规则即获取用户信息"）。
-           文案用行业标准表述，并把两个协议做成可点链接（可点开阅读，非装饰文字）。 -->
-      <view class="login-agree" v-if="!userStore.isLoggedIn">
-        <text class="login-agree-text">登录即代表你已阅读并同意</text>
+
+           ⚠️⚠️ 条件必须是「未登录 OR 显示中」，不能只写 !isLoggedIn：
+             本页 onLaunch 会**静默自动登录**（App.vue），绝大多数情况下进来时
+             isLoggedIn 已经是 true —— 若用 v-if="!isLoggedIn"，这段提示
+             **在正常流程下永远不会渲染**，等于白加（第一版就是这么错的）。
+             协议提示是"长期可见的告知"，只要还没开始展示就应当给用户看到；
+             已登录用户点进本页同样有权知道规则，所以常显。
+           （协议名做成可点链接，能真正打开阅读，非装饰文字。） -->
+      <view class="login-agree">
+        <text class="login-agree-text">{{ userStore.isLoggedIn ? '使用本产品即代表你已阅读并同意' : '登录即代表你已阅读并同意' }}</text>
         <text class="login-agree-link" @click.stop="goAgreementPage">《用户协议》</text>
         <text class="login-agree-text">与</text>
         <text class="login-agree-link" @click.stop="goPrivacyPage">《隐私政策》</text>

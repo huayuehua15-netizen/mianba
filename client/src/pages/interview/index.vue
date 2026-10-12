@@ -1,4 +1,4 @@
-﻿<template>
+<template>
   <!-- 布局：根节点 fixed 撑满视口 + flex 三段（顶栏/对话/输入托盘），
        高度全自动分配，顶栏或输入托盘高度变化时对话区自适应，互不遮挡。
        进度条宽度沿用预定义类 w1~w8；状态栏高度与胶囊避让由 JS 实测后经 :style 注入。 -->
@@ -96,7 +96,7 @@
               <text v-if="isTyping('r' + (idx + 1))" class="q-caret">▍</text>
             </view>
             <view class="q-actions" v-if="showAudio">
-              <view class="tts-pill" :class="{ playing: playingTag === 'q' + idx, paused: audioPaused }" hover-class="hover-press" @click="playQuestion(round.question, 'q' + idx)">
+              <view class="tts-pill" :class="{ playing: playingTag === 'q' + idx, paused: audioPaused }" hover-class="hover-press" @click="onUserPlayTap(round.question, 'q' + idx)">
                 <!-- v28：播报中/暂停两态用 morph-icon 播放 播放↔暂停 的变形帧；
                      空闲态（还没点过）仍是静态灰喇叭，不参与变形。
                      两态图标颜色相反（黑材质底上白图标 / 白底上黑图标），
@@ -156,7 +156,7 @@
                 <text v-if="isTyping(`r${idx + 1}-fu${fIdx + 1}`)" class="q-caret">▍</text>
               </view>
               <view class="q-actions" v-if="showAudio">
-                <view class="tts-pill" :class="{ playing: playingTag === 'q' + idx + '-fu' + fIdx, paused: audioPaused }" hover-class="hover-press" @click="playQuestion(fu.question, 'q' + idx + '-fu' + fIdx)">
+                <view class="tts-pill" :class="{ playing: playingTag === 'q' + idx + '-fu' + fIdx, paused: audioPaused }" hover-class="hover-press" @click="onUserPlayTap(fu.question, 'q' + idx + '-fu' + fIdx)">
                   <!-- 与主问题同款：播报中/暂停两态走 morph-icon 变形，空闲态保持静态灰喇叭 -->
                   <morph-icon
                     v-if="playingTag === 'q' + idx + '-fu' + fIdx"
@@ -652,11 +652,32 @@ const playQuestion = async (text, tag) => {
   // #endif
 }
 
-/* 自动接播：题目文字出现的瞬间即开始播报（文字 → 声音无缝衔接，实时对话场景）。
-   immediate: 首题在页面挂载前就已入列（startInterview 先写 store 再跳转），
-   不加 immediate 首题永远赶不上 watcher —— 必须挂载即播。
-   由设置页「语音播报」开关统一控制；手动点播报仍可暂停/继续。 */
+/* ⚠️ 2026-10-12 审核合规修复：禁止「无用户交互自动播放音频」
+ *
+ * 问题：原实现是两个 watcher（含 `immediate: true`）—— 页面一挂载就 playQuestion()，
+ * 用户**从头到尾没有点过任何按钮**就开始出声。
+ * 微信审核明确要求"不得在无用户主动交互的情况下自动播放音视频"，
+ * 这是高频驳回项（项目自己的 docs/审核排查报告.md 也已把 TTS 自动播放列为残余风险）。
+ *
+ * 修法：区分「首次播放」与「后续接播」——
+ *   · 首次播放必须由**用户手势**触发（点题干下的播报按钮）→ userGestureDone 置位
+ *   · 之后进入对话流，允许自动接播（此时已有用户交互，符合要求，也保住"实时对话"体感）
+ * 这样既过审核，又不牺牲语音面试的连贯体验：用户点一次"播放"，
+ * 后续每道题依然自动播报。
+ *
+ * 注意：`immediate` 保留 —— 首题在跳转前就写进 store，没有它首题永远赶不上 watcher。
+ * 只是现在首次进入时 userGestureDone 为 false，会安静地等待用户点播放。
+ */
+const userGestureDone = ref(false)
+/* 供模板的播报按钮在点击时调用：标记"已有用户手势"，随后照常播放 */
+const onUserPlayTap = (text, tag) => {
+  userGestureDone.value = true
+  playQuestion(text, tag)
+}
+
 watch(() => interviewStore.rounds.length, (n) => {
+  // 没有用户手势前不播（审核要求）；有手势后恢复自动接播
+  if (!userGestureDone.value) return
   if (n > 0 && showAudio.value && !interviewStore.interviewEnded) {
     const last = interviewStore.rounds[n - 1]
     if (last && last.question) playQuestion(last.question, 'q' + (n - 1))
@@ -666,6 +687,7 @@ watch(() => {
   const last = interviewStore.rounds[interviewStore.rounds.length - 1]
   return last ? last.followUps.length : 0
 }, (cnt) => {
+  if (!userGestureDone.value) return
   if (cnt > 0 && showAudio.value) {
     const last = interviewStore.rounds[interviewStore.rounds.length - 1]
     const fu = last && last.followUps[cnt - 1]

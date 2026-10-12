@@ -59,7 +59,10 @@ const BACKEND = [
   '_tools/check_calendar_geometry.js',
   /* 转场设计：曾因误判"开发者工具里的闪现"是设计导致，把 v31 的转场预设全删了。
      真机实测不闪 —— 那是模拟器渲染差异。此守卫确保设计在产物里真实存在。 */
-  '_tools/check_nav_transitions.js'
+  '_tools/check_nav_transitions.js',
+  /* 标识符漏 require：practiceController 在内容安全兜底分支用了未 require 的 logger，
+     只在"真的命中风险"时才暴露（返回 500），平时测不出来。 */
+  '_tools/check_undefined_globals.js'
 ]
 
 /** 行为测试（中等） */

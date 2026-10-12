@@ -583,12 +583,19 @@ const trendDeltaText = computed(() => {
       转发出去的标题是「拿了 0 分」—— 把我们的服务故障说成用户的能力问题，
       与页内 totalDisplay 的诚实口径（降级显示「—」）自相矛盾。
       改用 totalDisplay：降级时它就是「—」，不会外泄 0 分。 */
+/* ⚠️ 2026-10-12 品牌名统一（审核前自检发现）：
+   分享文案原本自称「面霸AI」，而小程序正式名是「我的面试小屋」
+   （manifest.json 的 name / pages.json 的 tab 页标题都是后者）。
+   分享文案属于**对外传播物**，审核与用户都会看到 ——
+   两个不同的产品名会构成「名称与内容不一致」的审核风险。
+   现统一为正式名。将来若改名，必须同步：
+   manifest.json → pages.json(tab 标题) → 这里 → server 的默认昵称。 */
 const shareTitle = () => {
   const t = totalDisplay.value
   if (!t || t === '—' || t === '--') {
-    return '来「面霸AI」练一场 AI 模拟面试，五维评分报告'
+    return '来「我的面试小屋」练一场 AI 模拟面试，五维评分报告'
   }
-  return `我在「面霸AI」的模拟面试拿了 ${t} 分，你也来试试`
+  return `我在「我的面试小屋」的模拟面试拿了 ${t} 分，你也来试试`
 }
 
 onShareAppMessage(() => ({

@@ -66,7 +66,7 @@ const resolveUser = async (req) => {
   // 已存在则复用，不存在则创建（微信AI入口首次触达即建档）
   let user = await User.findOne({ openid })
   if (!user) {
-    user = await User.create({ openid, nickname: '面霸用户' })
+    user = await User.create({ openid, nickname: '面试练习者' })
     logger.info(`AI Skill 新建用户: openid=${openid}`)
   }
   return { user, openid }
@@ -191,6 +191,17 @@ exports.quickPractice = async (req, res) => {
       })
       question = generated.question
       question_type = generated.question_type || question_type
+      /* ⚠️ 2026-10-12 补漏（审核前自检发现）：AI 现出的题会**直接拼进 reply 返回给用户**，
+         必须与其它 AI 输出路径同等过滤。
+         此前本文件只对**用户输入**做了 checkText（position/answer），AI 输出一路裸奔；
+         而 position 来自用户输入并拼进 prompt，模型可能被诱导产出违规表述。
+         照抄 practiceController 的兜底写法。 */
+      const qSafe = await contentSecurity.checkAIOutput(question || '')
+      if (!qSafe) {
+        logger.warn('AI Skill 出题命中内容风险，已替换为兜底题目')
+        question = `请介绍一个你在${position || '相关领域'}中最有成就感的项目，说明你的具体职责和最终成果。`
+        question_type = question_type || '通用'
+      }
     }
 
     res.json({
@@ -234,11 +245,24 @@ exports.reviewAnswer = async (req, res) => {
 
     const result = await aiService.quickReview(question, answer, position)
 
-    const strengths = (result.strengths || []).filter(Boolean)
-    const suggestions = (result.suggestions || []).filter(Boolean)
+    /* ⚠️ 2026-10-12 补漏（同 quickPractice）：AI 点评的每一段都会拼进 reply
+       直接返回给用户（comment / strengths / suggestions），必须过内容安全。
+       逐段检查而非拼完再查：拼成长文本后若整段被替换，用户拿不到任何有效反馈；
+       逐段查则只丢命中风险的那一段。 */
+    const commentSafe = (await contentSecurity.checkAIOutput(result.comment || ''))
+      ? (result.comment || '')
+      : '本次回答已收到，建议补充具体案例与量化结果，使论述更具说服力。'
+    const strengths = []
+    for (const s of (result.strengths || []).filter(Boolean)) {
+      if (await contentSecurity.checkAIOutput(s)) strengths.push(s)
+    }
+    const suggestions = []
+    for (const s of (result.suggestions || []).filter(Boolean)) {
+      if (await contentSecurity.checkAIOutput(s)) suggestions.push(s)
+    }
     const replyLines = [
       `本次评分：${result.score}分`,
-      result.comment || ''
+      commentSafe
     ]
     if (strengths.length) replyLines.push(`做得好的地方：${strengths.join('；')}`)
     if (suggestions.length) replyLines.push(`改进建议：${suggestions.join('；')}`)

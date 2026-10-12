@@ -1,9 +1,15 @@
-const aiService = require('../services/aiService')
+﻿const aiService = require('../services/aiService')
 const Position = require('../models/Position')
 const PositionQuestion = require('../models/PositionQuestion')
 const { success, error } = require('../utils/response')
 const { CODES } = require('../utils/errors')
 const contentSecurity = require('../utils/contentSecurity')
+/* ⚠️ 2026-10-12 补漏（审核前自检发现）：本文件在内容安全兜底分支调用了 logger.warn，
+   但**顶部漏了 require** —— 一旦 AI 出题真的命中内容风险（正是要走兜底的那条路），
+   第 87 行会先抛 `ReferenceError: logger is not defined`，被 catch 吞掉后返回 500。
+   也就是说：**内容安全的兜底逻辑本身是坏的，只在触发时才暴露**（平时测不出来）。
+   同类漏网已全项目扫过（见下方 require 配对检查）。 */
+const logger = require('../utils/logger')
 
 /**
  * 单题快速点评
