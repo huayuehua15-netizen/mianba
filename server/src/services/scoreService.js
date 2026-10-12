@@ -2,6 +2,7 @@ const ScoreReport = require('../models/ScoreReport')
 const Interview = require('../models/Interview')
 const InterviewRound = require('../models/InterviewRound')
 const aiService = require('./aiService')
+const contentSecurity = require('../utils/contentSecurity')
 const logger = require('../utils/logger')
 const { ForbiddenError, NotFoundError, AppError, CODES } = require('../utils/errors')
 const { withLock } = require('../utils/distributedLock')
@@ -231,6 +232,81 @@ const _generateReport = async (interview_id, user_id) => {
   // ===== 五维分数：以本地加权算法为准（文档 §7.5.2），AI 仅提供点评文案 =====
   const dimensionAverages = calcDimensionAverages(scoredRounds)
 
+  /* ===== AI 输出内容安全（v31 补漏，2026-10-11）=====
+   * 报告是**全项目 AI 输出量最大、且直接整篇展示**的一处：
+   *   strengths / weaknesses / suggestions / next_recommendation / 每维 comment
+   * 此前全部**未经任何安全过滤**就落库并渲染 —— 而同类路径
+   * （interviewService.js:323 的追问内容、practiceController.js:27 的点评）
+   * 一直有 checkAIOutput。这是漏网的一路。
+   *
+   * 为什么必须补（不是过度防御）：
+   *   · prompt 里带着用户自定义的岗位名，模型可能顺着用户措辞产出
+   *     「保过」「押题」「包上岸」这类**违规承诺**——本项目定位是
+   *     "学习辅助工具"，明令禁止这类表述，也正是审核驳回的高频理由；
+   *   · 报告整篇送给用户，一旦出现违规文本，是全站最显眼的位置。
+   *
+   * 策略与其它路径保持一致：**不阻断报告生成**（否则一次误判就让用户拿不到
+   * 辛苦做完面试的成绩），只把命中风险的字段替换成中性文案。
+   *
+   * ⚠️ 性能（2026-10-11 第二轮修正，勿改回逐条）：
+   *   这里有 ~20 条文案（五维点评 5 + 优势/不足/建议各若干 + 推荐 1）。
+   *   最初写成"逐条 await checkAIOutput" —— 那会让**正常路径**也串行发起最多 20 次
+   *   微信云端往返，而报告生成整体就在 60s 超时边缘（前端 timeout=60000），
+   *   等于把"上线后偶发超时"焊死进代码。现改用 checkAIOutputBatch：
+   *   先把所有文案合并成**一次**送检（绝大多数情况直接通过，只花 1 次往返），
+   *   只有真的命中风险时才逐条定位。 */
+  const NEUTRAL_TEXT = {
+    strengths: '本次作答整体完成度良好，建议继续保持练习节奏。',
+    weaknesses: '部分回答还可以补充更具体的案例与量化结果。',
+    suggestions: '建议按 STAR 结构组织回答，并补充可验证的成果数据。',
+    next: '建议针对目标岗位的高频考点再练习几轮。',
+    dim: ''
+  }
+
+  // 收集所有待检文案及其"回填"位置，一次批量检测
+  const toArray = (v) => (Array.isArray(v) ? v.filter((x) => typeof x === 'string') : [])
+  const rawStrengths = toArray(aiReport.strengths)
+  const rawWeaknesses = toArray(aiReport.weaknesses)
+  const rawSuggestions = toArray(aiReport.suggestions)
+  const rawNext = typeof aiReport.next_recommendation === 'string' ? aiReport.next_recommendation : ''
+  const rawDimComments = DIMENSIONS.map((dim) => {
+    const raw = aiReport.dimension_comments?.[dim]
+    return typeof raw === 'string' ? raw : (raw?.comment || '')
+  })
+
+  const allTexts = [
+    ...rawStrengths, ...rawWeaknesses, ...rawSuggestions,
+    ...(rawNext ? [rawNext] : []),
+    ...rawDimComments
+  ]
+  const safeFlags = await contentSecurity.checkAIOutputBatch(allTexts)
+  /* 单一游标按 allTexts 的拼接顺序切片。必须与上面的数组顺序严格一致 ——
+     顺序错位会让"第 3 条优势"拿到"第 3 条建议"的安全标记（静默错配，很难发现）。
+     用 take(n) 依次消费，任何一段都不能跳过或重复消费。 */
+  let cursor = 0
+  const take = (n) => {
+    const slice = safeFlags.slice(cursor, cursor + n)
+    cursor += n
+    return slice
+  }
+
+  const flagsStrengths = take(rawStrengths.length)
+  const flagsWeaknesses = take(rawWeaknesses.length)
+  const flagsSuggestions = take(rawSuggestions.length)
+  const flagNext = take(rawNext ? 1 : 0)
+  const flagsDim = take(rawDimComments.length)
+
+  const safeStrengths = rawStrengths.map((t, i) => (flagsStrengths[i] ? t : NEUTRAL_TEXT.strengths))
+  const safeWeaknesses = rawWeaknesses.map((t, i) => (flagsWeaknesses[i] ? t : NEUTRAL_TEXT.weaknesses))
+  const safeSuggestions = rawSuggestions.map((t, i) => (flagsSuggestions[i] ? t : NEUTRAL_TEXT.suggestions))
+  const safeNextRecommendation = rawNext
+    ? (flagNext[0] ? rawNext : NEUTRAL_TEXT.next)
+    : rawNext
+  const safeDimComments = {}
+  DIMENSIONS.forEach((dim, i) => {
+    safeDimComments[dim] = flagsDim[i] ? rawDimComments[i] : NEUTRAL_TEXT.dim
+  })
+
   // 总分 = Σ(维度均分 × 权重)，四舍五入取整，限定 0-100。
   // ⚠️ 总分与五维必须同源：都由 calcDimensionAverages 推导。
   // 曾经这里有「无评分轮次时回退 AI 给的 total_score」的分支——它会让页面出现
@@ -253,13 +329,12 @@ const _generateReport = async (interview_id, user_id) => {
   const grade = resolveGrade(total_score)
 
   // 组装 dimension_scores：{ score, comment }（文档 §5.2.5）
+  // comment 用上面已过内容安全的 safeDimComments（不是原始 aiReport）
   const dimension_scores = {}
   DIMENSIONS.forEach(dim => {
-    const aiDim = aiReport.dimension_comments?.[dim]
-    const comment = typeof aiDim === 'string' ? aiDim : (aiDim?.comment || '')
     dimension_scores[dim] = {
       score: dimensionAverages[dim],
-      comment
+      comment: safeDimComments[dim] || ''
     }
   })
 
@@ -290,11 +365,11 @@ const _generateReport = async (interview_id, user_id) => {
       total_score: safeTotalScore,
       grade: safeGrade,
       dimension_scores: safeDimensionScores,
-      strengths: aiReport.strengths || [],
-      weaknesses: aiReport.weaknesses || [],
-      suggestions: aiReport.suggestions || [],
+      strengths: safeStrengths || [],
+      weaknesses: safeWeaknesses || [],
+      suggestions: safeSuggestions || [],
       round_comments: aiReport.round_comments || [],
-      next_recommendation: aiReport.next_recommendation,
+      next_recommendation: safeNextRecommendation,
       scoring_degraded: scoringDegraded,
       unscored_rounds: unscoredRoundsTotal
     })

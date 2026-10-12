@@ -8,7 +8,12 @@
     "dev:h5": "uni",
     "build:h5": "uni build",
     "dev:ip": "powershell -ExecutionPolicy Bypass -File _tools/sync-dev-ip.ps1",
-    "postbuild:mp-weixin": "node _tools/ensure-static.js"
+    "postbuild:mp-weixin": "node _tools/ensure-static.js",
+    "check:release": "node ../scripts/check-release-artifact.js",
+    "check:contract": "node ../_tools/check_contract.mjs",
+    "check:routes": "node ../_tools/check_routes.mjs",
+    "check:all": "node ../_tools/run-all-checks.js",
+    "check:fast": "node ../_tools/run-all-checks.js --fast"
   },
   "dependencies": {
     "@dcloudio/uni-app": "3.0.0-4060620250520001",

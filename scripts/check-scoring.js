@@ -132,7 +132,7 @@ console.log('\nE. 源码筛选条件与仿真一致（防漂移）')
 {
   assert(/r\.round_score && r\.question_type !== '自我介绍' && !r\.score_fallback/.test(scoreSrc),
     'scoredRounds 筛选条件与仿真一致')
-  assert(/scoredRounds\.length === 0 && unscoredRounds > 0/.test(scoreSrc),
+  assert(/scoredRounds\.length === 0 && \(unscoredRounds > 0 \|\| answeredButUnscorable\)/.test(scoreSrc),
     '降级判定条件与仿真一致')
   assert(/if \(scoredRounds\.length > 0\)/.test(scoreSrc),
     '空评分时不进入加权分支')

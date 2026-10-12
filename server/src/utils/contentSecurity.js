@@ -218,9 +218,55 @@ const checkAIOutput = async (text) => {
   return result.pass
 }
 
+/**
+ * 批量检测多个文本，返回每一条是否安全（顺序与入参一致）。
+ *
+ * 为什么需要它（v31，2026-10-11）：
+ *   报告生成要检测约 20 条 AI 文案（五维点评 + 优势/不足/建议/推荐，每条多个）。
+ *   若逐条调用 checkAIOutput，**正常路径**也会串行发起最多 20 次微信云端往返 ——
+ *   而报告生成整体就在 60s 超时边缘（前端 completeInterview timeout=60000），
+ *   再叠 20 次串行网络调用是把"上线后偶发超时"直接焊死在代码里。
+ *
+ * 做法：**先合并成一次检测**（几条文案拼起来送检，总长仍受 MAX_CHECK_CHARS 约束）。
+ *   · 合并通过  → 全部安全，只花 1 次网络往返（这是绝大多数情况）
+ *   · 合并不通过 → 才逐条定位，只为"确实有问题"的那一次付出额外往返
+ *   这样既保住了覆盖，又把正常路径的成本压到 1 次调用。
+ *
+ * 注意：合并检测**只用于 AI 输出**这种"允许整批替换"的场景；
+ * 用户输入的检测仍必须逐条（需要精确报错定位，且不能互相污染）。
+ *
+ * @param {string[]} texts
+ * @returns {Promise<boolean[]>} 与入参等长，true = 安全
+ */
+const checkAIOutputBatch = async (texts) => {
+  const list = Array.isArray(texts) ? texts : []
+  const result = list.map(() => true)
+  const idx = []
+  const parts = []
+  list.forEach((t, i) => {
+    if (typeof t === 'string' && t.trim()) {
+      idx.push(i)
+      parts.push(t)
+    }
+  })
+  if (idx.length === 0) return result
+
+  // 快速路径：合并一次送检
+  const joined = parts.join('\n')
+  const allSafe = await checkAIOutput(joined)
+  if (allSafe) return result
+
+  // 慢路径：命中风险，逐条定位到底哪几条有问题
+  for (let k = 0; k < idx.length; k++) {
+    result[idx[k]] = await checkAIOutput(parts[k])
+  }
+  return result
+}
+
 module.exports = {
   checkText,
   checkAIOutput,
+  checkAIOutputBatch,
   localCheck,
   getAccessToken
 }

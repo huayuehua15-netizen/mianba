@@ -58,6 +58,51 @@ DEFAULT_FILES = [
     "data/seed/_questions-tech.js",
     "data/seed/_questions-nontech.js",
     "data/seed/_questions-misc.js",
+
+    # ===== 2026-10-11 补漏：以下文件此前**不在清单里**，等于改不上线 =====
+    #
+    # 这是怎么发现的：`_tools/check_deploy_manifest.js` 把 server/src 全量文件
+    # 与 DEFAULT_FILES 做差集，扫出 30 个运行时代码文件不在清单里。
+    #
+    # 为什么危险（且难以察觉）：
+    #   `docker cp` 只推送**清单里列出的文件**，容器没有挂载宿主目录（见本文件开头说明）。
+    #   于是「本地改了、语法检查过了、部署脚本也显示成功」—— 但那个文件根本没被推上去。
+    #   线上继续跑旧代码，且不报任何错。practiceController.js 就踩了这个坑：
+    #   它在上一个 P1 修复提交（986084f）里被改过，却从未进清单 ——
+    #   也就是说那次修复**很可能根本没生效**（本轮已在它上面补了 AI 输出内容安全，必须一起上）。
+    #
+    # 维护要求：新增 server/src 下任何 .js 都要同步加进本清单，
+    #          并在提交前跑 `node _tools/check_deploy_manifest.js`（EXIT=0 才算完整）。
+    "controllers/authController.js",
+    "controllers/practiceController.js",
+    "controllers/reportController.js",
+    "controllers/userController.js",
+    "config/database.js",
+    "config/index.js",
+    "config/redis.js",
+    "middleware/auth.js",
+    "middleware/errorHandler.js",
+    "models/CustomQuestion.js",
+    "models/Interview.js",
+    "models/PositionQuestion.js",
+    "models/User.js",
+    "routes/aiSkill.js",
+    "routes/auth.js",
+    "routes/index.js",
+    "routes/position.js",
+    "routes/practice.js",
+    "routes/report.js",
+    "routes/user.js",
+    "utils/contentSecurity.js",
+    "utils/distributedLock.js",
+    "utils/errors.js",
+    "utils/fieldCrypto.js",
+    "utils/logger.js",
+    "utils/reportScoring.js",
+    "utils/response.js",
+    "utils/retry.js",
+    "utils/sseRateLimiter.js",
+    "utils/wxAiSignature.js",
 ]
 
 BACKEND_DIR = CFG["DEPLOY_BACKEND_DIR"]

@@ -34,10 +34,17 @@ const names = positions.map(p => p.name)
 const dup = names.filter((n, i) => names.indexOf(n) !== i)
 if (dup.length) problems.push(`岗位名重复: ${dup.join(', ')}`)
 
-// 分类合法性
-const VALID_CATS = ['技术', '产品', '运营', '市场', '专升本专业', '考研专业', '其他']
+/* 分类合法性 —— 白名单**必须从模型 enum 读**，不能在这里再抄一份。
+ *
+ * 教训（2026-10-11）：这里原本写死 ['技术','产品','运营','市场','专升本专业','考研专业','其他']，
+ * 而 v31 扩岗时给 Position.js 的 enum 补了 '设计'/'职能'（新增 12 个岗位）。
+ * 结果 `npm run seed` 正常、线上数据正常、前端分类也正常（它从接口动态取），
+ * **只有这个校验脚本变红** —— 一个"假失败"的守卫比没有守卫更坏：
+ * 它会训练人忽略红灯，真出问题时没人看。
+ * 现在改为以模型的 enum 为唯一事实来源，模型加分类时脚本自动跟随。 */
+const VALID_CATS = require('../server/src/models/Position').schema.path('category').enumValues
 for (const p of positions) {
-  if (!VALID_CATS.includes(p.category)) problems.push(`${p.name}: 非法 category "${p.category}"`)
+  if (!VALID_CATS.includes(p.category)) problems.push(`${p.name}: 非法 category "${p.category}"（模型 enum: ${VALID_CATS.join('/')}）`)
 }
 
 console.log('岗位总数:', positions.length)

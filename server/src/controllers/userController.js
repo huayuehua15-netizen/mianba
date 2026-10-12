@@ -287,13 +287,26 @@ exports.getStats = async (req, res, next) => {
     const trendMap = new Map()
     recentReports.forEach(r => {
       const date = toDateKey(reportTime(r))
-      const item = trendMap.get(date) || { sum: 0, count: 0 }
+      const item = trendMap.get(date) || { sum: 0, count: 0, scoredCount: 0 }
       item.sum += scoreOf(r)
       item.count += 1
+      /* 记下"这天有几场真的评出了分"。
+         为什么需要：折线图不能把「没测出来」画成 0 分。
+         0 分对用户的意思是「考了 0 分」（能力差），而 scoring_degraded 的含义是
+         「AI 评分失败，本次没有任何成绩」—— 两件事含义完全相反。
+         早先的实现对两者一视同仁，用户看到趋势线从 50 一路俯冲到 0，
+         观感是「我成绩崩了」，实际是「那几天没评上分」。
+         这里单独计数，下面据此把整天的 score 置为 null（折线自然断开）。 */
+      if (hasDimensionData(r)) item.scoredCount += 1
       trendMap.set(date, item)
     })
     const trend = Array.from(trendMap.entries())
-      .map(([date, v]) => ({ date, score: Math.round((v.sum / v.count) * 10) / 10 }))
+      .map(([date, v]) => ({
+        date,
+        /* 整天一场都没评出分 → null（不画点）；否则按"当天均分/当天场次"，
+           未作答场次仍按 0 分计入分母（既定诚实口径，防靠不答刷分）。 */
+        score: v.scoredCount > 0 ? Math.round((v.sum / v.count) * 10) / 10 : null
+      }))
       .sort((a, b) => a.date.localeCompare(b.date))
 
     // 场次时间统一取法：started_at 优先，老数据缺该字段时用 ObjectId 内置时间戳兜底。

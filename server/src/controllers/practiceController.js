@@ -78,6 +78,20 @@ exports.getQuestion = async (req, res, next) => {
       question_type: question_type || '通用',
       difficulty
     })
+    /* AI 兜底出题的题目**直接展示给用户**，必须与其它 AI 输出路径同等对待
+       （v31 补漏，2026-10-11）：此前只有 quickReview 的点评做了 checkAIOutput，
+       而这条"AI 现出题"的路径没有 —— 题库取不到题时用户就会看到未过滤的 AI 文本。
+       position_name 来自用户输入并拼进 prompt，模型可能被诱导产出违规表述。 */
+    const questionSafe = await contentSecurity.checkAIOutput(generated?.question || '')
+    if (!questionSafe) {
+      logger.warn('AI 出题命中内容风险，已替换为兜底题目')
+      return res.json(success({
+        question: `请介绍一个你在${position_name || '相关领域'}中最有成就感的项目，说明你的具体职责和最终成果。`,
+        question_type: question_type || '通用',
+        reference_points: ['项目理解深度', '个人贡献清晰度', '结果量化能力'],
+        source: 'fallback'
+      }))
+    }
     res.json(success({ ...generated, source: 'ai' }))
   } catch (err) {
     next(err)

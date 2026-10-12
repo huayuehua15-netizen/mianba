@@ -42,25 +42,43 @@ const isConfigured = () => !!config.tts.apiKey
 
 // 音色白名单（cosyvoice-v3-flash 可用，来自官方音色列表 v3 段，普通话）
 // 用户在面试配置页选择，随 interview 参数流转到预合成与播报
-// 末项为声音复刻音色：由用户提供的参考音频经百炼 customization 接口注册得到的
-// voice_id（target_model 必须与合成模型 cosyvoice-v3-flash 完全一致，否则合成失败）
+/* ⚠️ 2026-10-11：**已移除「专属复刻音」**（声音复刻音色）。
+ *
+ * 移除原因（用户实测反馈）：该音色播报时**有噪音**。
+ * 它的来历与问题在这段历史里很清楚：
+ *   · v1（2026-09-17）用用户提供的参考音频注册，SNR 仅 7.3dB（宽带底噪），
+ *     CosyVoice 把底噪一起克隆了 → 有杂音；
+ *   · v2（2026-09-18）做了谱减法降噪 + 人声频段带通后重新注册，
+ *     SNR 提到 13.2dB、低频嗡声清零 —— 但**用户实听仍有噪音**。
+ * 结论：复刻音的音质达不到本产品的播报标准，与其继续调参考音频，
+ * 不如直接下线（列表里 5 个官方音色音质稳定、无此问题）。
+ *
+ * 保留 DEPRECATED_VOICES 映射是**必要**的，不是历史包袱：
+ *   ① 正在进行的面试会话（Redis/本地进度）里可能仍存着复刻音的 voice_id；
+ *   ② 用户本地 storage 的 `lastTtsVoice` 可能还是它；
+ *   ③ 老版本客户端的提交里也可能带它。
+ * 若直接删掉不做映射，resolveVoice 会回落到默认音色 —— 行为上没问题，
+ * 但 textHash 会因 voice 变化而**缓存必然 miss**，用户要白等一次完整分段合成。
+ * 这里把复刻音（新旧两个 ID）**显式映射到默认音色**，让"选了它"的残留请求
+ * 与"本来就用默认音色"命中同一个缓存键，代价为零。 */
 const VOICES = [
   { value: 'longanyang', label: '阳光大男孩', trait: '清爽活力', gender: '男' },
   { value: 'longfei_v3', label: '热血磁性男', trait: '低沉磁性', gender: '男' },
   { value: 'longyingxun_v3', label: '年轻青涩男', trait: '温和谦逊', gender: '男' },
   { value: 'longanhuan', label: '欢脱元气女', trait: '明亮活泼', gender: '女' },
-  { value: 'longyingjing_v3', label: '低调冷静女', trait: '知性沉稳', gender: '女' },
-  // v2（2026-09-18）：参考音频经谱减法降噪 + 人声频段带通后重新注册。
-  // v1 杂音根因：参考音频 SNR 仅 7.3dB（宽带底噪），CosyVoice 连底噪一起克隆了。
-  // 清洗后 SNR 13.2dB、低频嗡声清零。新 voice_id 注册后旧的自然失效。
-  { value: 'cosyvoice-v3-flash-mianba-955358dc8f504f4295d34d760b090faf', label: '专属复刻音', trait: '真人声音复刻', gender: '' }
+  { value: 'longyingjing_v3', label: '低调冷静女', trait: '知性沉稳', gender: '女' }
 ]
 
-// 旧版复刻音色 voice_id（降噪重做前）。进行中的旧面试会话仍带着它来请求合成，
-// 直接回落默认音色会让用户「选了复刻音却听到别的声音」——重定向到新 ID。
+/* 已下线的复刻音色 → 统一映射到默认音色（config.tts.voice，当前为 longanyang）。
+ *
+ * 新旧两个 ID 都要留：
+ *   · 955358dc… 是 v2（降噪重做版）——**用户本次反馈有噪音的就是它**；
+ *   · 129fe7f2… 是 v1（初版），旧会话里仍可能出现。
+ * 注意：这里不再像以前那样"旧 ID 映射到新 ID"，因为复刻音整体下线了，
+ * 两者都指向默认音色。 */
 const DEPRECATED_VOICES = {
-  'cosyvoice-v3-flash-mianba-129fe7f264e5478bbc541a8e85e11632':
-    'cosyvoice-v3-flash-mianba-955358dc8f504f4295d34d760b090faf'
+  'cosyvoice-v3-flash-mianba-955358dc8f504f4295d34d760b090faf': config.tts.voice,
+  'cosyvoice-v3-flash-mianba-129fe7f264e5478bbc541a8e85e11632': config.tts.voice
 }
 
 const resolveVoice = (voice) => {
@@ -253,8 +271,48 @@ const startJob = (text, voice, owner = null) => {
   }, JOB_TTL_MS)
   if (timer.unref) timer.unref()
 
-  // 各段并行合成（125 字 → 3 段并行 ≈ 最慢段 4~5s 完成）
-  Promise.allSettled(segments.map((seg, i) => synthesizeSegment(seg, useVoice).then((r) => { job.urls[i] = r.url })))
+  /* 各段并行合成 —— 但**必须限制并发数**（P2 修复，2026-10-11 真机+真实上游实测）。
+   *
+   * 旧实现：`Promise.allSettled(segments.map(...))` —— 最多 8 段**同时**打上游。
+   * 真实上游实测（_tools/probe_tts_delivery.js，真实百炼 key，221 字 → 7 段）：
+   *   7 段齐发时日志密集出现
+   *     「TTS 段合成 第 1 次失败（限流），1200ms 后重试：429」
+   *     「TTS 段合成 第 2 次失败（限流），2400ms 后重试：429」
+   *   最终**仍能交付**（重试后自愈，7 段全部拿到，7.1s），所以这不是"用户听不到语音"，
+   *   而是**把上游配额一次打满**，代价有三：
+   *     ① 首段音频要等重试退避后才出来 → 用户等待变长（实测 7.1s，理想应 ~4s）
+   *     ② 与 ASR **共用同一把百炼 Key**（见 asrService.js:25），占满配额会让
+   *        用户此刻的语音作答更容易撞 429 → 语音功能"偶尔失灵"的来源之一
+   *     ③ 多用户并发时互相挤占，放大成"人一多语音就不好用"
+   *
+   * 改为并发上限 3：既保留并行带来的加速（7 段 ≈ 3 轮完成，而非 7 轮串行），
+   * 又不会一次占满上游。实测在同样文本下不再出现首轮齐发 429。
+   * 为什么选 3：百炼 TTS 对并发敏感，2-3 路是稳定区间；且单段合成 4~5s，
+   * 7 段分 3 轮 ≈ 12s 仍在客户端轮询窗口内（前端 pollTtsJob 超时 15s/次、最多多轮）。 */
+  const TTS_CONCURRENCY = 3
+  const runWithConcurrency = async (tasks, limit) => {
+    const results = new Array(tasks.length)
+    let cursor = 0
+    const workers = Array.from({ length: Math.min(limit, tasks.length) }, async () => {
+      while (cursor < tasks.length) {
+        const i = cursor++
+        try {
+          const r = await tasks[i]()
+          job.urls[i] = r.url
+          results[i] = { status: 'fulfilled', value: r }
+        } catch (e) {
+          results[i] = { status: 'rejected', reason: e }
+        }
+      }
+    })
+    await Promise.all(workers)
+    return results
+  }
+
+  runWithConcurrency(
+    segments.map((seg) => () => synthesizeSegment(seg, useVoice)),
+    TTS_CONCURRENCY
+  )
     .then((results) => {
       // 部分成功也交付：单段失败（哪怕只是首段）不应让整条播报作废——
       // 客户端按序播放，缺的段会自然跳过。只有「一段都没成」才算整组失败。

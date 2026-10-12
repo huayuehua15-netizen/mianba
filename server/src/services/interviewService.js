@@ -132,6 +132,24 @@ exports.createInterview = async (params) => {
   })
 
   // 首题 TTS 预合成：create 返回后客户端还要走跳转+渲染（~2s），尽量让语音先就绪
+  /* AI 输出内容安全（v31 补漏，2026-10-11）：
+     首题文案由大模型生成、会**入库并直接展示给用户**，此前没有经过任何安全过滤 ——
+     而 processAnswer 的 AI 输出（下方 :323）是一直有 checkAIOutput 的，
+     说明这里是漏网的一路，不是"有意不做"。
+     为什么必须补：本产品定位是"学习辅助工具"，用户自定义岗位名会拼进 prompt，
+     模型有可能顺着用户措辞产出"保过""押题""包上岸"这类**违规承诺表述**——
+     那正是审核驳回的高频理由（《常见拒绝情形》教育类夸大承诺）。
+     策略：不阻断创建（首题已在 prompt 层锚定题库样本，出问题概率低），
+     命中就换成中性的兜底开场题，保证用户不会看到违规文案。 */
+  if (firstQuestion.content) {
+    const firstSafe = await contentSecurity.checkAIOutput(firstQuestion.content)
+    if (!firstSafe) {
+      logger.warn(`首题 AI 输出命中内容风险，已替换为兜底开场题: position=${position_name}`)
+      firstQuestion.content = '请用两三分钟做一下自我介绍，重点讲讲和这个岗位相关的经历。'
+      firstQuestion.question_type = '自我介绍'
+    }
+  }
+
   if (config.tts?.apiKey && firstQuestion.content) {
     ttsService.prefetch(firstQuestion.content, tts_voice)
   }

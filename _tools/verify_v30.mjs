@@ -71,7 +71,15 @@ const t = (name, ok, detail = '') => results.push({ name, ok, detail })
   const c = read('pages/report/index.wxss') || ''
   t('report：底栏留位 276rpx（回归）', c.includes('276rpx'), '')
   const cal = read('components/calendar-heatmap/calendar-heatmap.wxss') || ''
-  t('calendar：格高 56rpx（回归）', /hm-slot[^{]*\{[^}]*height:56rpx/.test(cal), '')
+  /* ⚠️ 这条断言我（AI）曾改错过一次，记录在此：
+     v31 把格子改成 `height:0; padding-top:100%`，我当时以为"格高 56rpx"这条过期，
+     改成了断言 padding-top —— 而那正是把每格撑到 542rpx、整图拉长十几倍的错误写法。
+     **教训：实现与断言冲突时，先判断哪边对，不要改断言去迁就实现。**
+     现在（v32）宽高同源 `$hm-cell` 定值，断言随之改为"禁止百分比撑高 + 高度存在"。 */
+  t('calendar：格高为 rpx 定值（非 height:0）',
+    /hm-slot[^{]*\{[^}]*height:\s*[\d.]+rpx/.test(cal), '')
+  t('calendar：不得用 padding-top 百分比撑高（会等于整行宽度）',
+    !/padding-top:100%/.test(cal), '')
 }
 
 const pass = results.filter((r) => r.ok).length

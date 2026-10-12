@@ -185,14 +185,32 @@ const t = (name, pass, detail) => results.push({ name, pass, detail })
     bad.length ? `仍非 88rpx: ${bad.join(',')}` : '全部一致')
 }
 
-/* ---- 8e. v30 日历格加高（格与星期标签必须同步，否则错位） ---- */
+/* ---- 8e. 日历格几何（v32：宽高同源的定值正方）----
+ *
+ * ===== 这里被我自己改错过两次，务必读完再动 =====
+ * v30 的断言是「.hm-slot 与 .hm-wd-cell 都是 height:56rpx」—— 那时**是**对的。
+ * v31 把 .hm-slot 改成 `height:0; padding-top:100%` 想撑正方形，我（AI）当时认为
+ * v30 断言过期，**把断言改成接受 padding-top:100%** —— 而那恰恰是错的：
+ * 百分比 padding 相对**包含块宽度**解析，格子包含块是整行（≈542rpx），
+ * 于是每格高 542rpx、整图纵向拉长十几倍（用户截图实锤）。
+ * 回退到 56rpx 后仍是 39.7×56 的长方形，用户再次实锤"越改越丑"。
+ *
+ * v32 的根治：宽与高都引用**同一个** SCSS 变量 `$hm-cell`，两处不可能再错位。
+ * 详细推导与几何由 _tools/check_calendar_geometry.js 负责（它还验了
+ * "12 列定宽恰好填满卡片"和"禁止 padding-top 百分比"）。
+ * 这里只做产物层的最小兜底：格子高度存在、且不等于 0。 */
 {
   const c = read('components/calendar-heatmap/calendar-heatmap.wxss') || ''
   const slot = (c.match(/\.hm-slot\.data-v-[a-z0-9]+\{[^}]*\}/) || [''])[0]
   const wd = (c.match(/\.hm-wd-cell[^{]*\{[^}]*\}/) || [''])[0]
-  t('日历格 40→56rpx', /height:56rpx/.test(slot), slot.slice(0, 50) || '未找到')
-  t('星期标签同步 56rpx（与格行同心，不同步会错位）',
-    /height:56rpx/.test(wd), wd.slice(0, 50) || '未找到')
+
+  t('日历格高度存在（rpx 定值）', /height:\s*[\d.]+rpx/.test(slot), slot.slice(0, 80) || '未找到')
+  t('★ 日历格未使用 padding-top 百分比撑高（v31 事故形态）',
+    !/padding-top:100%/.test(slot), slot.slice(0, 80))
+  const slotH = (slot.match(/height:\s*([\d.]+)rpx/) || [])[1]
+  const wdH = (wd.match(/height:\s*([\d.]+)rpx/) || [])[1]
+  t('星期格行高与格行一致（防只改一处导致错位）',
+    !!slotH && slotH === wdH, `slot=${slotH || '?'} wd=${wdH || '?'}`)
 }
 
 /* ---- 9. 表格数字等宽（history 列表 meta） ---- */
