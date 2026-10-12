@@ -87,6 +87,9 @@ const E2E = [
   /* 每日额度跨天重置：曾只在 onMounted 拉一次，而页面实例常驻 → 第二天不刷新。
      用"注入 now"做时间穿越验证（含北京时间 0-8 点不能被算成前一天的时区边界）。 */
   '_tools/e2e_daily_quota_reset.js',
+  /* 存量昵称更名：代码默认值改了但库里老数据没改（用户看到的仍是旧名）。
+     验证迁移脚本只改"恰好等于旧默认值"的，不误伤用户自定义昵称（如「面霸小王子」）。 */
+  '_tools/e2e_nickname_rename.js',
   'server/scripts/smokeReal.js'
 ]
 
