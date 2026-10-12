@@ -1210,8 +1210,12 @@ onHide(() => {
   align-items: center;
   justify-content: center;
   z-index: 999;
-  /* 纯淡入：遮罩不该带位移（v23），避免全屏黑色瞬开瞬关的硬切 */
-  animation: fadeIn $motion-base $ease-out both;
+  /* ⚠️ 2026-10-12 闪烁修复：这里**不能有 opacity 动画**。
+     本遮罩内挂着 share-poster 的 <canvas>（**原生组件**），而微信原生组件
+     **不完全跟随父容器的 opacity 动画** —— 遮罩淡入（0→1）期间，原生 canvas
+     会以全不透明度闪现一下，动画结束再"归位"，用户看到的就是点分享海报后
+     一瞬间的闪。遮罩本身是不透明纯黑，瞬开没有任何观感损失，反而更干脆。 */
+  animation: none;
   /* v24 修复：375×667（微信开发者工具默认机型）下面板实高 ≈675px > 可用 603px，
      原来 align-items:center 会把溢出部分「上下等比」裁掉，而「保存到相册」恰是
      面板最后一个元素 —— 按钮整体落在屏外，遮罩又不可滚动，用户点完「分享成绩海报」

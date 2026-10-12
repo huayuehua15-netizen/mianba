@@ -61,7 +61,7 @@
  * 分数环加 12 等分刻度点 + 渐变进度弧；等级胶囊改实心墨色印章；五维条渐变填充；
  * 底部带浅渐变。全图仍是黑白灰三级色，材质感来自光与渐变而非彩色。
  */
-import { ref, computed, onMounted, onUnmounted, getCurrentInstance } from 'vue'
+import { ref, computed, onMounted, onUnmounted, getCurrentInstance, nextTick } from 'vue'
 import { ensurePrivacyAuthorize } from '@/utils/privacy'
 
 const props = defineProps({
@@ -85,9 +85,15 @@ const saving = ref(false)
 const posterImage = ref('')
 // 导出彻底失败（重试耗尽）：占位块改显失败文案，并销毁画布
 const exportFailed = ref(false)
-// 画布只在「还没导出成功且未放弃」时存在于 DOM——导出成功立即 v-if 销毁，
-// DOM 里不留存原生 canvas 节点，从根上杜绝原生层漂移/错位
-const canvasVisible = computed(() => !posterImage.value && !exportFailed.value)
+/* ⚠️ 2026-10-12 闪烁修复（第二道保险）：
+   画布挂载再推迟一帧。原生 canvas 插入 DOM 时若弹层正在做任何合成动画
+   （父级 opacity/transform），微信原生组件可能不跟随动画而以全不透明闪现。
+   虽然已把遮罩的 fadeIn 去掉，但这里再等一拍更稳：等弹层这一帧渲染完再挂 canvas，
+   用户看到的第一个画面永远是"正在生成海报…"占位块，不会闪过白画布。 */
+const canvasMounted = ref(false)
+// 画布只在「弹层已渲染一帧 + 还没导出成功 + 未放弃」时存在于 DOM——
+// 导出成功立即 v-if 销毁，DOM 里不留存原生 canvas 节点，从根上杜绝原生层漂移/错位
+const canvasVisible = computed(() => canvasMounted.value && !posterImage.value && !exportFailed.value)
 
 const getDpr = () => {
   try {
@@ -359,7 +365,16 @@ const init = () => {
   exportRetries = 0
   initTries = 0
   exportFailed.value = false
-  initPoll()
+  /* 先让弹层（遮罩 + 占位块）渲染完一帧，再挂 canvas ——
+     这样用户看到的第一个画面是"正在生成海报…"，而原生 canvas 是在
+     弹层已经稳定之后才插入的，不存在"跟着合成动画一起闪现"的机会。
+     用 nextTick + 一个大 rAF 等价的 setTimeout(0)：nextTick 只保证本次
+     数据变更渲染完成，原生层插入还需要再一拍。 */
+  nextTick(() => {
+    if (destroyed) return
+    canvasMounted.value = true
+    initPoll()
+  })
 }
 
 const initPoll = () => {

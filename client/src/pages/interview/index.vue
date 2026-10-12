@@ -1501,28 +1501,32 @@ onUnmounted(() => {
   background: linear-gradient(180deg, rgba(26, 26, 26, 0.58) 0%, rgba(26, 26, 26, 0.20) 100%);
 }
 
-/* meta 行：名字+类型+追问 三档字阶 */
+/* meta 行：名字 + 题型标签。
+ * 2026-10-12 精致化：原 gap 10rpx 且 margin-bottom 10rpx，与正文的 30rpx/1.72
+ * 行距挨在一起时「名字—标签—正文」三层的垂直节奏过密，读起来发散。 */
 .q-meta {
   display: flex;
   align-items: center;
-  gap: 10rpx;
+  gap: 8rpx;
   flex-wrap: wrap;
-  margin-bottom: 10rpx;
+  margin-bottom: 14rpx;
 }
 .q-name {
-  font-size: 23rpx;
+  font-size: 24rpx;
   font-weight: $weight-semibold;
   color: $text-2;
-  letter-spacing: 1rpx;
+  /* 字距 1rpx → 0.6rpx：小字号叠加字距会让名字显得"松散"，
+     收紧后更紧实（与正文的 0.4rpx 形成"标题略松、正文最紧"的合理阶梯） */
+  letter-spacing: 0.6rpx;
 }
 /* 题型/追问：描边与填充两种小标签，带一点「档案标签」的精密感
-   （Linear 的 badge 语言：浅描边/浅填充 + 1rpx 字距） */
+   （Linear 的 badge 语言：浅描边/浅填充 + 字距） */
 .q-type {
-  font-size: 19rpx;
+  font-size: 20rpx;
   color: $text-3;
-  letter-spacing: 1rpx;
-  line-height: 1.5;
-  padding: 3rpx 14rpx;
+  letter-spacing: 0.4rpx;
+  line-height: 1.4;
+  padding: 4rpx 14rpx;
   border: 1rpx solid $border-glass;
   border-radius: $radius-pill;
 }
@@ -1548,9 +1552,14 @@ onUnmounted(() => {
   position: relative;
   font-size: 30rpx;
   color: $text-1;
-  line-height: 1.72;
+  /* 2026-10-12 精致化：行距 1.72 → 1.78。
+     题干通常 2~3 行，1.72 在 30rpx 下略挤、加上 pre-wrap 保留的换行会显得"密"；
+     1.78 既保持紧凑又给中文字形留出呼吸位（中文行距的舒适区约 1.75~1.85）。 */
+  line-height: 1.78;
   font-weight: $weight-medium;
-  letter-spacing: 0.4rpx;
+  /* 字距 0.4rpx → 0.2rpx：中文正文叠加字距会让词与词之间"散开"，
+     用户反馈"有些分散"的主因就在这；收紧后整段更像一个整体。 */
+  letter-spacing: 0.2rpx;
   padding: 2rpx 0 2rpx;
   word-break: break-word;
   white-space: pre-wrap;
@@ -1573,12 +1582,14 @@ onUnmounted(() => {
   62%, 100% { opacity: 0.12; }
 }
 
-.q-content.fs-small  { font-size: 27rpx; line-height: 1.66; }
-.q-content.fs-medium { font-size: 30rpx; line-height: 1.72; }
-.q-content.fs-large  { font-size: 35rpx; line-height: 1.80; }
-.a-content.fs-small  { font-size: 27rpx; line-height: 1.66; }
-.a-content.fs-medium { font-size: 30rpx; line-height: 1.72; }
-.a-content.fs-large  { font-size: 35rpx; line-height: 1.80; }
+/* 字号档：三档的字距随字号反向微调 —— 小字要多一点字距才不糊，
+   大字要收一点才不散（与 .q-content 正文 0.2rpx 同源逻辑）。 */
+.q-content.fs-small  { font-size: 27rpx; line-height: 1.74; letter-spacing: 0.3rpx; }
+.q-content.fs-medium { font-size: 30rpx; line-height: 1.78; letter-spacing: 0.2rpx; }
+.q-content.fs-large  { font-size: 35rpx; line-height: 1.82; letter-spacing: 0.1rpx; }
+.a-content.fs-small  { font-size: 27rpx; line-height: 1.74; letter-spacing: 0.3rpx; }
+.a-content.fs-medium { font-size: 30rpx; line-height: 1.78; letter-spacing: 0.2rpx; }
+.a-content.fs-large  { font-size: 35rpx; line-height: 1.82; letter-spacing: 0.1rpx; }
 
 /* "播报"动作：描边小胶囊（与 meta 标签同语言），是题干下方的一个
    「动作」而非装饰物。空闲态足够安静；播放时变黑材质，
@@ -1642,9 +1653,9 @@ onUnmounted(() => {
   padding: $sp-3 $sp-4;
   max-width: 82%;
   font-size: 28rpx;
-  line-height: 1.72;
+  line-height: 1.78;
   font-weight: $weight-medium;
-  letter-spacing: 0.4rpx;
+  letter-spacing: 0.2rpx;
   box-sizing: border-box;
   word-break: break-word;
   white-space: pre-wrap;

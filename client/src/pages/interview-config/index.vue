@@ -259,7 +259,7 @@
 
 <script setup>
 import { ref, computed, onMounted, onUnmounted } from 'vue'
-import { onLoad } from '@dcloudio/uni-app'
+import { onLoad, onShow } from '@dcloudio/uni-app'
 import { useInterviewStore } from '@/store/modules/interview'
 import { useUserStore } from '@/store/modules/user'
 import { getPositions } from '@/api/position'
@@ -573,7 +573,6 @@ onMounted(async () => {
 
   // v31：拉今日额度（并行，不阻塞页面渲染）—— 用户能提前看到还剩几场
   loadQuota()
-
   /* 调试入口：让自动化脚本能在模拟器里真实触发「服务繁忙」弹窗，用于核对文案排版。
      ⚠️ 安全性说明：这是 `uni.$on` 事件监听，**只能由小程序内部代码 emit 触发**，
      外部（用户、网络、其他小程序）无法调用 —— 不构成攻击面。
@@ -630,6 +629,18 @@ onUnmounted(() => {
   destroyed = true
   // 必须解绑：页面销毁后仍监听会在下次进入时重复触发
   uni.$off('positionSelected', onPositionSelected)
+})
+
+/* ⚠️ 2026-10-12 修复「次日额度不刷新」：
+ * 面试配置页是 tab 流程里的普通页面，但小程序**页面实例会常驻**——
+ * 用户昨天进过本页，实例留在内存中；今天从首页再进来时，若走的是原有实例，
+ * onMounted **不会重跑**，于是 quota 永远是昨天那份："今天还剩 9/10 场" 一直不变。
+ * 额度是**按天**变的东西（北京时间 0 点重置），必须在每次页面可见时重新拉取。
+ * onShow 在「首次挂载」和「每次从后台/其他页返回」都会触发，正是需要的时机。
+ * （onLoad 只触发一次，同样不够；onMounted 与 onShow 首次重复调用 loadQuota
+ *   无害——同一份数据、幂等，且两次之间用户可能已用掉场次。） */
+onShow(() => {
+  loadQuota()
 })
 </script>
 
