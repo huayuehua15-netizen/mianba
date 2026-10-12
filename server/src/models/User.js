@@ -1,9 +1,21 @@
-﻿const mongoose = require('mongoose')
+const mongoose = require('mongoose')
 
 const userSchema = new mongoose.Schema({
   openid: { type: String, required: true, unique: true, index: true },
   unionid: { type: String },
-  nickname: { type: String, default: '面试练习者' },
+  /* 默认昵称（2026-10-12 定为「同学」）：
+     演进过程：面霸用户 → 面试练习者 → 同学。
+     为什么最终选「同学」：
+       · 首页未登录态的兜底文案本来就是「同学」（index/index.vue:13），
+         两处统一后不会再出现"未登录叫同学、登录后叫面试练习者"的割裂；
+       · 「面试练习者」像系统标签，有距离感；「同学」是称呼，更贴产品语气；
+       · 本产品面向求职/升学面试练习，"同学"天然贴合用户身份；
+       · 2 字，在首页/我的页的昵称位展示更清爽。
+     ⚠️ 改动此默认值必须同步：
+       ① server/src/controllers/aiSkillController.js 建档处
+       ② 跑 server/scripts/renameDefaultNickname.js 更新存量用户
+          （该脚本只改"恰好等于旧默认值"的，不碰用户自定义昵称） */
+  nickname: { type: String, default: '同学' },
   avatar_url: { type: String, default: '' },
   bio: { type: String, default: '', maxlength: 200 },
   target_positions: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Position' }],

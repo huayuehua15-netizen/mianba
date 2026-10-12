@@ -66,7 +66,9 @@ const resolveUser = async (req) => {
   // 已存在则复用，不存在则创建（微信AI入口首次触达即建档）
   let user = await User.findOne({ openid })
   if (!user) {
-    user = await User.create({ openid, nickname: '面试练习者' })
+    // 昵称与 User 模型默认值保持一致（「同学」，见 User.js 的说明）。
+    // 显式传值而非依赖 schema default —— 便于此处一眼看到实际写入的内容。
+    user = await User.create({ openid, nickname: '同学' })
     logger.info(`AI Skill 新建用户: openid=${openid}`)
   }
   return { user, openid }
