@@ -285,13 +285,20 @@ exports.getStats = async (req, res, next) => {
     const answerSecondsByInterview = new Map(
       (answerAgg || []).map(r => [String(r._id), r.seconds || 0])
     )
-    /* 单场真实作答秒数：优先逐题汇总；没有轮次记录时回落旧字段。
+    /* 单场真实作答秒数：**只认逐题汇总**，绝不回落 Interview.duration_seconds。
        抽成函数是为了 total / 热力图 / 明细三处**同源** ——
-       三处口径不一致会出现「总时长 25 小时但明细加起来 3 小时」这种自相矛盾。 */
+       三处口径不一致会出现「总时长 25 小时但明细加起来 3 小时」这类自相矛盾。
+
+       ⚠️⚠️ 为什么**不能**回落旧字段（我第一版就是这里错了，用户第二次实锤）：
+         旧 duration_seconds = `Date.now() - started_at`，是**墙钟跨度**，含挂机。
+         实测生产数据：有一场面试该值为 89444 秒 = **24.8 小时**
+         （用户创建后挂机一天才点「结束」）。而这场恰好没有任何作答秒数记录，
+         于是回退逻辑把这个 24.8 小时的脏值捡了回来 → 用户看到的总时长仍是 25h。
+         结论：**宁可显示 0（"没测到"），也绝不显示一个已知失真的数字**。
+         0 至少不会骗人；24.8 小时会让用户以为统计坏了（他确实这么以为）。 */
     const practiceSecondsOf = (itv) => {
       const fromRounds = answerSecondsByInterview.get(String(itv._id))
-      if (fromRounds && fromRounds > 0) return fromRounds
-      return itv.duration_seconds || 0
+      return fromRounds > 0 ? fromRounds : 0
     }
 
     /* 统计口径统一在 utils/reportScoring.js（含完整决策来龙去脉），此处只做调用：

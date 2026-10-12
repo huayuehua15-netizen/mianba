@@ -1,4 +1,4 @@
-/**
+﻿/**
  * 验证「练习时长」口径修复（真实 HTTP + 内存库）
  * ============================================================================
  * 用户实锤：14 场次、只有 3 个回答轮次，却显示「25.4 小时」时长。
@@ -89,12 +89,32 @@ const main = async () => {
     })
   }
 
+  /* C. ⚠️ 回归场景（用户第二次实锤「还是 25h」的原因）：
+     老数据里 answer_duration_seconds 可能全为 0（因为旧版前端把计时器
+     门控在 timer_enabled 开关上，默认 false → 压根没计时）。
+     此时**绝不能**回落到 Interview.duration_seconds ——
+     那是墙钟跨度，含挂机，实测生产库里有一场是 89444 秒 = 24.8 小时。
+     宁可显示 0（"没测到"），也不显示一个已知失真的数字。 */
+  const staleTs = new Date(Date.now() - 30 * 60 * 1000)
+  const staleItv = await Interview.create({
+    user_id: uid, status: 'completed', position_name: '脏数据场',
+    started_at: staleTs, completed_at: new Date(),
+    duration_seconds: 89444,   // ← 24.8 小时的脏值（真实生产数据）
+    completed_rounds: 2, total_rounds: 5
+  })
+  // 轮次存在，但作答秒数全是 0（老数据形态）
+  for (let i = 1; i <= 2; i++) {
+    await InterviewRound.create({
+      interview_id: staleItv._id, user_id: uid, round_number: i,
+      question: `旧问题${i}`, question_type: '专业知识',
+      user_answer: '答案', answer_duration_seconds: 0   // ← 关键：0，不是缺失
+    })
+  }
+  console.log(`  场景 C（脏数据）：墙钟 89444s（24.8h），作答秒数全为 0`)
+
   const totalAnswerSec = 30 + 300          // 330 秒 = 5.5 分钟
-  const totalWallSec = 10800 + 1200        // 旧口径 12000 秒 = 200 分钟
-  console.log(`  场景 A（挂机）：墙钟 10800s，真实作答 30s`)
-  console.log(`  场景 B（正常）：墙钟 1200s，真实作答 300s`)
   console.log(`  → 期望新口径合计 ${totalAnswerSec}s ≈ ${(totalAnswerSec / 60).toFixed(1)} 分钟`)
-  console.log(`  → 旧口径合计 ${totalWallSec}s ≈ ${(totalWallSec / 60).toFixed(0)} 分钟（失真）`)
+  console.log(`  → 场景 C 必须贡献 0，**不能**把 89444s 捡回来`)
 
   const stats = await fetch(`${BASE}/user/stats`, {
     headers: { Authorization: `Bearer ${token}` }
@@ -107,16 +127,19 @@ const main = async () => {
   console.log(`  total_questions_answered= ${d.total_questions_answered}`)
 
   console.log('\n════ 断言 ════')
-  ok(d.total_interviews === 2, '统计到 2 场面试')
-  ok(d.total_questions_answered === 4, `答题数 = 4（1+3）`)
+  ok(d.total_interviews === 3, '统计到 3 场面试')
+  ok(d.total_questions_answered === 6, `答题数 = 6（1+3+2）`)
 
   const mins = d.total_practice_minutes
   ok(Math.abs(mins - 5.5) <= 1,
     `★ 时长 ≈ 5.5 分钟（真实作答），实际 ${mins} 分钟`,
     `若接近 200 说明仍在用墙钟时间`)
   ok(mins < 50,
-    `★ 时长没有把挂机 3 小时算进去（实际 ${mins} 分钟 < 50）`,
+    `★ 时长没有把挂机算进去（实际 ${mins} 分钟 < 50）`,
     `挂机被算进去了`)
+  ok(mins < 100,
+    `★★ 脏数据场（89444s=24.8h）没有被捡回来（实际总时长 ${mins} 分钟）`,
+    `回退逻辑把墙钟脏值捡回来了 —— 这正是用户第二次报「还是 25h」的原因`)
 
   // 明细口径必须与总数同源（否则点开日历会发现自相矛盾）
   const hm = d.heatmap || []

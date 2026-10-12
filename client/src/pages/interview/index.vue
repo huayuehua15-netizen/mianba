@@ -1,4 +1,4 @@
-<template>
+﻿<template>
   <!-- 布局：根节点 fixed 撑满视口 + flex 三段（顶栏/对话/输入托盘），
        高度全自动分配，顶栏或输入托盘高度变化时对话区自适应，互不遮挡。
        进度条宽度沿用预定义类 w1~w8；状态栏高度与胶囊避让由 JS 实测后经 :style 注入。 -->
@@ -790,7 +790,7 @@ const submitAnswer = async (answer) => {
     if (!result && !interviewStore.interviewEnded) {
       inputText.value = answer
       uni.showToast({ title: 'AI 未返回内容，请重试', icon: 'none' })
-      if (interviewStore.config?.timer_enabled) startTimer()
+      startTimer()   // 计时始终进行（见 watch(questionKey) 上的说明），仅显示受 timer_enabled 控制
       return
     }
     inputText.value = ''
@@ -845,7 +845,7 @@ const submitAnswer = async (answer) => {
             inputText.value = answer
             uni.showToast({ title: '进度已同步，请重新提交', icon: 'none' })
           }
-          if (interviewStore.config?.timer_enabled) startTimer()
+          startTimer()   // 计时始终进行（见 watch(questionKey) 上的说明），仅显示受 timer_enabled 控制
           return
         }
       }
@@ -853,7 +853,7 @@ const submitAnswer = async (answer) => {
     // 失败时把输入内容还给用户，并恢复计时，避免「打了一半的字」随失败一起消失
     inputText.value = answer
     uni.showToast({ title: msg || '网络错误，请重试', icon: 'none' })
-    if (interviewStore.config?.timer_enabled) startTimer()
+    startTimer()   // 计时始终进行（见 watch(questionKey) 上的说明），仅显示受 timer_enabled 控制
   }
 }
 
@@ -884,8 +884,22 @@ const questionKey = computed(() => {
   const last = interviewStore.rounds[interviewStore.rounds.length - 1]
   return interviewStore.rounds.length + '-' + (last ? last.followUps.length : 0)
 })
+/* ⚠️ 2026-10-12 修复「作答时长恒为 0」：
+ * 计时器原先被 `timer_enabled` 门控（那是用户在配置页选的"显示答题计时"开关，
+ * 默认 false）。后果：**不开这个开关的用户，所有轮次的 answer_duration_seconds 都是 0**
+ * —— 实测生产库 34 个轮次里 29 个为 0。
+ * 而 answer_duration_seconds 正是「练习时长」统计的唯一数据源，
+ * 于是"练习时长"对这些用户永远是 0（或回落到失真的旧字段）。
+ *
+ * 语义澄清（本次改正的核心）：
+ *   · **计时**（测量作答耗时）= 统计需要，应当**始终进行**
+ *   · **显示**（题干旁的计时 chip）= 用户体验，由 timer_enabled 控制
+ * 两者此前被错误地绑在一起。现在计时永远跑，只在开关打开时才展示 chip
+ * （模板里 `v-if="...timer_enabled && timer > 0"` 已天然满足显示控制）。
+ *
+ * 代价：每题多一个 1 秒 interval（可忽略，且 stopTimer 在切题/卸载时清理）。 */
 watch(questionKey, () => {
-  if (interviewStore.config?.timer_enabled) startTimer()
+  startTimer()
 })
 
 const handleBack = () => {
@@ -1127,7 +1141,7 @@ onMounted(() => {
 
   // 首次进入：当前问题已在展示（onLoad 已完成本地/服务端恢复），
   // 直接开表计时，否则第一道题的回答时长永远为 0
-  if (interviewStore.config?.timer_enabled) startTimer()
+  startTimer()   // 计时始终进行（见 watch(questionKey) 上的说明），仅显示受 timer_enabled 控制
 
   uni.setKeepScreenOn({ keepScreenOn: true })
   scrollToBottom()
