@@ -1,0 +1,531 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="3240" height="4765" viewBox="0 0 3240 4765" font-family="'Microsoft YaHei','PingFang SC','Noto Sans SC','Hiragino Sans GB',sans-serif">
+<defs>
+<marker id="ah" viewBox="0 0 10 10" refX="8.6" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+  <path d="M 0.4 0.8 L 9.2 5 L 0.4 9.2 z" fill="context-stroke"/>
+</marker>
+</defs>
+<rect width="3240" height="4765" fill="#FFFFFF"/>
+<text x="180" y="76" font-size="42" font-weight="700" fill="#1F2A37">面霸AI 核心业务流程图</text>
+<text x="180" y="116" font-size="21" fill="#5A6675">AI 实时对话式面试模拟微信小程序　|　从触发准入到数据回流，形成完整业务闭环</text>
+<text x="3020" y="52" font-size="19" fill="#5A6675" text-anchor="end">2026 微信小程序开发大赛作品</text>
+<text x="3020" y="82" font-size="19" fill="#5A6675" text-anchor="end">主题：与 AI 共生</text>
+<text x="3020" y="112" font-size="19" fill="#5A6675" text-anchor="end">技术栈：uniapp · Node.js · MongoDB · Redis · DeepSeek/混元</text>
+<line x1="180" y1="146" x2="3020" y2="146" stroke="#1F2A37" stroke-width="2"/>
+<rect x="152" y="195" width="2896" height="720" rx="4" fill="#F5F6F8" stroke="#E2E5E9" stroke-width="1.5"/>
+<rect x="152" y="195" width="4" height="720" fill="#2E4E6F"/>
+<text x="186" y="231" font-size="22" font-weight="700" fill="#2E4E6F">1</text>
+<text x="214" y="231" font-size="24" font-weight="700" fill="#1F2A37">触发与准入</text>
+<rect x="152" y="955" width="2896" height="820" rx="4" fill="#F5F6F8" stroke="#E2E5E9" stroke-width="1.5"/>
+<rect x="152" y="955" width="4" height="820" fill="#2E4E6F"/>
+<text x="186" y="991" font-size="22" font-weight="700" fill="#2E4E6F">2</text>
+<text x="214" y="991" font-size="24" font-weight="700" fill="#1F2A37">面试配置与准入校验</text>
+<rect x="152" y="1815" width="2896" height="550" rx="4" fill="#F5F6F8" stroke="#E2E5E9" stroke-width="1.5"/>
+<rect x="152" y="1815" width="4" height="550" fill="#2E4E6F"/>
+<text x="186" y="1851" font-size="22" font-weight="700" fill="#2E4E6F">3</text>
+<text x="214" y="1851" font-size="24" font-weight="700" fill="#1F2A37">会话创建与初始化</text>
+<rect x="152" y="2615" width="2896" height="750" rx="4" fill="#F5F6F8" stroke="#E2E5E9" stroke-width="1.5"/>
+<rect x="152" y="2615" width="4" height="750" fill="#2E4E6F"/>
+<text x="186" y="2651" font-size="22" font-weight="700" fill="#2E4E6F">4</text>
+<text x="214" y="2651" font-size="24" font-weight="700" fill="#1F2A37">实时对话循环（核心引擎）</text>
+<rect x="152" y="3415" width="2896" height="530" rx="4" fill="#F5F6F8" stroke="#E2E5E9" stroke-width="1.5"/>
+<rect x="152" y="3415" width="4" height="530" fill="#2E4E6F"/>
+<text x="186" y="3451" font-size="22" font-weight="700" fill="#2E4E6F">5</text>
+<text x="214" y="3451" font-size="24" font-weight="700" fill="#1F2A37">五维评分与报告生成</text>
+<rect x="152" y="3995" width="2896" height="310" rx="4" fill="#F5F6F8" stroke="#E2E5E9" stroke-width="1.5"/>
+<rect x="152" y="3995" width="4" height="310" fill="#2E4E6F"/>
+<text x="186" y="4031" font-size="22" font-weight="700" fill="#2E4E6F">6</text>
+<text x="214" y="4031" font-size="24" font-weight="700" fill="#1F2A37">数据回流与业务闭环</text>
+<path d="M 500.0 383.0 L 562.0 383.0" fill="none" stroke="#55606E" stroke-width="2.4" stroke-linejoin="miter" stroke-linecap="butt" marker-end="url(#ah)"/>
+<path d="M 890.0 383.0 L 932.0 383.0" fill="none" stroke="#55606E" stroke-width="2.4" stroke-linejoin="miter" stroke-linecap="butt" marker-end="url(#ah)"/>
+<path d="M 1170.0 405.0 L 1240.0 405.0" fill="none" stroke="#55606E" stroke-width="2.4" stroke-linejoin="miter" stroke-linecap="butt" marker-end="url(#ah)"/>
+<path d="M 1055.0 480.0 L 1055.0 510.0 L 1100.0 510.0 L 1100.0 535.0" fill="none" stroke="#55606E" stroke-width="2.4" stroke-linejoin="miter" stroke-linecap="butt" marker-end="url(#ah)"/>
+<path d="M 1265.0 605.0 L 1340.0 605.0" fill="none" stroke="#55606E" stroke-width="2.4" stroke-linejoin="miter" stroke-linecap="butt" marker-end="url(#ah)"/>
+<path d="M 1570.0 605.0 L 1625.0 605.0" fill="none" stroke="#55606E" stroke-width="2.4" stroke-linejoin="miter" stroke-linecap="butt" marker-end="url(#ah)"/>
+<path d="M 1455.0 530.0 L 1455.0 505.0 L 1455.0 471.0" fill="none" stroke="#55606E" stroke-width="2.4" stroke-linejoin="miter" stroke-linecap="butt" marker-end="url(#ah)"/>
+<path d="M 1960.0 605.0 L 1960.0 505.0 L 1455.0 505.0" fill="none" stroke="#55606E" stroke-width="2.4" stroke-linejoin="miter" stroke-linecap="butt"/>
+<path d="M 520.0 805.0 L 582.0 805.0" fill="none" stroke="#55606E" stroke-width="2.4" stroke-linejoin="miter" stroke-linecap="butt" marker-end="url(#ah)"/>
+<path d="M 885.0 820.0 L 945.0 820.0" fill="none" stroke="#55606E" stroke-width="2.4" stroke-linejoin="miter" stroke-linecap="butt" marker-end="url(#ah)"/>
+<path d="M 760.0 750.0 L 760.0 725.0 L 1555.0 725.0 L 1555.0 765.0" fill="none" stroke="#55606E" stroke-width="2.4" stroke-linejoin="miter" stroke-linecap="butt" marker-end="url(#ah)"/>
+<path d="M 1055.0 455.0 L 1055.0 493.0" fill="none" stroke="#55606E" stroke-width="2.4" stroke-linejoin="miter" stroke-linecap="butt"/>
+<path d="M 1405.0 471.0 L 1405.0 935.0 L 350.0 935.0 L 350.0 1095.0" fill="none" stroke="#55606E" stroke-width="2.4" stroke-linejoin="miter" stroke-linecap="butt" marker-end="url(#ah)"/>
+<path d="M 520.0 1143.0 L 562.0 1143.0" fill="none" stroke="#55606E" stroke-width="2.4" stroke-linejoin="miter" stroke-linecap="butt" marker-end="url(#ah)"/>
+<path d="M 810.0 1170.0 L 855.0 1170.0" fill="none" stroke="#55606E" stroke-width="2.4" stroke-linejoin="miter" stroke-linecap="butt" marker-end="url(#ah)"/>
+<path d="M 1190.0 1143.0 L 1265.0 1143.0" fill="none" stroke="#55606E" stroke-width="2.4" stroke-linejoin="miter" stroke-linecap="butt" marker-end="url(#ah)"/>
+<path d="M 1600.0 1143.0 L 1688.0 1143.0" fill="none" stroke="#55606E" stroke-width="2.4" stroke-linejoin="miter" stroke-linecap="butt" marker-end="url(#ah)"/>
+<path d="M 1910.0 1170.0 L 1955.0 1170.0" fill="none" stroke="#55606E" stroke-width="2.4" stroke-linejoin="miter" stroke-linecap="butt" marker-end="url(#ah)"/>
+<path d="M 700.0 1250.0 L 700.0 1325.0" fill="none" stroke="#55606E" stroke-width="2.4" stroke-linejoin="miter" stroke-linecap="butt" marker-end="url(#ah)"/>
+<path d="M 1800.0 1250.0 L 1800.0 1285.0 L 1170.0 1285.0 L 1170.0 1325.0" fill="none" stroke="#55606E" stroke-width="2.4" stroke-linejoin="miter" stroke-linecap="butt" marker-end="url(#ah)"/>
+<path d="M 590.0 1385.0 L 395.0 1385.0 L 395.0 1185.0" fill="none" stroke="#55606E" stroke-width="2.4" stroke-linejoin="miter" stroke-linecap="butt" stroke-dasharray="11 7"/>
+<path d="M 520.0 1588.0 L 562.0 1588.0" fill="none" stroke="#55606E" stroke-width="2.4" stroke-linejoin="miter" stroke-linecap="butt" marker-end="url(#ah)"/>
+<path d="M 930.0 1588.0 L 992.0 1588.0" fill="none" stroke="#55606E" stroke-width="2.4" stroke-linejoin="miter" stroke-linecap="butt" marker-end="url(#ah)"/>
+<path d="M 1170.0 1612.0 L 1170.0 1737.0 L 395.0 1737.0 L 395.0 1185.0" fill="none" stroke="#55606E" stroke-width="2.4" stroke-linejoin="miter" stroke-linecap="butt" stroke-dasharray="11 7"/>
+<path d="M 1435.0 1243.0 L 1435.0 1795.0 L 350.0 1795.0 L 350.0 1955.0" fill="none" stroke="#55606E" stroke-width="2.4" stroke-linejoin="miter" stroke-linecap="butt" marker-end="url(#ah)"/>
+<path d="M 520.0 2003.0 L 582.0 2003.0" fill="none" stroke="#55606E" stroke-width="2.4" stroke-linejoin="miter" stroke-linecap="butt" marker-end="url(#ah)"/>
+<path d="M 930.0 2003.0 L 992.0 2003.0" fill="none" stroke="#55606E" stroke-width="2.4" stroke-linejoin="miter" stroke-linecap="butt" marker-end="url(#ah)"/>
+<path d="M 1340.0 2003.0 L 1418.0 2003.0" fill="none" stroke="#55606E" stroke-width="2.4" stroke-linejoin="miter" stroke-linecap="butt" marker-end="url(#ah)"/>
+<path d="M 1645.0 2030.0 L 1685.0 2030.0" fill="none" stroke="#55606E" stroke-width="2.4" stroke-linejoin="miter" stroke-linecap="butt" marker-end="url(#ah)"/>
+<path d="M 2020.0 2003.0 L 2082.0 2003.0" fill="none" stroke="#55606E" stroke-width="2.4" stroke-linejoin="miter" stroke-linecap="butt" marker-end="url(#ah)"/>
+<path d="M 2420.0 2003.0 L 2482.0 2003.0" fill="none" stroke="#55606E" stroke-width="2.4" stroke-linejoin="miter" stroke-linecap="butt" marker-end="url(#ah)"/>
+<path d="M 1530.0 2110.0 L 1530.0 2185.0" fill="none" stroke="#55606E" stroke-width="2.4" stroke-linejoin="miter" stroke-linecap="butt" marker-end="url(#ah)"/>
+<path d="M 1730.0 2245.0 L 2260.0 2245.0 L 2260.0 2075.0" fill="none" stroke="#55606E" stroke-width="2.4" stroke-linejoin="miter" stroke-linecap="butt"/>
+<path d="M 2655.0 2103.0 L 2655.0 2245.0 L 2432.0 2245.0" fill="none" stroke="#55606E" stroke-width="2.4" stroke-linejoin="miter" stroke-linecap="butt"/>
+<path d="M 2260.0 2245.0 L 2260.0 2185.0" fill="none" stroke="#55606E" stroke-width="2.4" stroke-linejoin="miter" stroke-linecap="butt"/>
+<path d="M 350.0 2245.0 L 350.0 2003.0" fill="none" stroke="#2F6B4F" stroke-width="2.4" stroke-linejoin="miter" stroke-linecap="butt" stroke-dasharray="11 7"/>
+<path d="M 2260.0 2305.0 L 2260.0 2490.0 L 350.0 2490.0 L 350.0 2755.0" fill="none" stroke="#55606E" stroke-width="2.4" stroke-linejoin="miter" stroke-linecap="butt" marker-end="url(#ah)"/>
+<path d="M 500.0 2803.0 L 552.0 2803.0" fill="none" stroke="#55606E" stroke-width="2.4" stroke-linejoin="miter" stroke-linecap="butt" marker-end="url(#ah)"/>
+<path d="M 890.0 2803.0 L 982.0 2803.0" fill="none" stroke="#55606E" stroke-width="2.4" stroke-linejoin="miter" stroke-linecap="butt" marker-end="url(#ah)"/>
+<path d="M 1175.0 2830.0 L 1205.0 2830.0" fill="none" stroke="#55606E" stroke-width="2.4" stroke-linejoin="miter" stroke-linecap="butt" marker-end="url(#ah)"/>
+<path d="M 1520.0 2803.0 L 1572.0 2803.0" fill="none" stroke="#55606E" stroke-width="2.4" stroke-linejoin="miter" stroke-linecap="butt" marker-end="url(#ah)"/>
+<path d="M 1910.0 2803.0 L 1962.0 2803.0" fill="none" stroke="#55606E" stroke-width="2.4" stroke-linejoin="miter" stroke-linecap="butt" marker-end="url(#ah)"/>
+<path d="M 2300.0 2803.0 L 2352.0 2803.0" fill="none" stroke="#55606E" stroke-width="2.4" stroke-linejoin="miter" stroke-linecap="butt" marker-end="url(#ah)"/>
+<path d="M 2680.0 2803.0 L 2730.0 2803.0" fill="none" stroke="#55606E" stroke-width="2.4" stroke-linejoin="miter" stroke-linecap="butt" marker-end="url(#ah)"/>
+<path d="M 1080.0 2910.0 L 1080.0 2975.0 L 163.0 2975.0 L 163.0 2827.0 L 180.0 2827.0" fill="none" stroke="#9C4A3C" stroke-width="2.4" stroke-linejoin="miter" stroke-linecap="butt" stroke-dasharray="11 7" marker-end="url(#ah)"/>
+<path d="M 2790.0 2920.0 L 2790.0 3015.0 L 355.0 3015.0 L 355.0 3105.0" fill="none" stroke="#2E4E6F" stroke-width="2.4" stroke-linejoin="miter" stroke-linecap="butt" marker-end="url(#ah)"/>
+<path d="M 2920.0 2830.0 L 2995.0 2830.0 L 2995.0 3055.0 L 1080.0 3055.0 L 1080.0 3100.0" fill="none" stroke="#2E4E6F" stroke-width="2.4" stroke-linejoin="miter" stroke-linecap="butt" marker-end="url(#ah)"/>
+<path d="M 2790.0 2740.0 L 2790.0 2700.0 L 3120.0 2700.0 L 3120.0 3090.0 L 1410.0 3090.0 L 1410.0 3105.0" fill="none" stroke="#2E4E6F" stroke-width="2.4" stroke-linejoin="miter" stroke-linecap="butt" marker-end="url(#ah)"/>
+<path d="M 265.0 3249.0 L 265.0 2899.0" fill="none" stroke="#2E4E6F" stroke-width="2.4" stroke-linejoin="miter" stroke-linecap="butt" marker-end="url(#ah)"/>
+<path d="M 735.0 3249.0 L 735.0 3335.0 L 215.0 3335.0 L 215.0 2899.0" fill="none" stroke="#2E4E6F" stroke-width="2.4" stroke-linejoin="miter" stroke-linecap="butt" marker-end="url(#ah)"/>
+<path d="M 1190.0 3180.0 L 1235.0 3180.0" fill="none" stroke="#55606E" stroke-width="2.4" stroke-linejoin="miter" stroke-linecap="butt" marker-end="url(#ah)"/>
+<path d="M 970.0 3180.0 L 915.0 3180.0" fill="none" stroke="#2E4E6F" stroke-width="2.4" stroke-linejoin="miter" stroke-linecap="butt" marker-end="url(#ah)"/>
+<path d="M 1410.0 3251.0 L 1410.0 3390.0 L 350.0 3390.0 L 350.0 3555.0" fill="none" stroke="#55606E" stroke-width="2.4" stroke-linejoin="miter" stroke-linecap="butt" marker-end="url(#ah)"/>
+<path d="M 520.0 3603.0 L 582.0 3603.0" fill="none" stroke="#55606E" stroke-width="2.4" stroke-linejoin="miter" stroke-linecap="butt" marker-end="url(#ah)"/>
+<path d="M 930.0 3603.0 L 992.0 3603.0" fill="none" stroke="#55606E" stroke-width="2.4" stroke-linejoin="miter" stroke-linecap="butt" marker-end="url(#ah)"/>
+<path d="M 1350.0 3603.0 L 1412.0 3603.0" fill="none" stroke="#55606E" stroke-width="2.4" stroke-linejoin="miter" stroke-linecap="butt" marker-end="url(#ah)"/>
+<path d="M 1760.0 3603.0 L 1822.0 3603.0" fill="none" stroke="#55606E" stroke-width="2.4" stroke-linejoin="miter" stroke-linecap="butt" marker-end="url(#ah)"/>
+<path d="M 2170.0 3603.0 L 2232.0 3603.0" fill="none" stroke="#55606E" stroke-width="2.4" stroke-linejoin="miter" stroke-linecap="butt" marker-end="url(#ah)"/>
+<path d="M 2410.0 3703.0 L 2410.0 3817.0 L 1295.0 3817.0" fill="none" stroke="#55606E" stroke-width="2.4" stroke-linejoin="miter" stroke-linecap="butt" marker-end="url(#ah)"/>
+<path d="M 1055.0 3817.0 L 790.0 3817.0 L 790.0 3841.0" fill="none" stroke="#55606E" stroke-width="2.4" stroke-linejoin="miter" stroke-linecap="butt" marker-end="url(#ah)"/>
+<path d="M 960.0 3793.0 L 1230.0 3793.0" fill="none" stroke="#55606E" stroke-width="2.4" stroke-linejoin="miter" stroke-linecap="butt" marker-end="url(#ah)"/>
+<path d="M 1175.0 3897.0 L 1175.0 3935.0 L 1570.0 3935.0 L 1570.0 3841.0" fill="none" stroke="#55606E" stroke-width="2.4" stroke-linejoin="miter" stroke-linecap="butt" marker-end="url(#ah)"/>
+<path d="M 1570.0 3793.0 L 1630.0 3793.0" fill="none" stroke="#55606E" stroke-width="2.4" stroke-linejoin="miter" stroke-linecap="butt" marker-end="url(#ah)"/>
+<path d="M 2010.0 3841.0 L 2010.0 3970.0 L 350.0 3970.0 L 350.0 4135.0" fill="none" stroke="#55606E" stroke-width="2.4" stroke-linejoin="miter" stroke-linecap="butt" marker-end="url(#ah)"/>
+<path d="M 510.0 4207.0 L 570.0 4207.0" fill="none" stroke="#55606E" stroke-width="2.4" stroke-linejoin="miter" stroke-linecap="butt" marker-end="url(#ah)"/>
+<path d="M 900.0 4207.0 L 960.0 4195.0" fill="none" stroke="#55606E" stroke-width="2.4" stroke-linejoin="miter" stroke-linecap="butt" marker-end="url(#ah)"/>
+<path d="M 1290.0 4195.0 L 1350.0 4195.0" fill="none" stroke="#55606E" stroke-width="2.4" stroke-linejoin="miter" stroke-linecap="butt" marker-end="url(#ah)"/>
+<path d="M 1680.0 4195.0 L 1740.0 4207.0" fill="none" stroke="#55606E" stroke-width="2.4" stroke-linejoin="miter" stroke-linecap="butt" marker-end="url(#ah)"/>
+<path d="M 2080.0 4207.0 L 2140.0 4207.0" fill="none" stroke="#55606E" stroke-width="2.4" stroke-linejoin="miter" stroke-linecap="butt" marker-end="url(#ah)"/>
+<path d="M 1910.0 4279.0 L 1910.0 4367.0 L 115.0 4367.0 L 115.0 1167.0 L 180.0 1167.0" fill="none" stroke="#2E4E6F" stroke-width="5.5" stroke-linejoin="miter" stroke-linecap="butt" stroke-dasharray="11 7" marker-end="url(#ah)"/>
+<rect x="180" y="335" width="320" height="144" fill="#FFFFFF" stroke="#8E98A5" stroke-width="1.6"/>
+<line x1="180" y1="369" x2="500" y2="369" stroke="#E2E5E9" stroke-width="1.2"/>
+<text x="194" y="358" font-size="15" fill="#6B7480">端</text>
+<text x="340.0" y="407" font-size="23.0" font-weight="700" fill="#1F2A37" text-anchor="middle">小程序启动</text>
+<text x="340.0" y="437" font-size="18.0" fill="#5A6675" text-anchor="middle">onLaunch 注册隐私拦截器</text>
+<text x="340.0" y="461" font-size="18.0" fill="#5A6675" text-anchor="middle">恢复登录态 → 拉取统计数据</text>
+<rect x="570" y="335" width="320" height="144" fill="#FFFFFF" stroke="#8E98A5" stroke-width="1.6"/>
+<line x1="570" y1="369" x2="890" y2="369" stroke="#E2E5E9" stroke-width="1.2"/>
+<text x="584" y="358" font-size="15" fill="#6B7480">端</text>
+<text x="730.0" y="407" font-size="23.0" font-weight="700" fill="#1F2A37" text-anchor="middle">隐私授权拦截</text>
+<text x="730.0" y="437" font-size="18.0" fill="#5A6675" text-anchor="middle">头像 / 录音 / 海报分场景授权</text>
+<text x="730.0" y="461" font-size="18.0" fill="#5A6675" text-anchor="middle">3s 超时降级为自定义弹窗</text>
+<polygon points="1055 330.0 1170.0 405 1055 480.0 940.0 405" fill="#FFFFFF" stroke="#8E98A5" stroke-width="1.6"/>
+<text x="1055" y="388.0" font-size="20.0" font-weight="700" fill="#1F2A37" text-anchor="middle">本地 Token</text>
+<text x="1055" y="413.0" font-size="20.0" font-weight="700" fill="#1F2A37" text-anchor="middle">已登录？</text>
+<rect x="1245" y="335" width="320" height="144" fill="#FFFFFF" stroke="#8E98A5" stroke-width="1.6"/>
+<line x1="1245" y1="369" x2="1565" y2="369" stroke="#E2E5E9" stroke-width="1.2"/>
+<text x="1259" y="358" font-size="15" fill="#6B7480">端</text>
+<text x="1405.0" y="407" font-size="23.0" font-weight="700" fill="#1F2A37" text-anchor="middle">首页 · 业务主入口</text>
+<text x="1405.0" y="437" font-size="18.0" fill="#5A6675" text-anchor="middle">开始面试 / 快速练习 / 岗位库</text>
+<text x="1405.0" y="461" font-size="18.0" fill="#5A6675" text-anchor="middle">历史记录 / 数据看板</text>
+<rect x="935" y="535" width="330" height="144" fill="#FFFFFF" stroke="#8E98A5" stroke-width="1.6"/>
+<line x1="935" y1="569" x2="1265" y2="569" stroke="#E2E5E9" stroke-width="1.2"/>
+<text x="949" y="558" font-size="15" fill="#5A6675">端+服务端</text>
+<text x="1100.0" y="607" font-size="23.0" font-weight="700" fill="#1F2A37" text-anchor="middle">静默登录</text>
+<text x="1100.0" y="637" font-size="18.0" fill="#5A6675" text-anchor="middle">wx.login 取 code → 后端换 openid</text>
+<text x="1100.0" y="661" font-size="18.0" fill="#5A6675" text-anchor="middle">签发 JWT（7 天有效）</text>
+<polygon points="1455 530.0 1570.0 605 1455 680.0 1340.0 605" fill="#FFFFFF" stroke="#8E98A5" stroke-width="1.6"/>
+<text x="1455" y="588.0" font-size="20.0" font-weight="700" fill="#1F2A37" text-anchor="middle">登录</text>
+<text x="1455" y="613.0" font-size="20.0" font-weight="700" fill="#1F2A37" text-anchor="middle">成功？</text>
+<rect x="1630" y="535" width="330" height="144" fill="#FFFFFF" stroke="#8E98A5" stroke-width="1.6"/>
+<line x1="1630" y1="569" x2="1960" y2="569" stroke="#E2E5E9" stroke-width="1.2"/>
+<text x="1644" y="558" font-size="15" fill="#6B7480">端</text>
+<text x="1795.0" y="607" font-size="23.0" font-weight="700" fill="#1F2A37" text-anchor="middle">退避重试 → 手动登录</text>
+<text x="1795.0" y="637" font-size="18.0" fill="#5A6675" text-anchor="middle">网络类错误 800ms×n 退避重试</text>
+<text x="1795.0" y="661" font-size="18.0" fill="#5A6675" text-anchor="middle">仍失败：引导用户手动登录</text>
+<rect x="180" y="750" width="340" height="144" fill="#FFFFFF" stroke="#8E98A5" stroke-width="1.6"/>
+<line x1="180" y1="784" x2="520" y2="784" stroke="#E2E5E9" stroke-width="1.2"/>
+<text x="194" y="773" font-size="15" fill="#6B7480">微信AI</text>
+<text x="350.0" y="822" font-size="23.0" font-weight="700" fill="#1F2A37" text-anchor="middle">微信 AI 生态入口</text>
+<text x="350.0" y="852" font-size="18.0" fill="#5A6675" text-anchor="middle">4 个原子 Skill 接口</text>
+<text x="350.0" y="876" font-size="18.0" fill="#5A6675" text-anchor="middle">HMAC 签名 + ±5 分钟时窗</text>
+<polygon points="760 750.0 885.0 820 760 890.0 635.0 820" fill="#FFFFFF" stroke="#8E98A5" stroke-width="1.6"/>
+<text x="760" y="803.0" font-size="20.0" font-weight="700" fill="#1F2A37" text-anchor="middle">openid</text>
+<text x="760" y="828.0" font-size="20.0" font-weight="700" fill="#1F2A37" text-anchor="middle">可解析？</text>
+<rect x="950" y="760" width="320" height="144" fill="#FFFFFF" stroke="#8E98A5" stroke-width="1.6"/>
+<line x1="950" y1="794" x2="1270" y2="794" stroke="#E2E5E9" stroke-width="1.2"/>
+<text x="964" y="783" font-size="15" fill="#6B7480">微信AI</text>
+<text x="1110.0" y="832" font-size="23.0" font-weight="700" fill="#1F2A37" text-anchor="middle">游客态处理</text>
+<text x="1110.0" y="862" font-size="18.0" fill="#5A6675" text-anchor="middle">仅返回 navigate 跳转卡片</text>
+<text x="1110.0" y="886" font-size="18.0" fill="#5A6675" text-anchor="middle">引导进入小程序完成登录</text>
+<rect x="1390" y="760" width="340" height="144" fill="#FFFFFF" stroke="#8E98A5" stroke-width="1.6"/>
+<line x1="1390" y1="794" x2="1730" y2="794" stroke="#E2E5E9" stroke-width="1.2"/>
+<text x="1404" y="783" font-size="15" fill="#6B7480">微信AI</text>
+<text x="1560.0" y="832" font-size="23.0" font-weight="700" fill="#1F2A37" text-anchor="middle">建档 / 复用用户</text>
+<text x="1560.0" y="862" font-size="18.0" fill="#5A6675" text-anchor="middle">免 JWT，首次触达即建号</text>
+<text x="1560.0" y="886" font-size="18.0" fill="#5A6675" text-anchor="middle">直接创建会话，跳过配置页</text>
+<rect x="180" y="1095" width="340" height="144" fill="#FFFFFF" stroke="#8E98A5" stroke-width="1.6"/>
+<line x1="180" y1="1129" x2="520" y2="1129" stroke="#E2E5E9" stroke-width="1.2"/>
+<text x="194" y="1118" font-size="15" fill="#6B7480">端</text>
+<text x="350.0" y="1167" font-size="23.0" font-weight="700" fill="#1F2A37" text-anchor="middle">面试配置（七项）</text>
+<text x="350.0" y="1197" font-size="18.0" fill="#5A6675" text-anchor="middle">类型 / 岗位 / 难度 / 音色</text>
+<text x="350.0" y="1221" font-size="18.0" fill="#5A6675" text-anchor="middle">轮次 3–15 / 语音作答 / 计时</text>
+<polygon points="700 1090.0 810.0 1170 700 1250.0 590.0 1170" fill="#FFFFFF" stroke="#8E98A5" stroke-width="1.6"/>
+<text x="700" y="1153.0" font-size="20.0" font-weight="700" fill="#1F2A37" text-anchor="middle">准入校验</text>
+<text x="700" y="1178.0" font-size="20.0" font-weight="700" fill="#1F2A37" text-anchor="middle">通过？</text>
+<rect x="860" y="1095" width="330" height="144" fill="#FFFFFF" stroke="#8E98A5" stroke-width="1.6"/>
+<line x1="860" y1="1129" x2="1190" y2="1129" stroke="#E2E5E9" stroke-width="1.2"/>
+<text x="874" y="1118" font-size="15" fill="#6B7480">端</text>
+<text x="1025.0" y="1167" font-size="23.0" font-weight="700" fill="#1F2A37" text-anchor="middle">读取自定义题目</text>
+<text x="1025.0" y="1197" font-size="18.0" fill="#5A6675" text-anchor="middle">本地 storage 暂存，只读不删</text>
+<text x="1025.0" y="1221" font-size="18.0" fill="#5A6675" text-anchor="middle">创建成功后才清除</text>
+<rect x="1270" y="1095" width="330" height="144" fill="#FFFFFF" stroke="#8E98A5" stroke-width="1.6"/>
+<line x1="1270" y1="1129" x2="1600" y2="1129" stroke="#E2E5E9" stroke-width="1.2"/>
+<text x="1284" y="1118" font-size="15" fill="#6B7480">端</text>
+<text x="1435.0" y="1167" font-size="23.0" font-weight="700" fill="#1F2A37" text-anchor="middle">提交创建面试</text>
+<text x="1435.0" y="1197" font-size="18.0" fill="#5A6675" text-anchor="middle">POST /interviews（60s）</text>
+<text x="1435.0" y="1221" font-size="18.0" fill="#5A6675" text-anchor="middle">每日 10 场免费额度</text>
+<polygon points="1800 1090.0 1910.0 1170 1800 1250.0 1690.0 1170" fill="#FFFFFF" stroke="#8E98A5" stroke-width="1.6"/>
+<text x="1800" y="1153.0" font-size="20.0" font-weight="700" fill="#1F2A37" text-anchor="middle">创建</text>
+<text x="1800" y="1178.0" font-size="20.0" font-weight="700" fill="#1F2A37" text-anchor="middle">成功？</text>
+<rect x="1960" y="1095" width="330" height="144" fill="#FFFFFF" stroke="#8E98A5" stroke-width="1.6"/>
+<line x1="1960" y1="1129" x2="2290" y2="1129" stroke="#E2E5E9" stroke-width="1.2"/>
+<text x="1974" y="1118" font-size="15" fill="#6B7480">端</text>
+<text x="2125.0" y="1167" font-size="23.0" font-weight="700" fill="#1F2A37" text-anchor="middle">进入面试进行页</text>
+<text x="2125.0" y="1197" font-size="18.0" fill="#5A6675" text-anchor="middle">redirectTo 面试会话页</text>
+<text x="2125.0" y="1221" font-size="18.0" fill="#5A6675" text-anchor="middle">首题 TTS 已预合成就绪</text>
+<rect x="590" y="1325" width="340" height="168" fill="#FFFFFF" stroke="#8E98A5" stroke-width="1.6"/>
+<line x1="590" y1="1359" x2="930" y2="1359" stroke="#E2E5E9" stroke-width="1.2"/>
+<text x="604" y="1348" font-size="15" fill="#6B7480">端</text>
+<text x="760.0" y="1397" font-size="23.0" font-weight="700" fill="#1F2A37" text-anchor="middle">拦截与引导</text>
+<text x="760.0" y="1427" font-size="18.0" fill="#5A6675" text-anchor="middle">未选岗位 → toast 提示</text>
+<text x="760.0" y="1451" font-size="18.0" fill="#5A6675" text-anchor="middle">未登录 → 弹窗引导登录</text>
+<text x="760.0" y="1475" font-size="18.0" fill="#5A6675" text-anchor="middle">额度耗尽 → 次日 0 点恢复</text>
+<rect x="1000" y="1325" width="340" height="144" fill="#FFFFFF" stroke="#8E98A5" stroke-width="1.6"/>
+<line x1="1000" y1="1359" x2="1340" y2="1359" stroke="#E2E5E9" stroke-width="1.2"/>
+<text x="1014" y="1348" font-size="15" fill="#6B7480">端</text>
+<text x="1170.0" y="1397" font-size="23.0" font-weight="700" fill="#1F2A37" text-anchor="middle">创建失败提示</text>
+<text x="1170.0" y="1427" font-size="18.0" fill="#5A6675" text-anchor="middle">toast 具体失败原因</text>
+<text x="1170.0" y="1451" font-size="18.0" fill="#5A6675" text-anchor="middle">保留表单，可直接重试</text>
+<rect x="180" y="1540" width="340" height="144" fill="#FFFFFF" stroke="#8E98A5" stroke-width="1.6"/>
+<line x1="180" y1="1574" x2="520" y2="1574" stroke="#E2E5E9" stroke-width="1.2"/>
+<text x="194" y="1563" font-size="15" fill="#6B7480">端</text>
+<text x="350.0" y="1612" font-size="23.0" font-weight="700" fill="#1F2A37" text-anchor="middle">快速练习 · 单题</text>
+<text x="350.0" y="1642" font-size="18.0" fill="#5A6675" text-anchor="middle">GET /practice/question</text>
+<text x="350.0" y="1666" font-size="18.0" fill="#5A6675" text-anchor="middle">题库优先（2078 题）→ AI 兜底</text>
+<rect x="590" y="1540" width="340" height="144" fill="#FFFFFF" stroke="#8E98A5" stroke-width="1.6"/>
+<line x1="590" y1="1574" x2="930" y2="1574" stroke="#E2E5E9" stroke-width="1.2"/>
+<text x="604" y="1563" font-size="15" fill="#6B7480">AI</text>
+<text x="760.0" y="1612" font-size="23.0" font-weight="700" fill="#1F2A37" text-anchor="middle">单题 AI 点评</text>
+<text x="760.0" y="1642" font-size="18.0" fill="#5A6675" text-anchor="middle">评分 + 点评 + 优点 + 建议</text>
+<text x="760.0" y="1666" font-size="18.0" fill="#5A6675" text-anchor="middle">不落库，仅本地展示</text>
+<rect x="1000" y="1540" width="340" height="144" fill="#FFFFFF" stroke="#8E98A5" stroke-width="1.6"/>
+<line x1="1000" y1="1574" x2="1340" y2="1574" stroke="#E2E5E9" stroke-width="1.2"/>
+<text x="1014" y="1563" font-size="15" fill="#6B7480">端</text>
+<text x="1170.0" y="1612" font-size="23.0" font-weight="700" fill="#1F2A37" text-anchor="middle">继续 / 转入完整面试</text>
+<text x="1170.0" y="1642" font-size="18.0" fill="#5A6675" text-anchor="middle">换一题 · 重新点评</text>
+<text x="1170.0" y="1666" font-size="18.0" fill="#5A6675" text-anchor="middle">一键带参转入完整面试</text>
+<rect x="180" y="1955" width="340" height="144" fill="#FFFFFF" stroke="#8E98A5" stroke-width="1.6"/>
+<line x1="180" y1="1989" x2="520" y2="1989" stroke="#E2E5E9" stroke-width="1.2"/>
+<text x="194" y="1978" font-size="15" fill="#6B7480">服务端</text>
+<text x="350.0" y="2027" font-size="23.0" font-weight="700" fill="#1F2A37" text-anchor="middle">内容安全检测</text>
+<text x="350.0" y="2057" font-size="18.0" fill="#5A6675" text-anchor="middle">岗位名 + 自定义题目（≤20 题）</text>
+<text x="350.0" y="2081" font-size="18.0" fill="#5A6675" text-anchor="middle">本地敏感词 → 微信 msg_sec_check</text>
+<rect x="590" y="1955" width="340" height="144" fill="#FFFFFF" stroke="#8E98A5" stroke-width="1.6"/>
+<line x1="590" y1="1989" x2="930" y2="1989" stroke="#E2E5E9" stroke-width="1.2"/>
+<text x="604" y="1978" font-size="15" fill="#6B7480">服务端</text>
+<text x="760.0" y="2027" font-size="23.0" font-weight="700" fill="#1F2A37" text-anchor="middle">题库锚定抽题</text>
+<text x="760.0" y="2057" font-size="18.0" fill="#5A6675" text-anchor="middle">同岗位 / 同难度 / 题面去重</text>
+<text x="760.0" y="2081" font-size="18.0" fill="#5A6675" text-anchor="middle">排除当前题型，保证多样性</text>
+<rect x="1000" y="1955" width="340" height="144" fill="#FFFFFF" stroke="#8E98A5" stroke-width="1.6"/>
+<line x1="1000" y1="1989" x2="1340" y2="1989" stroke="#E2E5E9" stroke-width="1.2"/>
+<text x="1014" y="1978" font-size="15" fill="#6B7480">AI</text>
+<text x="1170.0" y="2027" font-size="23.0" font-weight="700" fill="#1F2A37" text-anchor="middle">AI 生成首题</text>
+<text x="1170.0" y="2057" font-size="18.0" fill="#5A6675" text-anchor="middle">注入面试官人设 + 题库样本</text>
+<text x="1170.0" y="2081" font-size="18.0" fill="#5A6675" text-anchor="middle">8s 超时 → 兜底开场题</text>
+<polygon points="1530 1950.0 1645.0 2030 1530 2110.0 1415.0 2030" fill="#FFFFFF" stroke="#8E98A5" stroke-width="1.6"/>
+<text x="1530" y="2013.0" font-size="20.0" font-weight="700" fill="#1F2A37" text-anchor="middle">首题输出</text>
+<text x="1530" y="2038.0" font-size="20.0" font-weight="700" fill="#1F2A37" text-anchor="middle">合规？</text>
+<rect x="1690" y="1955" width="330" height="144" fill="#FFFFFF" stroke="#8E98A5" stroke-width="1.6"/>
+<line x1="1690" y1="1989" x2="2020" y2="1989" stroke="#E2E5E9" stroke-width="1.2"/>
+<text x="1704" y="1978" font-size="15" fill="#6B7480">服务端</text>
+<text x="1855.0" y="2027" font-size="23.0" font-weight="700" fill="#1F2A37" text-anchor="middle">TTS 预合成</text>
+<text x="1855.0" y="2057" font-size="18.0" fill="#5A6675" text-anchor="middle">首题音频预生成</text>
+<text x="1855.0" y="2081" font-size="18.0" fill="#5A6675" text-anchor="middle">与客户端渲染并行</text>
+<rect x="2090" y="1955" width="330" height="144" fill="#FFFFFF" stroke="#8E98A5" stroke-width="1.6"/>
+<line x1="2090" y1="1989" x2="2420" y2="1989" stroke="#E2E5E9" stroke-width="1.2"/>
+<text x="2104" y="1978" font-size="15" fill="#6B7480">数据</text>
+<text x="2255.0" y="2027" font-size="23.0" font-weight="700" fill="#1F2A37" text-anchor="middle">会话落库</text>
+<text x="2255.0" y="2057" font-size="18.0" fill="#5A6675" text-anchor="middle">Interview（in_progress）</text>
+<text x="2255.0" y="2081" font-size="18.0" fill="#5A6675" text-anchor="middle">+ InterviewRound #1</text>
+<rect x="2490" y="1955" width="330" height="144" fill="#FFFFFF" stroke="#8E98A5" stroke-width="1.6"/>
+<line x1="2490" y1="1989" x2="2820" y2="1989" stroke="#E2E5E9" stroke-width="1.2"/>
+<text x="2504" y="1978" font-size="15" fill="#6B7480">数据</text>
+<text x="2655.0" y="2027" font-size="23.0" font-weight="700" fill="#1F2A37" text-anchor="middle">Redis 会话</text>
+<text x="2655.0" y="2057" font-size="18.0" fill="#5A6675" text-anchor="middle">interview:{id}，24h TTL</text>
+<text x="2655.0" y="2081" font-size="18.0" fill="#5A6675" text-anchor="middle">轮次 / 已问题目 / 自定义题队列</text>
+<rect x="1390" y="2185" width="340" height="144" fill="#FFFFFF" stroke="#8E98A5" stroke-width="1.6"/>
+<line x1="1390" y1="2219" x2="1730" y2="2219" stroke="#E2E5E9" stroke-width="1.2"/>
+<text x="1404" y="2208" font-size="15" fill="#6B7480">服务端</text>
+<text x="1560.0" y="2257" font-size="23.0" font-weight="700" fill="#1F2A37" text-anchor="middle">中性兜底开场题</text>
+<text x="1560.0" y="2287" font-size="18.0" fill="#5A6675" text-anchor="middle">替换为合规的自我介绍题</text>
+<text x="1560.0" y="2311" font-size="18.0" fill="#5A6675" text-anchor="middle">保证用户看不到违规文案</text>
+<rect x="2090" y="2185" width="340" height="144" fill="#FFFFFF" stroke="#8E98A5" stroke-width="1.6"/>
+<line x1="2090" y1="2219" x2="2430" y2="2219" stroke="#E2E5E9" stroke-width="1.2"/>
+<text x="2104" y="2208" font-size="15" fill="#6B7480">服务端</text>
+<text x="2260.0" y="2257" font-size="23.0" font-weight="700" fill="#1F2A37" text-anchor="middle">返回会话与首题</text>
+<text x="2260.0" y="2287" font-size="18.0" fill="#5A6675" text-anchor="middle">interview_id + first_question</text>
+<text x="2260.0" y="2311" font-size="18.0" fill="#5A6675" text-anchor="middle">客户端进入面试页开始作答</text>
+<rect x="180" y="2185" width="340" height="120" fill="#FFFFFF" stroke="#8E98A5" stroke-width="1.6"/>
+<line x1="180" y1="2219" x2="520" y2="2219" stroke="#E2E5E9" stroke-width="1.2"/>
+<text x="194" y="2208" font-size="15" fill="#6B7480">微信AI</text>
+<text x="350.0" y="2257" font-size="23.0" font-weight="700" fill="#1F2A37" text-anchor="middle">AI Skill 直建会话</text>
+<text x="350.0" y="2287" font-size="18.0" fill="#5A6675" text-anchor="middle">跳过配置页，复用同一条创建链路</text>
+<rect x="180" y="2755" width="320" height="144" fill="#FFFFFF" stroke="#8E98A5" stroke-width="1.6"/>
+<line x1="180" y1="2789" x2="500" y2="2789" stroke="#E2E5E9" stroke-width="1.2"/>
+<text x="194" y="2778" font-size="15" fill="#6B7480">端</text>
+<text x="340.0" y="2827" font-size="23.0" font-weight="700" fill="#1F2A37" text-anchor="middle">用户作答</text>
+<text x="340.0" y="2857" font-size="18.0" fill="#5A6675" text-anchor="middle">语音：录音 60s → ASR 转文字</text>
+<text x="340.0" y="2881" font-size="18.0" fill="#5A6675" text-anchor="middle">文字：输入 ≤2000 字</text>
+<rect x="560" y="2755" width="330" height="144" fill="#FFFFFF" stroke="#8E98A5" stroke-width="1.6"/>
+<line x1="560" y1="2789" x2="890" y2="2789" stroke="#E2E5E9" stroke-width="1.2"/>
+<text x="574" y="2778" font-size="15" fill="#6B7480">服务端</text>
+<text x="725.0" y="2827" font-size="23.0" font-weight="700" fill="#1F2A37" text-anchor="middle">输入校验 + 内容安全</text>
+<text x="725.0" y="2857" font-size="18.0" fill="#5A6675" text-anchor="middle">≤5000 字 / 无意义占比 &lt;20%</text>
+<text x="725.0" y="2881" font-size="18.0" fill="#5A6675" text-anchor="middle">本地敏感词 → msg_sec_check</text>
+<polygon points="1080 2750.0 1175.0 2830 1080 2910.0 985.0 2830" fill="#FFFFFF" stroke="#8E98A5" stroke-width="1.6"/>
+<text x="1080" y="2813.0" font-size="20.0" font-weight="700" fill="#1F2A37" text-anchor="middle">校验</text>
+<text x="1080" y="2838.0" font-size="20.0" font-weight="700" fill="#1F2A37" text-anchor="middle">通过？</text>
+<rect x="1210" y="2755" width="310" height="144" fill="#FFFFFF" stroke="#8E98A5" stroke-width="1.6"/>
+<line x1="1210" y1="2789" x2="1520" y2="2789" stroke="#E2E5E9" stroke-width="1.2"/>
+<text x="1224" y="2778" font-size="15" fill="#6B7480">服务端</text>
+<text x="1365.0" y="2827" font-size="23.0" font-weight="700" fill="#1F2A37" text-anchor="middle">分布式锁</text>
+<text x="1365.0" y="2857" font-size="18.0" fill="#5A6675" text-anchor="middle">lock:answer:{id}:{round} 180s</text>
+<text x="1365.0" y="2881" font-size="18.0" fill="#5A6675" text-anchor="middle">并发双提交串行化防重复计费</text>
+<rect x="1580" y="2755" width="330" height="144" fill="#FFFFFF" stroke="#8E98A5" stroke-width="1.6"/>
+<line x1="1580" y1="2789" x2="1910" y2="2789" stroke="#E2E5E9" stroke-width="1.2"/>
+<text x="1594" y="2778" font-size="15" fill="#6B7480">服务端</text>
+<text x="1745.0" y="2827" font-size="23.0" font-weight="700" fill="#1F2A37" text-anchor="middle">会话获取与轮次校验</text>
+<text x="1745.0" y="2857" font-size="18.0" fill="#5A6675" text-anchor="middle">Redis 命中直接用，未命中从库重建</text>
+<text x="1745.0" y="2881" font-size="18.0" fill="#5A6675" text-anchor="middle">只接受「当前轮次」的作答</text>
+<rect x="1970" y="2755" width="330" height="144" fill="#FFFFFF" stroke="#8E98A5" stroke-width="1.6"/>
+<line x1="1970" y1="2789" x2="2300" y2="2789" stroke="#E2E5E9" stroke-width="1.2"/>
+<text x="1984" y="2778" font-size="15" fill="#6B7480">AI</text>
+<text x="2135.0" y="2827" font-size="23.0" font-weight="700" fill="#1F2A37" text-anchor="middle">AI 面试官判断</text>
+<text x="2135.0" y="2857" font-size="18.0" fill="#5A6675" text-anchor="middle">结构化 JSON：feedback_type /</text>
+<text x="2135.0" y="2881" font-size="18.0" fill="#5A6675" text-anchor="middle">content / round_score / comment</text>
+<rect x="2360" y="2755" width="320" height="144" fill="#FFFFFF" stroke="#8E98A5" stroke-width="1.6"/>
+<line x1="2360" y1="2789" x2="2680" y2="2789" stroke="#E2E5E9" stroke-width="1.2"/>
+<text x="2374" y="2778" font-size="15" fill="#6B7480">服务端</text>
+<text x="2520.0" y="2827" font-size="23.0" font-weight="700" fill="#1F2A37" text-anchor="middle">实时落库 + SSE 推送</text>
+<text x="2520.0" y="2857" font-size="18.0" fill="#5A6675" text-anchor="middle">回答与单轮评分写入 Round</text>
+<text x="2520.0" y="2881" font-size="18.0" fill="#5A6675" text-anchor="middle">SSE：message → complete</text>
+<polygon points="2790 2740.0 2920.0 2830 2790 2920.0 2660.0 2830" fill="#FFFFFF" stroke="#8E98A5" stroke-width="1.6"/>
+<text x="2790" y="2813.0" font-size="20.0" font-weight="700" fill="#1F2A37" text-anchor="middle">feedback_type</text>
+<text x="2790" y="2838.0" font-size="20.0" font-weight="700" fill="#1F2A37" text-anchor="middle">判定</text>
+<rect x="180" y="3105" width="330" height="144" fill="#FFFFFF" stroke="#8E98A5" stroke-width="1.6"/>
+<line x1="180" y1="3139" x2="510" y2="3139" stroke="#E2E5E9" stroke-width="1.2"/>
+<text x="194" y="3128" font-size="15" fill="#6B7480">服务端</text>
+<text x="345.0" y="3177" font-size="23.0" font-weight="700" fill="#1F2A37" text-anchor="middle">追问（每轮 ≤2 次）</text>
+<text x="345.0" y="3207" font-size="18.0" fill="#5A6675" text-anchor="middle">追问计入同轮，不推进轮次</text>
+<text x="345.0" y="3231" font-size="18.0" fill="#5A6675" text-anchor="middle">附单轮五维评分与点评</text>
+<rect x="560" y="3105" width="350" height="144" fill="#FFFFFF" stroke="#8E98A5" stroke-width="1.6"/>
+<line x1="560" y1="3139" x2="910" y2="3139" stroke="#E2E5E9" stroke-width="1.2"/>
+<text x="574" y="3128" font-size="15" fill="#6B7480">服务端</text>
+<text x="735.0" y="3177" font-size="23.0" font-weight="700" fill="#1F2A37" text-anchor="middle">下一题 · 轮次 + 1</text>
+<text x="735.0" y="3207" font-size="18.0" fill="#5A6675" text-anchor="middle">题库锚定出题 + 题型轮换</text>
+<text x="735.0" y="3231" font-size="18.0" fill="#5A6675" text-anchor="middle">未达总轮次时继续推进</text>
+<polygon points="1080 3100.0 1190.0 3180 1080 3260.0 970.0 3180" fill="#FFFFFF" stroke="#8E98A5" stroke-width="1.6"/>
+<text x="1080" y="3163.0" font-size="20.0" font-weight="700" fill="#1F2A37" text-anchor="middle">达到</text>
+<text x="1080" y="3188.0" font-size="20.0" font-weight="700" fill="#1F2A37" text-anchor="middle">总轮次？</text>
+<rect x="1240" y="3105" width="340" height="144" fill="#FFFFFF" stroke="#8E98A5" stroke-width="1.6"/>
+<line x1="1240" y1="3139" x2="1580" y2="3139" stroke="#E2E5E9" stroke-width="1.2"/>
+<text x="1254" y="3128" font-size="15" fill="#6B7480">服务端</text>
+<text x="1410.0" y="3177" font-size="23.0" font-weight="700" fill="#1F2A37" text-anchor="middle">结束面试</text>
+<text x="1410.0" y="3207" font-size="18.0" fill="#5A6675" text-anchor="middle">生成报告 → 标记 completed</text>
+<text x="1410.0" y="3231" font-size="18.0" fill="#5A6675" text-anchor="middle">进入阶段五评分链路</text>
+<rect x="1650" y="3105" width="340" height="144" fill="#FFFFFF" stroke="#8E98A5" stroke-width="1.6"/>
+<line x1="1650" y1="3139" x2="1990" y2="3139" stroke="#E2E5E9" stroke-width="1.2"/>
+<text x="1664" y="3128" font-size="15" fill="#6B7480">服务端</text>
+<text x="1820.0" y="3177" font-size="23.0" font-weight="700" fill="#1F2A37" text-anchor="middle">AI 输出内容安全</text>
+<text x="1820.0" y="3207" font-size="18.0" fill="#5A6675" text-anchor="middle">命中风险替换为安全文案</text>
+<text x="1820.0" y="3231" font-size="18.0" fill="#5A6675" text-anchor="middle">不中断面试流程</text>
+<rect x="2090" y="3105" width="340" height="144" fill="#FFFFFF" stroke="#8E98A5" stroke-width="1.6"/>
+<line x1="2090" y1="3139" x2="2430" y2="3139" stroke="#E2E5E9" stroke-width="1.2"/>
+<text x="2104" y="3128" font-size="15" fill="#6B7480">服务端</text>
+<text x="2260.0" y="3177" font-size="23.0" font-weight="700" fill="#1F2A37" text-anchor="middle">异常与降级支路</text>
+<text x="2260.0" y="3207" font-size="18.0" fill="#5A6675" text-anchor="middle">AI 失败 → 备模型 → 规则兜底</text>
+<text x="2260.0" y="3231" font-size="18.0" fill="#5A6675" text-anchor="middle">轮次失步 → 服务端重建会话</text>
+<rect x="180" y="3555" width="340" height="144" fill="#FFFFFF" stroke="#8E98A5" stroke-width="1.6"/>
+<line x1="180" y1="3589" x2="520" y2="3589" stroke="#E2E5E9" stroke-width="1.2"/>
+<text x="194" y="3578" font-size="15" fill="#6B7480">服务端</text>
+<text x="350.0" y="3627" font-size="23.0" font-weight="700" fill="#1F2A37" text-anchor="middle">触发结束</text>
+<text x="350.0" y="3657" font-size="18.0" fill="#5A6675" text-anchor="middle">AI 判定 ending / 用户主动结束</text>
+<text x="350.0" y="3681" font-size="18.0" fill="#5A6675" text-anchor="middle">POST /:id/complete</text>
+<rect x="590" y="3555" width="340" height="144" fill="#FFFFFF" stroke="#8E98A5" stroke-width="1.6"/>
+<line x1="590" y1="3589" x2="930" y2="3589" stroke="#E2E5E9" stroke-width="1.2"/>
+<text x="604" y="3578" font-size="15" fill="#6B7480">AI</text>
+<text x="760.0" y="3627" font-size="23.0" font-weight="700" fill="#1F2A37" text-anchor="middle">兜底轮补评</text>
+<text x="760.0" y="3657" font-size="18.0" fill="#5A6675" text-anchor="middle">score_fallback 轮次重新打分</text>
+<text x="760.0" y="3681" font-size="18.0" fill="#5A6675" text-anchor="middle">补评失败则不计入统计</text>
+<rect x="1000" y="3555" width="350" height="144" fill="#FFFFFF" stroke="#8E98A5" stroke-width="1.6"/>
+<line x1="1000" y1="3589" x2="1350" y2="3589" stroke="#E2E5E9" stroke-width="1.2"/>
+<text x="1014" y="3578" font-size="15" fill="#6B7480">服务端</text>
+<text x="1175.0" y="3627" font-size="23.0" font-weight="700" fill="#1F2A37" text-anchor="middle">五维加权算分（本地）</text>
+<text x="1175.0" y="3657" font-size="16.6" fill="#5A6675" text-anchor="middle">表达逻辑25% 专业深度30%</text>
+<text x="1175.0" y="3681" font-size="16.6" fill="#5A6675" text-anchor="middle">应变20% 流畅15% 结构10% → 0–100 分</text>
+<rect x="1420" y="3555" width="340" height="144" fill="#FFFFFF" stroke="#8E98A5" stroke-width="1.6"/>
+<line x1="1420" y1="3589" x2="1760" y2="3589" stroke="#E2E5E9" stroke-width="1.2"/>
+<text x="1434" y="3578" font-size="15" fill="#6B7480">AI</text>
+<text x="1590.0" y="3627" font-size="23.0" font-weight="700" fill="#1F2A37" text-anchor="middle">生成点评文案</text>
+<text x="1590.0" y="3657" font-size="18.0" fill="#5A6675" text-anchor="middle">优势 / 不足 / 建议 / 逐题点评</text>
+<text x="1590.0" y="3681" font-size="18.0" fill="#5A6675" text-anchor="middle">AI 只出文案，分数由本地算</text>
+<rect x="1830" y="3555" width="340" height="144" fill="#FFFFFF" stroke="#8E98A5" stroke-width="1.6"/>
+<line x1="1830" y1="3589" x2="2170" y2="3589" stroke="#E2E5E9" stroke-width="1.2"/>
+<text x="1844" y="3578" font-size="15" fill="#6B7480">服务端</text>
+<text x="2000.0" y="3627" font-size="23.0" font-weight="700" fill="#1F2A37" text-anchor="middle">批量内容安全</text>
+<text x="2000.0" y="3657" font-size="18.0" fill="#5A6675" text-anchor="middle">全部文案合并一次送检</text>
+<text x="2000.0" y="3681" font-size="18.0" fill="#5A6675" text-anchor="middle">命中则替换为中性表述</text>
+<rect x="2240" y="3555" width="340" height="144" fill="#FFFFFF" stroke="#8E98A5" stroke-width="1.6"/>
+<line x1="2240" y1="3589" x2="2580" y2="3589" stroke="#E2E5E9" stroke-width="1.2"/>
+<text x="2254" y="3578" font-size="15" fill="#6B7480">数据</text>
+<text x="2410.0" y="3627" font-size="23.0" font-weight="700" fill="#1F2A37" text-anchor="middle">报告落库</text>
+<text x="2410.0" y="3657" font-size="18.0" fill="#5A6675" text-anchor="middle">ScoreReport + 回写总分等级</text>
+<text x="2410.0" y="3681" font-size="18.0" fill="#5A6675" text-anchor="middle">S≥90 A≥80 B≥70 C≥60 D</text>
+<polygon points="1175 3737.0 1295.0 3817 1175 3897.0 1055.0 3817" fill="#FFFFFF" stroke="#8E98A5" stroke-width="1.6"/>
+<text x="1175" y="3800.0" font-size="20.0" font-weight="700" fill="#1F2A37" text-anchor="middle">有可计分</text>
+<text x="1175" y="3825.0" font-size="20.0" font-weight="700" fill="#1F2A37" text-anchor="middle">轮次？</text>
+<rect x="620" y="3745" width="340" height="144" fill="#FFFFFF" stroke="#8E98A5" stroke-width="1.6"/>
+<line x1="620" y1="3779" x2="960" y2="3779" stroke="#E2E5E9" stroke-width="1.2"/>
+<text x="634" y="3768" font-size="15" fill="#6B7480">服务端</text>
+<text x="790.0" y="3817" font-size="23.0" font-weight="700" fill="#1F2A37" text-anchor="middle">标记「未能完成评分」</text>
+<text x="790.0" y="3847" font-size="18.0" fill="#5A6675" text-anchor="middle">前端显示「—」而非 0 分</text>
+<text x="790.0" y="3871" font-size="18.0" fill="#5A6675" text-anchor="middle">不把服务故障说成能力问题</text>
+<rect x="1400" y="3745" width="340" height="144" fill="#FFFFFF" stroke="#8E98A5" stroke-width="1.6"/>
+<line x1="1400" y1="3779" x2="1740" y2="3779" stroke="#E2E5E9" stroke-width="1.2"/>
+<text x="1414" y="3768" font-size="15" fill="#6B7480">服务端</text>
+<text x="1570.0" y="3817" font-size="23.0" font-weight="700" fill="#1F2A37" text-anchor="middle">面试标记完成</text>
+<text x="1570.0" y="3847" font-size="18.0" fill="#5A6675" text-anchor="middle">completed + 时长统计</text>
+<text x="1570.0" y="3871" font-size="18.0" fill="#5A6675" text-anchor="middle">清理 Redis 进行中会话</text>
+<rect x="1820" y="3745" width="380" height="168" fill="#FFFFFF" stroke="#8E98A5" stroke-width="1.6"/>
+<line x1="1820" y1="3779" x2="2200" y2="3779" stroke="#E2E5E9" stroke-width="1.2"/>
+<text x="1834" y="3768" font-size="15" fill="#6B7480">端</text>
+<text x="2010.0" y="3817" font-size="23.0" font-weight="700" fill="#1F2A37" text-anchor="middle">评分报告页</text>
+<text x="2010.0" y="3847" font-size="18.0" fill="#5A6675" text-anchor="middle">总分 / 等级 / 五维雷达</text>
+<text x="2010.0" y="3871" font-size="18.0" fill="#5A6675" text-anchor="middle">逐题点评 / 改进建议 / 进步对比</text>
+<text x="2010.0" y="3895" font-size="18.0" fill="#5A6675" text-anchor="middle">分享海报 / 再练一次</text>
+<rect x="180" y="4135" width="330" height="144" fill="#FFFFFF" stroke="#8E98A5" stroke-width="1.6"/>
+<line x1="180" y1="4169" x2="510" y2="4169" stroke="#E2E5E9" stroke-width="1.2"/>
+<text x="194" y="4158" font-size="15" fill="#6B7480">端</text>
+<text x="345.0" y="4207" font-size="23.0" font-weight="700" fill="#1F2A37" text-anchor="middle">历史记录</text>
+<text x="345.0" y="4237" font-size="18.0" fill="#5A6675" text-anchor="middle">列表 + 逐题回放</text>
+<text x="345.0" y="4261" font-size="18.0" fill="#5A6675" text-anchor="middle">未完成可继续作答</text>
+<rect x="570" y="4135" width="330" height="144" fill="#FFFFFF" stroke="#8E98A5" stroke-width="1.6"/>
+<line x1="570" y1="4169" x2="900" y2="4169" stroke="#E2E5E9" stroke-width="1.2"/>
+<text x="584" y="4158" font-size="15" fill="#6B7480">端</text>
+<text x="735.0" y="4207" font-size="23.0" font-weight="700" fill="#1F2A37" text-anchor="middle">数据看板</text>
+<text x="735.0" y="4237" font-size="18.0" fill="#5A6675" text-anchor="middle">平均分 / 五维雷达 / 30 天趋势</text>
+<text x="735.0" y="4261" font-size="18.0" fill="#5A6675" text-anchor="middle">练习日历 / 连续天数</text>
+<rect x="960" y="4135" width="330" height="120" fill="#FFFFFF" stroke="#8E98A5" stroke-width="1.6"/>
+<line x1="960" y1="4169" x2="1290" y2="4169" stroke="#E2E5E9" stroke-width="1.2"/>
+<text x="974" y="4158" font-size="15" fill="#6B7480">端</text>
+<text x="1125.0" y="4207" font-size="23.0" font-weight="700" fill="#1F2A37" text-anchor="middle">成就勋章</text>
+<text x="1125.0" y="4237" font-size="18.0" fill="#5A6675" text-anchor="middle">11 枚勋章，达成日期可追溯</text>
+<rect x="1350" y="4135" width="330" height="120" fill="#FFFFFF" stroke="#8E98A5" stroke-width="1.6"/>
+<line x1="1350" y1="4169" x2="1680" y2="4169" stroke="#E2E5E9" stroke-width="1.2"/>
+<text x="1364" y="4158" font-size="15" fill="#6B7480">端</text>
+<text x="1515.0" y="4207" font-size="23.0" font-weight="700" fill="#1F2A37" text-anchor="middle">分享成绩海报</text>
+<text x="1515.0" y="4237" font-size="18.0" fill="#5A6675" text-anchor="middle">Canvas 自绘 → 保存到相册</text>
+<rect x="1740" y="4135" width="340" height="144" fill="#FFFFFF" stroke="#8E98A5" stroke-width="1.6"/>
+<line x1="1740" y1="4169" x2="2080" y2="4169" stroke="#E2E5E9" stroke-width="1.2"/>
+<text x="1754" y="4158" font-size="15" fill="#6B7480">端</text>
+<text x="1910.0" y="4207" font-size="23.0" font-weight="700" fill="#1F2A37" text-anchor="middle">再练一次</text>
+<text x="1910.0" y="4237" font-size="18.0" fill="#5A6675" text-anchor="middle">带岗位 / 难度 / 轮次参数</text>
+<text x="1910.0" y="4261" font-size="18.0" fill="#5A6675" text-anchor="middle">回到面试配置页开新一场</text>
+<rect x="2140" y="4135" width="340" height="144" fill="#FFFFFF" stroke="#8E98A5" stroke-width="1.6"/>
+<line x1="2140" y1="4169" x2="2480" y2="4169" stroke="#E2E5E9" stroke-width="1.2"/>
+<text x="2154" y="4158" font-size="15" fill="#6B7480">服务端</text>
+<text x="2310.0" y="4207" font-size="23.0" font-weight="700" fill="#1F2A37" text-anchor="middle">隐私合规闭环</text>
+<text x="2310.0" y="4237" font-size="18.0" fill="#5A6675" text-anchor="middle">删除单场 / 清空数据 / 注销账号</text>
+<text x="2310.0" y="4261" font-size="18.0" fill="#5A6675" text-anchor="middle">字段级加密存储</text>
+<rect x="1063.585" y="486" width="28.83" height="28" fill="#FFFFFF"/>
+<text x="1078" y="505" font-size="17" font-weight="700" fill="#9C4A3C" text-anchor="middle">否</text>
+<rect x="1579.585" y="572" width="28.83" height="28" fill="#FFFFFF"/>
+<text x="1594" y="591" font-size="17" font-weight="700" fill="#9C4A3C" text-anchor="middle">否</text>
+<rect x="1455.585" y="486" width="28.83" height="28" fill="#FFFFFF"/>
+<text x="1470" y="505" font-size="17" font-weight="700" fill="#2F6B4F" text-anchor="middle">是</text>
+<rect x="925.7" y="695" width="348.59999999999997" height="28" fill="#FFFFFF"/>
+<text x="1100" y="714" font-size="17" font-weight="700" fill="#2F6B4F" text-anchor="middle">是 · 建档后直接创建会话（跳过配置页）</text>
+<rect x="811.63" y="901.0" width="136.74" height="29" fill="#FFFFFF"/>
+<text x="880" y="921.0" font-size="18" font-weight="700" fill="#2E4E6F" text-anchor="middle">进入业务主流程</text>
+<rect x="699.585" y="1274" width="28.83" height="28" fill="#FFFFFF"/>
+<text x="714" y="1293" font-size="17" font-weight="700" fill="#9C4A3C" text-anchor="middle">否</text>
+<rect x="1485.585" y="1255" width="28.83" height="28" fill="#FFFFFF"/>
+<text x="1500" y="1274" font-size="17" font-weight="700" fill="#9C4A3C" text-anchor="middle">否</text>
+<rect x="438.56" y="1355" width="122.88" height="27" fill="#FFFFFF"/>
+<text x="500" y="1373" font-size="16" font-weight="700" fill="#4A6572" text-anchor="middle">修正后重新配置</text>
+<rect x="730.64" y="1707" width="138.72" height="27" fill="#FFFFFF"/>
+<text x="800" y="1725" font-size="16" font-weight="700" fill="#4A6572" text-anchor="middle">一键转入完整面试</text>
+<rect x="811.63" y="1761.0" width="136.74" height="29" fill="#FFFFFF"/>
+<text x="880" y="1781.0" font-size="18" font-weight="700" fill="#2E4E6F" text-anchor="middle">服务端创建会话</text>
+<rect x="1529.585" y="2132" width="28.83" height="28" fill="#FFFFFF"/>
+<text x="1544" y="2151" font-size="17" font-weight="700" fill="#9C4A3C" text-anchor="middle">否</text>
+<rect x="1944.4" y="2215" width="91.2" height="27" fill="#FFFFFF"/>
+<text x="1990" y="2233" font-size="16" font-weight="700" fill="#2E4E6F" text-anchor="middle">替换后继续</text>
+<rect x="280.64" y="2115" width="138.72" height="27" fill="#FFFFFF"/>
+<text x="350" y="2133" font-size="16" font-weight="700" fill="#2F6B4F" text-anchor="middle">汇入同一创建链路</text>
+<rect x="1075.99" y="2456.0" width="208.02" height="29" fill="#FFFFFF"/>
+<text x="1180" y="2476.0" font-size="18" font-weight="700" fill="#2E4E6F" text-anchor="middle">会话就绪，进入实时对话</text>
+<rect x="416.0" y="2945" width="408.0" height="27" fill="#FFFFFF"/>
+<text x="620" y="2963" font-size="16" font-weight="700" fill="#9C4A3C" text-anchor="middle">不通过 → 提示修改（超长 / 无意义 / 违规）</text>
+<rect x="826.19" y="2996" width="247.61999999999998" height="28" fill="#FFFFFF"/>
+<text x="950" y="3015" font-size="17" font-weight="700" fill="#2E4E6F" text-anchor="middle">follow_up · 追问</text>
+<rect x="1884.115" y="3036" width="331.77" height="28" fill="#FFFFFF"/>
+<text x="2050" y="3055" font-size="17" font-weight="700" fill="#2E4E6F" text-anchor="middle">next_question · 下一题</text>
+<rect x="2301.435" y="3071" width="197.13" height="28" fill="#FFFFFF"/>
+<text x="2400" y="3090" font-size="17" font-weight="700" fill="#2E4E6F" text-anchor="middle">ending · 结束</text>
+<rect x="221.48000000000002" y="3057" width="107.03999999999999" height="27" fill="#FFFFFF"/>
+<text x="275" y="3075" font-size="16" font-weight="700" fill="#2E4E6F" text-anchor="middle">追问回到作答</text>
+<rect x="408.56" y="3305" width="122.88" height="27" fill="#FFFFFF"/>
+<text x="470" y="3323" font-size="16" font-weight="700" fill="#2E4E6F" text-anchor="middle">下一题回到作答</text>
+<rect x="1189.585" y="3147" width="28.83" height="28" fill="#FFFFFF"/>
+<text x="1204" y="3166" font-size="17" font-weight="700" fill="#9C4A3C" text-anchor="middle">是</text>
+<rect x="927.585" y="3147" width="28.83" height="28" fill="#FFFFFF"/>
+<text x="942" y="3166" font-size="17" font-weight="700" fill="#2F6B4F" text-anchor="middle">否</text>
+<rect x="795.99" y="3356.0" width="208.02" height="29" fill="#FFFFFF"/>
+<text x="900" y="3376.0" font-size="18" font-weight="700" fill="#2E4E6F" text-anchor="middle">退出循环 · 进入评分</text>
+<rect x="2241.04" y="3787" width="217.92" height="27" fill="#FFFFFF"/>
+<text x="2350" y="3805" font-size="16" font-weight="700" fill="#2E4E6F" text-anchor="middle">报告就绪 → 判定计分口径</text>
+<rect x="1000.585" y="3778" width="28.83" height="28" fill="#FFFFFF"/>
+<text x="1015" y="3797" font-size="17" font-weight="700" fill="#9C4A3C" text-anchor="middle">否</text>
+<rect x="1156.68" y="3904" width="146.64" height="28" fill="#FFFFFF"/>
+<text x="1230" y="3923" font-size="17" font-weight="700" fill="#2F6B4F" text-anchor="middle">是 · 正常计分</text>
+<rect x="863.81" y="3936.0" width="172.38" height="29" fill="#FFFFFF"/>
+<text x="950" y="3956.0" font-size="18" font-weight="700" fill="#2E4E6F" text-anchor="middle">成绩沉淀为长期数据</text>
+<text x="112" y="2767.0" font-size="23" font-weight="700" fill="#2E4E6F" text-anchor="middle" transform="rotate(-90 112 2767.0)">业务闭环：一场面试的产出，反哺下一场练习</text>
+<line x1="180" y1="4439" x2="3020" y2="4439" stroke="#1F2A37" stroke-width="2"/>
+<text x="180" y="4471" font-size="24" font-weight="700" fill="#1F2A37">贯穿全流程的支撑体系</text>
+<text x="500" y="4470" font-size="19" fill="#5A6675">内容安全 · 容错降级 · 数据合规 · 限流保护 · 身份鉴权</text>
+<text x="180.0" y="4511" font-size="21" font-weight="700" fill="#1F2A37">内容安全双层防护</text>
+<line x1="180.0" y1="4525" x2="236.0" y2="4525" stroke="#2E4E6F" stroke-width="2.5"/>
+<text x="180.0" y="4559" font-size="18" fill="#5A6675">本地敏感词 → 微信 msg_sec_check</text>
+<text x="180.0" y="4587" font-size="18" fill="#5A6675">用户输入与 AI 输出双向过滤</text>
+<line x1="736.0" y1="4493" x2="736.0" y2="4609" stroke="#E2E5E9" stroke-width="1.2"/>
+<text x="756.0" y="4511" font-size="21" font-weight="700" fill="#1F2A37">全链路容错降级</text>
+<line x1="756.0" y1="4525" x2="812.0" y2="4525" stroke="#2E4E6F" stroke-width="2.5"/>
+<text x="756.0" y="4559" font-size="18" fill="#5A6675">主备模型切换 / JSON 重试 1 次</text>
+<text x="756.0" y="4587" font-size="18" fill="#5A6675">Redis 降级 / 兜底文案不中断</text>
+<line x1="1312.0" y1="4493" x2="1312.0" y2="4609" stroke="#E2E5E9" stroke-width="1.2"/>
+<text x="1332.0" y="4511" font-size="21" font-weight="700" fill="#1F2A37">数据加密与合规</text>
+<line x1="1332.0" y1="4525" x2="1388.0" y2="4525" stroke="#2E4E6F" stroke-width="2.5"/>
+<text x="1332.0" y="4559" font-size="18" fill="#5A6675">AES-256-GCM 字段级加密</text>
+<text x="1332.0" y="4587" font-size="18" fill="#5A6675">数据可删除、账号可注销</text>
+<line x1="1888.0" y1="4493" x2="1888.0" y2="4609" stroke="#E2E5E9" stroke-width="1.2"/>
+<text x="1908.0" y="4511" font-size="21" font-weight="700" fill="#1F2A37">限流 · 配额 · 过载保护</text>
+<line x1="1908.0" y1="4525" x2="1964.0" y2="4525" stroke="#2E4E6F" stroke-width="2.5"/>
+<text x="1908.0" y="4559" font-size="18" fill="#5A6675">每用户滑动窗口限流</text>
+<text x="1908.0" y="4587" font-size="18" fill="#5A6675">每日 10 场 / 上游过载友好降级</text>
+<line x1="2464.0" y1="4493" x2="2464.0" y2="4609" stroke="#E2E5E9" stroke-width="1.2"/>
+<text x="2484.0" y="4511" font-size="21" font-weight="700" fill="#1F2A37">鉴权与身份</text>
+<line x1="2484.0" y1="4525" x2="2540.0" y2="4525" stroke="#2E4E6F" stroke-width="2.5"/>
+<text x="2484.0" y="4559" font-size="18" fill="#5A6675">JWT + tokenVersion 单点作废</text>
+<text x="2484.0" y="4587" font-size="18" fill="#5A6675">微信 AI 走 HMAC 签名校验</text>
+</svg>
