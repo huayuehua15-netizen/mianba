@@ -173,15 +173,49 @@ try:
         run(f"docker cp {BACKEND_DIR}/src/{f} {CONTAINER}:/app/src/{f}")
     print(f"  已同步 {len(FILES)} 个文件")
 
-    # ============ 5. 重启 ============
-    print("\n=== 5. 重启后端 ===")
+    # ============ 5. 一致性校验（防止「部署了但没生效」） ============
+    # 为什么需要这一步（2026-11-04 事故）：
+    #   2026-10-23 容器从 9-30 的旧镜像重建，/app/src 被镜像内旧代码覆盖，
+    #   而宿主机 /opt/mianba-ai/src 一直是 10-12 的新代码 —— 两者不一致，
+    #   但接口照样返回 200，日志也不报错，问题潜伏了 12 天。
+    #   本步逐文件比对「宿主机 src」与「容器 /app/src」的 md5，任一不一致即中止。
+    print("\n=== 5. 一致性校验（宿主机 vs 容器） ===")
+    mismatch = []
+    for f in FILES:
+        out_h, _ = run(f"md5sum {BACKEND_DIR}/src/{f} 2>/dev/null | awk '{{print $1}}'")
+        out_c, _ = run(f"docker exec {CONTAINER} md5sum /app/src/{f} 2>/dev/null | awk '{{print $1}}'")
+        h, c = (out_h or "").strip(), (out_c or "").strip()
+        if h != c:
+            mismatch.append((f, h, c))
+            print(f"  ✗ {f}: 宿主机={h[:8] or '(空)'} 容器={c[:8] or '(空)'}")
+        else:
+            print(f"  ✓ {f}")
+
+    # 额外检查：容器内代码是否整体与宿主机同源（抓「清单漏文件」的老毛病）
+    out_cnt, _ = run(f"docker exec {CONTAINER} sh -c 'find /app/src -name \"*.js\" | wc -l'")
+    out_hst, _ = run(f"find {BACKEND_DIR}/src -name '*.js' | wc -l")
+    n_cnt, n_hst = (out_cnt or "0").strip(), (out_hst or "0").strip()
+    print(f"  文件总数: 宿主机 {n_hst} 个 / 容器 {n_cnt} 个")
+    if n_cnt != n_hst:
+        print(f"  ⚠ 数量不一致 —— 容器可能缺文件（清单漏项），或有多余旧文件")
+
+    if mismatch:
+        print(f"\n✗ 校验失败：{len(mismatch)} 个文件不一致，线上未生效！")
+        print(f"  这通常意味着 docker cp 没有真正写入容器，或容器在部署期间被重建。")
+        print(f"  排查: docker exec {CONTAINER} stat -c '%y' /app/src/app.js")
+        print(f"  重试: docker cp {BACKEND_DIR}/src/. {CONTAINER}:/app/src/ && docker restart {CONTAINER}")
+        print(f"  回滚: cp {BACKEND_DIR}/backup/{ts}/<file> {BACKEND_DIR}/src/<file> && docker restart {CONTAINER}")
+        sys.exit(1)
+
+    # ============ 6. 重启 ============
+    print("\n=== 6. 重启后端 ===")
     run(f"docker restart {CONTAINER}", timeout=90)
     time.sleep(8)
     out, _ = run(f"docker logs --tail 12 {CONTAINER} 2>&1")
     print(out)
 
-    # ============ 6. 健康检查 ============
-    print("\n=== 6. 健康检查 ===")
+    # ============ 7. 健康检查 ============
+    print("\n=== 7. 健康检查 ===")
     ok = False
     for i in range(6):
         data = api_get("/positions")
@@ -194,6 +228,16 @@ try:
     if not ok:
         print(f"  ⚠ 接口未就绪，请查日志: docker logs --tail 50 {CONTAINER}")
         print(f"  回滚: cp {BACKEND_DIR}/backup/{ts}/<file> {BACKEND_DIR}/src/<file> && docker restart {CONTAINER}")
+
+    # ============ 8. 重启后复验（确认新代码真的被加载） ============
+    print("\n=== 8. 重启后代码版本复验 ===")
+    out_ts, _ = run(f"docker exec {CONTAINER} stat -c '%y' /app/src/app.js 2>/dev/null")
+    print(f"  容器内 app.js 时间: {(out_ts or '').strip()}")
+    out_tp, _ = run(f"docker logs --tail 30 {CONTAINER} 2>&1 | grep -c 'ERR_ERL_UNEXPECTED_X_FORWARDED_FOR'")
+    if (out_tp or "0").strip() != "0":
+        print(f"  ⚠ 仍有 trust proxy 告警 —— 说明部署的 app.js 未生效")
+    else:
+        print(f"  ✓ 无 trust proxy 告警")
 
     print("\n=== 部署完成 ===")
 finally:
