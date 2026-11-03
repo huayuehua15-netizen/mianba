@@ -1,5 +1,57 @@
 # 面霸AI — 开发交接文档
 
+> ## 📄 第十批（2026-11-04）—— 恢复线上代码版本 + 部署文档补漏（**未改业务代码**）
+>
+> **起因**：用户怀疑「TTS 坏了 / 服务器出问题」。排查中发现线上实际运行的是 **8-15 ~ 9-30** 的旧代码，缺失 10-10 之后的所有改动。
+>
+> ### 根因（已实证）
+> 容器于 **2026-10-23 从 2026-09-30 的旧镜像重建**，`/app/src` 被镜像内旧代码覆盖。宿主机 `/opt/mianba-ai/src`（10-12）一直是新的，但**从未在 10-23 重建后重新 `docker cp` 进容器**。
+>
+> 即：**「部署过」≠「此刻在跑」。** 部署脚本有 `docker cp` 步骤但没有一致性校验，失败时静默。
+>
+> ### 本次做了什么
+> | 步骤 | 内容 |
+> |---|---|
+> | 备份 | `/opt/mianba-ai/backup/restore_20261104_003418/`（容器旧代码 52 个 js + 宿主机源码 + 容器配置） |
+> | 语法预检 | 宿主机无 node，用容器内 node 20.20.2 检查 59 个 js 文件，全部通过 |
+> | 依赖对比 | 宿主机与容器 `package.json` dependencies **完全一致**，无需 `npm install` |
+> | 同步 | `docker cp /opt/mianba-ai/src/. mianba-app:/app/src/`（52 → **59** 个文件） |
+> | 重启 | `docker restart mianba-app`，15 秒内服务就绪 |
+> | 验证 | 容器与宿主机源码 **md5 完全一致**；接口 200；error 日志 0 条 |
+>
+> ### 恢复后补齐的功能
+> - ✅ `trust proxy` → 日志确认「已启用 trust proxy：1」，`ERR_ERL_UNEXPECTED_X_FORWARDED_FOR` 告警归零
+> - ✅ TTS 并发上限 3（`TTS_CONCURRENCY`，2 处）
+> - ✅ TTS 过载降级（`isOverloadError`，3 处，429/5xx → 友好中文提示 + 503）
+> - ✅ 每日限额（`dailyQuota.assertDailyQuota` 已接入 `interviewController`）
+> - ✅ 默认昵称「同学」（`models/User.js` 8 处）
+> - ✅ 新增 7 个文件：`utils/dailyQuota.js`、`utils/reportScoring.js`、`utils/overload.js`、`utils/retry.js`、`data/seed/_questions-{misc,nontech,tech}.js`
+>
+> ### 与 TTS 相关的结论澄清（重要，避免再误判）
+> - 阿里云百炼账户**未欠费**：2026-11-03 实测 `cosyvoice-v3-flash` 全部 5 个音色（`longanyang` / `longfei_v3` / `longyingxun_v3` / `longanhuan` / `longyingjing_v3`）均返回 HTTP 200 + 可下载 MP3（ID3 校验通过），耗时 609~1913ms。
+> - **旧版有 TTS**（容器内 `ttsService.js` 日期 9-27，路由 9-19 已挂载），只是**缺少并发保护与过载降级**。真实使用中长回答多段并发会撞阿里云 429，旧版不重试不降级 → 用户看到 `timeout of 30000ms exceeded` 这类技术文案。
+> - 所以问题是「**高并发下会失败**」，不是「TTS 功能不存在」。
+>
+> ### 验收数据（2026-11-04 实测）
+> | 项 | 值 |
+> |---|---|
+> | 容器 | `mianba-app` Up，`127.0.0.1:3100 → 3000` |
+> | 代码版本 | 2026-10-12（`app.js` / `ttsService.js` / `dailyQuota.js` 均为该日） |
+> | error 级日志 | **0 条** |
+> | warn 级日志 | 1 条（`CORS_ORIGINS` 未配置 —— 不影响小程序，仅影响浏览器 H5 跨域） |
+> | 岗位 / 题目 | **78** / **2078** |
+> | 用户 / 面试记录 | 7 / 38 |
+> | Redis | PONG，连通 |
+> | 阿里云百炼 | 可达（HTTP 401 = 需 Key，网络通） |
+> | 内存 | 可用 327 MiB，swap 占用 0 |
+>
+> ### 已知遗留
+> 1. **`CORS_ORIGINS` 未配置**。容器 env 是 `docker run -e` 烧进去的，补需要重建容器（风险高，暂不动）。若将来做 H5 版再处理。
+> 2. **部署脚本缺一致性校验**。建议在 `scripts/deploy-backend.py` 收尾加 md5 比对，不一致就报错。
+> 3. **同类问题也出现在 InkVerse**：其前端容器 11-01 从旧提交 `6df02b8` 构建（而非 HEAD `425ebe5`），导致「主题重构」未上线。属同一类「构建源选错/未同步」问题。
+>
+> ---
+
 > ## 📄 第九批（2026-10-14）—— 文档与代码一致性同步（**未动任何代码**）
 >
 > **起因**：用户发现 `README.md` / `AGENTS.md` 里的技术栈是立项期的旧信息（写着混元、微信同声传译、ECharts、腾讯云 TTS、PM2），与代码实际不符。

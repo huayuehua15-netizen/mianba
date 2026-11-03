@@ -5,6 +5,8 @@
 
 > ⚠️ **上线状态**：2026-10-13 代码审核因「类目资质」被驳回 —— 涉及深度合成技术的小程序需「深度合成-AI 问答」服务类目，该类目仅向非个人主体开放。**2026-10-17 大赛截止前正式上线已不可达**，处理方案见 [`docs/类目驳回-应对方案-2026-10-13.md`](docs/类目驳回-应对方案-2026-10-13.md)。
 >
+> ✅ **后端服务状态（2026-11-04 核验）**：`https://api.ddntqts.cn` 在线可用，运行 2026-10-12 版代码（含 `trust proxy` / TTS 并发限制与过载降级 / 每日限额 / 默认昵称「同学」）。岗位库 78 条、题库 2078 条、用户 7 个、面试记录 38 条，Redis 与阿里云百炼 TTS 均连通。**代码层面已就绪，阻塞点仅为小程序类目资质（主体类型）。**
+>
 > 本文档描述的是**项目整体设计与历史**；**技术细节以代码和 [`docs/技术设计文档.md`](docs/技术设计文档.md)（as-built 事实来源）为准**。
 
 ## 项目简介
@@ -229,6 +231,48 @@ node scripts/smokeReal.js   # 内存 Mongo + Mock AI：种子导入/面试全流
 - P0 核心链路：登录 / 面试创建 / 回答处理 / 评分报告 / 核心页面 ✅ 已完成
 - P1 体验：历史 / 统计 / 个人中心 / 题库 / 语音 / 内容安全 ✅ 已完成
 - P2 加分项：微信 AI 生态 4 个原子接口 / 分享海报 / 数据看板 ✅ 已完成
+
+## ⚠️ 部署踩坑记录（2026-11-04 实证）
+
+**容器未挂载宿主目录，`/app/src` 是构建镜像时 `COPY` 进去的一次性副本。**
+
+改 `/opt/mianba-ai/src` **不会**自动生效。2026-10-23 容器从 9-30 的旧镜像重建时，**容器内的新代码被镜像里的旧代码覆盖**，导致线上实际运行的是 8-15 ~ 9-30 版本，缺失 `trust proxy`（限流按代理 IP 计数）、TTS 并发保护、每日限额等 10-10 之后的所有改动。
+
+排查方法（一眼看出容器跑的是哪个版本）：
+
+```bash
+# 容器内代码日期 vs 宿主机源码日期
+docker exec mianba-app sh -c 'stat -c "%y %n" /app/src/app.js'
+stat -c "%y %n" /opt/mianba-ai/src/app.js
+
+# 逐文件比对（应完全一致）
+docker exec mianba-app sh -c 'find /app/src -name "*.js" -exec md5sum {} \;' | sed 's|/app/src/||' | sort > /tmp/c.md5
+cd /opt/mianba-ai/src && find . -name "*.js" -exec md5sum {} \; | sed 's|\./||' | sort > /tmp/h.md5
+diff /tmp/c.md5 /tmp/h.md5
+```
+
+正确的部署顺序（每次改后端代码后都要走完）：
+
+```bash
+# 1. 上传源码到宿主机 /opt/mianba-ai/src/
+# 2. 语法预检（宿主机无 node，用容器内的）
+docker cp /opt/mianba-ai/src/. mianba-app:/tmp/_check/
+for f in $(find /opt/mianba-ai/src -name '*.js'); do
+  rel=${f#/opt/mianba-ai/src/}
+  docker exec mianba-app node --check /tmp/_check/$rel || echo "语法错误: $rel"
+done
+
+# 3. 同步进容器（关键步骤，漏了就等于没部署）
+docker cp /opt/mianba-ai/src/. mianba-app:/app/src/
+docker cp /opt/mianba-ai/package.json mianba-app:/app/package.json
+
+# 4. 重启并验证
+docker restart mianba-app
+docker exec mianba-app sh -c 'find /app/src -name "*.js" -exec md5sum {} \;'  # 与宿主机比对
+```
+
+> 💡 **建议**：把「容器与宿主机源码 md5 一致性校验」加进 `scripts/deploy-backend.py` 的收尾步骤，不一致就报警。这样能防止「以为部署了、其实没进容器」。
+
 
 ## 参考文档
 
