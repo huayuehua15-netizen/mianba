@@ -1,28 +1,37 @@
-# 面霸AI - AI 面试模拟微信小程序
+# 我的面试小屋（面霸AI）- AI 面试模拟微信小程序
 
 > 2026 微信小程序开发大赛参赛作品 | 主题：与 AI 共生
+> AppID：`wx0b57055a6aa65621`（个人主体）
+
+> ⚠️ **上线状态**：2026-10-13 代码审核因「类目资质」被驳回 —— 涉及深度合成技术的小程序需「深度合成-AI 问答」服务类目，该类目仅向非个人主体开放。**2026-10-17 大赛截止前正式上线已不可达**，处理方案见 [`docs/类目驳回-应对方案-2026-10-13.md`](docs/类目驳回-应对方案-2026-10-13.md)。
+>
+> 本文档描述的是**项目整体设计与历史**；**技术细节以代码和 [`docs/技术设计文档.md`](docs/技术设计文档.md)（as-built 事实来源）为准**。
 
 ## 项目简介
 
-「面霸AI」是一款基于大语言模型的**实时对话式 AI 面试模拟微信小程序**。用户选择目标岗位后，AI 扮演面试官进行多轮实时对话，支持语音 / 文字双模式回答；面试结束后生成五维评分报告与改进建议。定位为**学习辅助工具**，不使用任何"保过""押题"等违规表述。
+「我的面试小屋」（项目代号「面霸AI」，吉祥物「面霸君」）是一款基于大语言模型的**实时对话式 AI 面试模拟微信小程序**。用户选择目标岗位后，AI 扮演面试官进行多轮实时对话，支持语音 / 文字双模式回答；面试结束后生成五维评分报告与改进建议。定位为**学习辅助工具**，不使用任何"保过""押题"等违规表述。
 
-## 技术栈
+## 技术栈（与代码一致）
 
 | 层 | 技术 |
 | --- | --- |
-| 前端 | uniapp (Vue3 + Vite) + uView Plus + Pinia + uni-app 版 ECharts |
+| 前端 | uniapp 3.0 (Vue3 + Vite) + Pinia；**图表为手写 SVG 自绘**（非 ECharts）；**无第三方 UI 组件库**（图标为 base64 内联 SVG） |
 | 后端 | Node.js 20+ + Express + Mongoose(MongoDB) + ioredis(Redis) |
-| AI | DeepSeek-V3 / 腾讯混元大模型（OpenAI 兼容接口，主备容灾） |
-| 语音 | 微信同声传译插件（条件编译 `#ifdef MP-WEIXIN`）+ 腾讯云 TTS |
-| 部署 | PM2（生产）/ Docker（可选） |
+| AI 对话 | 主 `Deepseek-v4-flash`（微信 chatapi 网关，OpenAI 兼容）+ 备 `deepseek-v4-flash`（DeepSeek 官方独立通道，主模型报错时切换） |
+| 语音 | ASR：原生录音 → 阿里云百炼 `qwen3-asr-flash`；TTS：阿里云百炼 `cosyvoice-v3-flash`（分句并行 + 预合成）。**不使用微信同声传译插件**（仅企业主体可申请） |
+| 内容安全 | 本地敏感词粗筛 + 微信 `security.msg_sec_check`（检测不可用时降级放行） |
+| 部署 | Docker（`node:20-alpine`）+ Nginx(443) 反代容器 3100；**无 PM2 配置** |
+
+> 📌 历史说明：立项文档曾写「ECharts / uView Plus / 微信同声传译 / 腾讯云 TTS / PM2 / DeepSeek-V3 / 混元」，这些**均与当前实现不符**，已按代码更正。
 
 ## 环境要求
 
 - Node.js **20+**（已验证 22.x）
 - MongoDB **5.0+**（本地或云）
-- Redis **7.x**（缓存 access_token、面试会话）
+- Redis **7.x**（缓存 access_token、面试会话、分布式锁）
 - 微信开发者工具（编译预览小程序）
-- 大模型 API Key（DeepSeek / 腾讯混元，二选一即可）
+- 大模型 API Key（主通道：微信 chatapi 网关；备通道：DeepSeek 官方，**两者需来自不同厂商/额度池**）
+- 阿里云百炼 API Key（`TTS_API_KEY`，语音识别与合成共用这一把）
 
 > 本机未安装 MongoDB / Redis 时，可用 Docker 快速拉起：
 > ```bash
@@ -37,10 +46,10 @@
 ```bash
 cd server
 npm install
-cp .env.example .env        # 按需填写环境变量
-npm run seed                # 导入岗位库 + 高频题库（15 个岗位，每岗 ≥20 题）
+cp .env.example .env        # 按需填写环境变量（真实密钥绝不入仓）
+npm run seed                # 导入岗位库 + 高频题库（78 个岗位，每岗 ≥20 题）
 npm run dev                 # 开发模式（nodemon，默认端口 3000）
-# 或 npm start             # 生产模式（PM2）
+# 或 npm start             # 生产启动（容器 CMD 即为 npm start，本项目无 PM2 配置）
 ```
 
 ### 前端
@@ -53,95 +62,125 @@ npm run dev:mp-weixin       # 微信小程序开发模式 -> 用微信开发者�
 # 或 npm run dev:h5        # H5 调试模式（无需微信开发者工具）
 ```
 
-> 前端请求基础地址在 `client/src/api/request.js` 中配置，默认指向 `http://localhost:3000/api/v1`，正式发布请改为你的后端域名（需配置合法域名白名单）。
+> 前端请求基础地址在 `client/src/api/request.js` 中配置：开发期为 `DEV_BASE_URL`，生产构建固定走 `PROD_BASE_URL`（当前为 `https://api.ddntqts.cn/api/v1`，已备案 + Let's Encrypt 证书，Nginx 443 反代容器 3100）。改域名后需在微信公众平台「开发设置 → 服务器域名」加白名单，**并用真机体验版验收**（开发者工具开了 `urlCheck:false` 会给你假通过）。
 
 ## 环境变量（server/.env）
 
 | 变量 | 说明 | 默认值 |
 | --- | --- | --- |
-| `PORT` | 服务端口 | `3000` |
+| `PORT` | 服务端口（线上容器内 3000，宿主映射 3100） | `3000` |
 | `NODE_ENV` | 运行环境 | `development` |
+| `DEV_MOCK_LOGIN` | 模拟登录（所有登录落到同一 dev 用户）；**生产必须 false** | `false` |
+| `TRUST_PROXY` | 反代信任层级；生产默认识别一层反代，无代理裸部署需显式写 `false` | 空 |
+| `CORS_ORIGINS` | CORS 白名单（逗号分隔），生产必须配置 | 空 |
 | `MONGODB_URI` | MongoDB 连接串 | `mongodb://localhost:27017/mianba_ai` |
 | `REDIS_URL` | Redis 连接串 | `redis://localhost:6379` |
-| `JWT_SECRET` | JWT 签名密钥（**生产必须修改**） | `dev_secret` |
+| `JWT_SECRET` | JWT 签名密钥（**生产必须改为强随机值，否则拒绝启动**） | `dev_secret` |
 | `JWT_EXPIRES_IN` | Token 有效期 | `7d` |
 | `WX_APPID` | 微信小程序 AppID | 空 |
 | `WX_SECRET` | 微信小程序 AppSecret | 空 |
+| `WX_MSG_SEC_CHECK_ENABLED` | 微信内容安全开关 | `true` |
+| `WX_AI_SIGNING_SECRET` | 微信 AI 平台回调签名密钥（生产缺失则 AI Skill 接口 503） | 空 |
 | `AI_API_KEY` | 主模型 API Key | 空 |
 | `AI_BASE_URL` | 主模型 OpenAI 兼容 BaseURL | `https://api.deepseek.com/v1` |
 | `AI_MODEL` | 主模型名 | `deepseek-chat` |
-| `AI_BACKUP_API_KEY` | 备模型 Key（容灾） | 空 |
+| `AI_BACKUP_API_KEY` | 备模型 Key（容灾，**须与主通道不同厂商/额度池**） | 空 |
 | `AI_BACKUP_BASE_URL` | 备模型 BaseURL | 空 |
 | `AI_BACKUP_MODEL` | 备模型名 | 空 |
-| `WX_MSG_SEC_CHECK_ENABLED` | 微信内容安全开关 | `true` |
-| `TENCENT_TTS_SECRET_ID` / `TENCENT_TTS_SECRET_KEY` | 腾讯云 TTS 凭证（语音播报） | 空 |
+| `TTS_API_KEY` | 阿里云百炼 Key（**TTS 与 ASR 共用**） | 空 |
+| `TTS_BASE_URL` | 百炼 BaseURL | `https://dashscope.aliyuncs.com/api/v1` |
+| `TTS_MODEL` | TTS 模型 | `qwen3-tts-flash`（线上实配 `cosyvoice-v3-flash`） |
+| `TTS_VOICE` | 音色 | `Cherry` |
+| `DATA_ENCRYPTION_KEY` | 对话字段加密密钥（AES-256-GCM，64 位 hex；**生产缺失拒绝启动，生成后不可更换**） | 空 |
+| `LOG_LEVEL` | 日志级别 | `info` |
+| `DAILY_INTERVIEW_LIMIT` | 每人每日面试场次上限 | `10` |
+| `RELAY_SECRET` | relay 中转校验密钥（配置了才启用） | 空 |
+| ~~`TENCENT_TTS_SECRET_ID` / `TENCENT_TTS_SECRET_KEY`~~ | ⚠️ **已废弃**：代码中无任何读取点，TTS/ASR 全部走阿里云百炼 | — |
 
 **关键约束**
 - `AI_API_KEY` 仅在后端环境变量存放，**绝不**下发前端。
 - 未配置 `WX_APPID/WX_SECRET` 或 `WX_MSG_SEC_CHECK_ENABLED=false` 时，内容安全检测**自动降级放行**（不阻塞主流程，仅记录日志）。
 - 未配置 `AI_API_KEY` 或 AI 调用异常时，所有 AI 输出路径（首题 / 回答 / 报告 / 点评 / 出题）均有**兜底逻辑**，保证面试流程不中断（详见 §容错设计）。
+- 生产环境有启动硬护栏：`JWT_SECRET` 为占位符/弱值、缺 `DATA_ENCRYPTION_KEY`、或 `DEV_MOCK_LOGIN=true` 时进程直接拒绝启动。
 
 ## 核心业务流程
 
 ```
-用户配置面试 → POST /api/v1/interviews          # 创建会话 + 生成第一题
+用户配置面试 → POST /api/v1/interviews          # 创建会话 + 生成第一题（含 TTS 预合成）
 用户回答     → POST /api/v1/interviews/:id/answer # SSE 流式，AI 判断 追问/下一题/结束
 主动结束     → POST /api/v1/interviews/:id/complete
 查看报告     → GET  /api/v1/interviews/:id/report  # 五维评分 + 改进建议
 ```
+
+> 追问回答仍属**同一轮**（`round_number` 不变），每轮最多追问 2 次（`aiService` 本地硬护栏）。
 
 ## 五维评分算法（文档 §7.5.2）
 
 权重：表达逻辑 2.5 / 专业深度 3.0 / 应变能力 2.0 / 流畅度 1.5 / 结构完整性 1.0。
 
 - 单轮由大模型按 1–10 打分（自我介绍轮不计分）。
-- 各维度取有效轮次均值，加权求和后 ×10 并取整，限定 0–100。
+- 各维度取有效轮次均值，**加权求和后取整**即得 0–100 总分（维度均分 1–10 × 权重和 10，数学上等价于百分制）。
 - 等级：S(≥90) / A(≥80) / B(≥70) / C(≥60) / D(<60)。
-- 总分由**本地加权算法**计算，AI 仅提供点评文案，避免模型评分漂移。
+- 总分由**本地加权算法**计算，AI 仅提供点评文案，避免模型评分漂移；总分与五维**同源**，不存在「五维全 0、总分有分」的矛盾报告。
 
-## 主要接口一览
+## 主要接口一览（共 26 个，统一挂载在 `/api/v1`）
 
 | 模块 | 方法 & 路径 | 说明 |
 | --- | --- | --- |
-| 认证 | `POST /api/v1/auth/login` | 微信 code 登录，返回 JWT |
-| 面试 | `POST /api/v1/interviews` | 创建面试（支持 `custom_questions`） |
-| 面试 | `POST /api/v1/interviews/:id/answer` | 提交回答（SSE 流式） |
-| 面试 | `POST /api/v1/interviews/:id/complete` | 结束并生成报告 |
-| 面试 | `GET  /api/v1/interviews` | 面试列表（含 `total_score`/`grade`） |
-| 面试 | `GET  /api/v1/interviews/:id` | 详情（含 `report`） |
-| 面试 | `DELETE /api/v1/interviews/:id` | 删除面试（级联删除轮次与报告，隐私合规） |
-| 报告 | `GET  /api/v1/interviews/:id/report` | 评分报告 |
-| 岗位 | `GET  /api/v1/positions` | 岗位库（含题量） |
-| 练习 | `POST /api/v1/practice/quick-answer` | 单题快速点评 |
-| 练习 | `GET  /api/v1/practice/question` | 随机取题（题库优先，空则 AI 生成） |
-| 用户 | `GET  /api/v1/user/stats` | 练习统计（趋势 / 连续天数 / 热力图） |
-| 用户 | `DELETE /api/v1/user/data` | 清空本人全部数据（隐私合规） |
-| AI Skill | `POST /api/v1/ai-skill/start-interview` | 发起面试（微信 AI 原子接口） |
-| AI Skill | `POST /api/v1/ai-skill/quick-practice` | 快速出题 |
-| AI Skill | `POST /api/v1/ai-skill/review-answer` | 点评回答 |
-| AI Skill | `GET  /api/v1/ai-skill/practice-stats` | 查询练习数据 |
+| 认证 | `POST /auth/login` | 微信 code 登录，返回 JWT |
+| 认证 | `POST /auth/logout` | 登出 |
+| 面试 | `POST /interviews` | 创建面试（支持 `custom_questions`） |
+| 面试 | `POST /interviews/:id/answer` | 提交回答（SSE 流式，8 次/分钟/用户） |
+| 面试 | `POST /interviews/:id/complete` | 结束并生成报告（独立配额 10 次/分钟） |
+| 面试 | `GET  /interviews/quota` | 查询今日剩余场次 |
+| 面试 | `GET  /interviews` | 面试列表（含 `total_score`/`grade`） |
+| 面试 | `GET  /interviews/:id` | 详情（含 `report`） |
+| 面试 | `DELETE /interviews/:id` | 删除面试（级联删除轮次与报告，隐私合规） |
+| 报告 | `GET  /interviews/:id/report` | 评分报告 |
+| 岗位 | `GET  /positions` | 岗位库（78 个岗位，含题量） |
+| 岗位 | `GET  /positions/:id/questions` | 岗位高频题库 |
+| 练习 | `POST /practice/quick-answer` | 单题快速点评 |
+| 练习 | `GET  /practice/question` | 随机取题（题库优先，空则 AI 生成） |
+| 语音 | `POST /tts` | 文本转语音（分句并行合成） |
+| 语音 | `GET  /tts/voices` | 可用音色列表 |
+| 语音 | `GET  /tts/job/:id` | 轮询合成任务状态 |
+| 语音 | `POST /asr` | 录音 base64 → 文本（百炼 qwen3-asr-flash） |
+| 用户 | `GET  /user/stats` | 练习统计（趋势 / 连续天数 / 热力图 / 勋章） |
+| 用户 | `PUT  /user/profile` | 更新资料 |
+| 用户 | `DELETE /user/data` | 清空本人全部数据（隐私合规） |
+| 用户 | `DELETE /user/account` | 注销账号 |
+| AI Skill | `POST /ai-skill/start-interview` | 发起面试（微信 AI 原子接口，签名校验） |
+| AI Skill | `POST /ai-skill/quick-practice` | 快速出题 |
+| AI Skill | `POST /ai-skill/review-answer` | 点评回答 |
+| AI Skill | `GET  /ai-skill/practice-stats` | 查询练习数据 |
 
-统一返回格式：`{ code: 0, message: 'success', data: {} }`，业务错误码：`0/400/401/403/404/500`，AI 异常 `1001`，内容安全风险 `1002`。
+统一返回格式：`{ code: 0, message: 'success', data: {} }`，业务错误码：`0/400/401/403/404/500`，AI 异常 `1001`，内容安全风险 `1002`。另有健康检查 `GET /health`（不在 `/api/v1` 前缀下）。
 
 ## 微信 AI 生态接入（文档 §9）
 
 四个原子接口返回统一结构 `{ action: 'navigate'|'reply', page_path, params, reply }`，由微信 AI 平台调用（透传 `openid`，**不走 JWT**）。identity 解析失败则返回游客态跳转指令，引导用户在小程序内登录后续接。
 
-## 微信小程序插件
+## 语音链路（不走微信插件）
 
-- **微信同声传译插件**：用于语音识别（按住说话 → 实时转文字）。在微信公众平台后台「设置 → 第三方设置 → 插件管理」中添加，并在 `client/src/manifest.json` 配置 `plugins`。语音相关代码已用 `#ifdef MP-WEIXIN` 条件编译包裹，H5 / 非微信环境自动降级为文字输入。
+- **语音输入（ASR）**：原生 `uni.getRecorderManager()` 录音（mp3，≤60s）→ base64 上传 `POST /asr` → 服务端调阿里云百炼 `qwen3-asr-flash` 转文字。
+  - **为什么不用微信同声传译插件**：该插件仅对企业主体开放，个人主体在「插件管理」添加即报「类目/主体不符合」。
+  - `manifest.json` 里的 `plugins.WechatSI` 声明**保持注释态**（未开通就声明会导致小程序启动失败）；未来若升级企业主体，取消注释即可恢复插件方案。
+  - 语音代码用 `#ifdef MP-WEIXIN` 条件编译包裹，H5 / 非微信环境自动降级为文字输入。
+- **语音播报（TTS）**：服务端阿里云百炼 CosyVoice 分句并行合成（每段 ≤60 字、≤8 段），出题瞬间 fire-and-forget 预合成；客户端 `uni.createInnerAudioContext()` 播放。
 
 ## 内容安全（文档 §7.7）
 
 - 用户输入（回答 / 自定义题目 / 练习回答）与 AI 输出均做检测。
-- 链路：本地敏感词粗筛 → 微信 `security.msg_sec_check` 云端检测（分片 500 字）。
+- 链路：本地敏感词粗筛 → 微信 `security.msg_sec_check` 云端检测（分片 500 字，检测前 N 字符封顶）。
 - 未配置 / 接口异常时**降级放行**，命中明确违规时拒绝并提示，AI 输出命中则替换为安全文案。
 
 ## 容错设计
 
 - AI JSON 解析失败重试 1 次，仍失败走兜底。
-- 主模型失败自动切换备模型；二者皆失败抛出 `1001`，由兜底逻辑接管（不中断面试）。
+- 主模型失败自动切换备模型（**不同厂商通道**）；二者皆失败抛出 `1001`，由兜底逻辑接管（不中断面试）。
 - 进行中会话存 Redis（`interview:{id}`，24h 过期）；Redis 不可用时降级为内存态，仅影响跨重启续接。
+- 上游限流/5xx（429/500/502/503/504）识别为「过载」并降级为友好中文提示（不把上游技术文案抛给用户）。
+- 报告生成 / 面试创建 / 作答走 **Redis 分布式锁**保证多实例幂等（Redis 不可用时自动降级放行）。
 
 ## 目录结构
 
@@ -149,19 +188,24 @@ npm run dev:mp-weixin       # 微信小程序开发模式 -> 用微信开发者�
 mianba-ai/
 ├── AGENTS.md              # AI 开发总指引（必读）
 ├── README.md              # 本文件
-├── client/                # uniapp 前端（11 个页面 + 10 个组件）
+├── PROGRESS.md            # 项目进度总览
+├── client/                # uniapp 前端（17 个页面 + 14 个组件，全在主包）
+│   └── src/               # pages / components / composables / api / store / utils / static
 ├── server/                # Node.js 后端
 │   ├── .env.example
+│   ├── deploy/            # 3 份上线方案文档 + relay/
+│   ├── scripts/           # 冒烟 / 诊断脚本
 │   └── src/
-│       ├── models/        # Mongoose 数据模型
-│       ├── controllers/    # 控制器（参数校验 + 响应）
-│       ├── services/       # 业务逻辑（含 AI 核心服务）
-│       ├── routes/         # 路由
-│       ├── prompts/        # Prompt 模板
-│       ├── middleware/      # 鉴权 / 限流 / 错误处理
-│       ├── utils/          # 工具（logger / 错误码 / 内容安全）
-│       └── data/seed/      # 种子数据（岗位 + 题库）
-└── docs/开发文档.md        # 完整产品 / 技术文档
+│       ├── models/        # Mongoose 数据模型（7 个）
+│       ├── controllers/   # 控制器（参数校验 + 响应）
+│       ├── services/      # 业务逻辑（含 AI 核心服务）
+│       ├── routes/        # 路由（26 个接口）
+│       ├── prompts/       # Prompt 模板（6 个）
+│       ├── middleware/    # 鉴权 / 错误处理
+│       ├── utils/         # 工具（logger / 错误码 / 内容安全 / 分布式锁 / 字段加密）
+│       └── data/seed/     # 种子数据（78 个岗位 + 高频题库）
+├── scripts/               # 构建 / 部署 / 产物守卫脚本
+└── docs/                  # 技术设计文档（事实来源）/ HANDOFF / 部署文档 / 开发文档
 ```
 
 ## 本地验证（冒烟脚本，无需外部服务）
@@ -181,10 +225,17 @@ node scripts/smokeReal.js   # 内存 Mongo + Mock AI：种子导入/面试全流
 
 ## 大赛交付排期
 
-- 截止上线：**2026-10-17**
-- P0 核心链路：登录 / 面试创建 / 回答处理 / 评分报告 / 核心页面
-- P1 体验：历史 / 统计 / 个人中心 / 题库 / 语音 / 内容安全
-- P2 加分项：微信 AI 生态 4 个原子接口 / 分享海报 / 数据看板
+- 截止上线：**2026-10-17**（⚠️ 因类目资质驳回，正式上线已不可达，见文首说明）
+- P0 核心链路：登录 / 面试创建 / 回答处理 / 评分报告 / 核心页面 ✅ 已完成
+- P1 体验：历史 / 统计 / 个人中心 / 题库 / 语音 / 内容安全 ✅ 已完成
+- P2 加分项：微信 AI 生态 4 个原子接口 / 分享海报 / 数据看板 ✅ 已完成
+
+## 参考文档
+
+- **技术设计文档（唯一事实来源）**：[`docs/技术设计文档.md`](docs/技术设计文档.md)
+- 会话交接与最新进展：[`docs/HANDOFF.md`](docs/HANDOFF.md)
+- 部署与上线：[`docs/部署文档.md`](docs/部署文档.md)
+- 立项期设计稿（已与实际脱节，仅供追溯）：[`docs/开发文档.md`](docs/开发文档.md)
 
 ## License
 
