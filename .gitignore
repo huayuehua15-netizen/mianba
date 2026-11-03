@@ -61,3 +61,7 @@ _*.cjs
 # Python 缓存
 __pycache__/
 *.pyc
+
+# 业务流程图的 PNG 导出（954KB 二进制，由 docs/flowchart/gen_flowchart.py 生成，
+# 需要时重新跑脚本即可；矢量版 .svg 与生成脚本入库）
+docs/业务流程图.png

@@ -1,0 +1,36 @@
+# 统一换行符：仓库内一律 LF，检出时不因平台改写
+# 目的：消除 Windows 上 core.autocrlf=true 导致的 "LF will be replaced by CRLF" 警告，
+# 避免文档类文件产生「整文件重写」的假 diff。
+* text=auto eol=lf
+
+# 明确按文本处理的类型
+*.js    text eol=lf
+*.mjs   text eol=lf
+*.cjs   text eol=lf
+*.json  text eol=lf
+*.vue   text eol=lf
+*.scss  text eol=lf
+*.css   text eol=lf
+*.md    text eol=lf
+*.py    text eol=lf
+*.yml   text eol=lf
+*.yaml  text eol=lf
+*.sh    text eol=lf
+
+# 明确按二进制处理，禁止任何换行转换
+*.png   binary
+*.jpg   binary
+*.jpeg  binary
+*.gif   binary
+*.ico   binary
+*.webp  binary
+*.docx  binary
+*.xlsx  binary
+*.pptx  binary
+*.pdf   binary
+*.zip   binary
+*.mp3   binary
+*.wav   binary
+*.ttf   binary
+*.woff  binary
+*.woff2 binary
