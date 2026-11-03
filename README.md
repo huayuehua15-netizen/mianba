@@ -1,17 +1,37 @@
 # 我的面试小屋（面霸AI）- AI 面试模拟微信小程序
 
+**An AI-powered mock interview WeChat Mini Program**
+
+> Real-time, multi-round conversation with an LLM-driven interviewer. Pick a target
+> role, answer by voice or text, and receive a five-dimension scoring report with
+> actionable feedback.
+>
+> Built with **uni-app (Vue 3) + Node.js/Express + MongoDB/Redis**. Speech via
+> Alibaba Cloud Bailian (ASR/TTS). **26 REST endpoints**, SSE streaming dialogue,
+> dual-channel LLM failover.
+
+![Vue 3](https://img.shields.io/badge/Vue-3.4-4FC08D?logo=vuedotjs&logoColor=white)
+![uni-app](https://img.shields.io/badge/uni--app-3.0-2B9939?logo=wechat&logoColor=white)
+![Node.js](https://img.shields.io/badge/Node.js-20+-339933?logo=nodedotjs&logoColor=white)
+![Express](https://img.shields.io/badge/Express-4-000000?logo=express&logoColor=white)
+![MongoDB](https://img.shields.io/badge/MongoDB-7-47A248?logo=mongodb&logoColor=white)
+![Redis](https://img.shields.io/badge/Redis-7-DC382D?logo=redis&logoColor=white)
+![Docker](https://img.shields.io/badge/Docker-deployed-2496ED?logo=docker&logoColor=white)
+
 > 2026 微信小程序开发大赛参赛作品 | 主题：与 AI 共生
 > AppID：`wx0b57055a6aa65621`（个人主体）
-
-> ⚠️ **上线状态**：2026-10-13 代码审核因「类目资质」被驳回 —— 涉及深度合成技术的小程序需「深度合成-AI 问答」服务类目，该类目仅向非个人主体开放。**2026-10-17 大赛截止前正式上线已不可达**，处理方案见 [`docs/类目驳回-应对方案-2026-10-13.md`](docs/类目驳回-应对方案-2026-10-13.md)。
->
-> ✅ **后端服务状态（2026-11-04 核验）**：`https://api.ddntqts.cn` 在线可用，运行 2026-10-12 版代码（含 `trust proxy` / TTS 并发限制与过载降级 / 每日限额 / 默认昵称「同学」）。岗位库 78 条、题库 2078 条、用户 7 个、面试记录 38 条，Redis 与阿里云百炼 TTS 均连通。**代码层面已就绪，阻塞点仅为小程序类目资质（主体类型）。**
->
-> 本文档描述的是**项目整体设计与历史**；**技术细节以代码和 [`docs/技术设计文档.md`](docs/技术设计文档.md)（as-built 事实来源）为准**。
 
 ## 项目简介
 
 「我的面试小屋」（项目代号「面霸AI」，吉祥物「面霸君」）是一款基于大语言模型的**实时对话式 AI 面试模拟微信小程序**。用户选择目标岗位后，AI 扮演面试官进行多轮实时对话，支持语音 / 文字双模式回答；面试结束后生成五维评分报告与改进建议。定位为**学习辅助工具**，不使用任何"保过""押题"等违规表述。
+
+## 运行状态
+
+> ⚠️ **小程序上线状态**：2026-10-13 代码审核因「类目资质」被驳回 —— 涉及深度合成技术的小程序需「深度合成-AI 问答」服务类目，该类目仅向非个人主体开放。**2026-10-17 大赛截止前正式上线已不可达**，处理方案见 [`docs/类目驳回-应对方案-2026-10-13.md`](docs/类目驳回-应对方案-2026-10-13.md)。
+>
+> ✅ **后端服务状态（2026-11-04 核验）**：`https://api.ddntqts.cn` 在线可用，运行 2026-10-12 版代码（含 `trust proxy` / TTS 并发限制与过载降级 / 每日限额 / 默认昵称「同学」）。岗位库 78 条、题库 2078 条、用户 7 个、面试记录 38 条，Redis 与阿里云百炼 TTS 均连通。**代码层面已就绪，阻塞点仅为小程序类目资质（主体类型）。**
+>
+> 本文档描述的是**项目整体设计与历史**；**技术细节以代码和 [`docs/技术设计文档.md`](docs/技术设计文档.md)（as-built 事实来源）为准**。
 
 ## 技术栈（与代码一致）
 
