@@ -136,7 +136,25 @@
 
           <view v-if="round.user_answer" class="answer-block">
             <text class="block-label">我的回答</text>
-            <text class="answer">{{ round.user_answer }}</text>
+            <!-- v32 长文本折叠：真实作答常有 300~800 字，直接铺开会把本轮题面与
+                 AI 点评推到几屏之外 —— 回顾本该"一眼扫完一场"，长墙让它变成翻页苦役。
+                 折叠阈值取 200 字（约 12 行）：低于它铺开更好读（折叠反而多一次点击），
+                 高于它才收。展开是纯展示状态，不请求、不改数据。 -->
+            <text class="answer" :class="{ collapsed: isLong(round.user_answer) && !isOpen('a' + round.round_number) }">{{ round.user_answer }}</text>
+            <view
+              v-if="isLong(round.user_answer)"
+              class="expand-toggle"
+              hover-class="hover-press"
+              @click="toggleOpen('a' + round.round_number)"
+            >
+              <text class="expand-text">{{ isOpen('a' + round.round_number) ? '收起' : `展开全部（${round.user_answer.length} 字）` }}</text>
+              <image
+                class="expand-arrow"
+                :class="{ up: isOpen('a' + round.round_number) }"
+                :src="ICONS['chevron-down-gray']"
+                mode="aspectFit"
+              />
+            </view>
           </view>
 
           <view v-if="round.ai_feedback" class="feedback-block">
@@ -209,7 +227,7 @@
 </template>
 
 <script setup>
-import { ref, computed } from 'vue'
+import { ref, computed, reactive } from 'vue'
 import { onLoad, onReady } from '@dcloudio/uni-app'
 import { getInterviewDetail, deleteInterview } from '@/api/interview'
 import { getInterviewProgress, clearInterviewProgress } from '@/utils/interview'
@@ -240,6 +258,23 @@ const loadData = async () => {
 }
 
 const statusText = (s) => ({ completed: '已完成', in_progress: '进行中', interrupted: '已中断' }[s] || s)
+
+/* ===== 长文本折叠（v32，纯展示层）=====
+ * 为什么做：本页是「回顾」，目标是让用户快速扫完一场面试。而真实作答常在
+ * 300~800 字（面试练习本来就是长篇输出），铺开后单轮就占两三屏，
+ * 题面与 AI 点评被推到很远 —— 用户要点十几次才能看完，回顾价值大打折扣。
+ *
+ * 阈值 200 字：约 12 行（27rpx/1.75）。低于它铺开更好读（折叠反而多一次点击），
+ * 高于它才收。折叠用 -webkit-line-clamp（小程序支持的截断方案，不靠 JS 算行数，
+ * 免去测量与重排）。
+ *
+ * ⚠️ 状态只活在本次页面的内存里：不落盘、不同步、不影响任何接口。
+ *    用 object 而非 Set：小程序对 Set 的响应式代理支持不稳（真机曾经不触发重渲染）。 */
+const LONG_TEXT = 200
+const openMap = reactive({})
+const isLong = (t) => !!t && t.length > LONG_TEXT
+const isOpen = (key) => !!openMap[key]
+const toggleOpen = (key) => { openMap[key] = !openMap[key] }
 
 /* 轮次文案按状态措辞（v25）：进行中的面试还没结束，写「完成 N 轮」不准确
    （那是对已结束场次的说法）。两者都用 completed_rounds，不改口径、只改措辞。 */
@@ -762,11 +797,59 @@ onReady(() => {
 /* ===== 轮次列表 ===== */
 .rounds { display: flex; flex-direction: column; }
 .round {
+  position: relative;
   padding: 36rpx 0 34rpx;
   border-bottom: 1rpx solid #EBEBEB;
 }
 .round:last-child { border-bottom: none; }
-.round-head { display: flex; align-items: center; gap: 16rpx; margin-bottom: 20rpx; }
+/* ===== 时间线脊（v32）=====
+ * 回顾页最缺的是「这是第几轮」的空间感：此前每轮只有一串编号 01/02/03
+ * 与一条通栏细线，视觉上像三段互不相干的段落堆在一起。
+ * 这里补一条 2rpx 竖脊 + 编号圆点，把整页读成一条**面试进程**：
+ *   脊线从第一轮贯穿到最后一轮，每轮在脊上钉一个点。
+ *
+ * 定位约定（改前必读）：
+ *   · 竖脊挂 .round::before —— 相对**整轮**定位，才能跨过轮与轮之间的空隙
+ *     （若挂在 .round-head 上，脊线会在每轮结尾断开，读作"虚线"）。
+ *   · 圆点挂 .round-head::after —— 相对 .round-head 定位，与编号**同一条基线**，
+ *     编号字号调档时点仍咬合（若也挂 .round 就得硬算 padding-top，容易错位）。
+ *
+ * 单色纪律：脊用 $track(#F0F0F0)，点用 $ink —— 只有锚点是黑的，
+ * 与全站「凹槽 + 墨点」语法（progress-bar / status-mark）同源。 */
+.round::before {
+  content: '';
+  position: absolute;
+  left: 6rpx;
+  top: 44rpx;
+  bottom: 0;
+  width: 2rpx;
+  background: $track;
+}
+/* 最后一轮：脊线收在半程，表示"到此为止"（不做无限延伸的假象） */
+.round:last-child::before { bottom: 50%; }
+.round-head {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+  margin-bottom: 20rpx;
+  /* 44rpx = 脊线(6) + 点(14) + 间距(24)，让编号与题面文字左对齐 */
+  padding-left: 44rpx;
+}
+/* 编号前的墨点：钉在脊线上，是本轮的"时间戳" */
+.round-head::after {
+  content: '';
+  position: absolute;
+  left: -7rpx;
+  /* 与 34rpx 编号的视觉中线对齐：编号行高 1 → 17rpx 中心，点 14rpx → 上移 7rpx */
+  top: 10rpx;
+  width: 14rpx;
+  height: 14rpx;
+  border-radius: 50%;
+  background: $ink;
+}
+/* 最后一轮的点落灰：进程到此结束 */
+.round:last-child .round-head::after { background: $ash; }
 .round-no {
   font-family: $font-mono;
   font-size: 34rpx;
@@ -818,6 +901,50 @@ onReady(() => {
   border-left: 2rpx solid #DCDCDC;
   padding-left: 20rpx;
 }
+/* ===== 折叠态（v32）=====
+ * 用 -webkit-line-clamp 截断：小程序（Skyline 与 WebView 两种渲染器）都支持，
+ * 不必用 JS 量行数。末行会被优雅省略，配合下方「展开全部」给出明确出口。
+ * 折叠上限 6 行（≈160rpx）：再多就等同于没折。
+ *
+ * ⚠️ 展开/收起不用 height 过渡：
+ *    height 从 auto 无法过渡到具体值，而 JS 量高再动画会引入一帧抖动；
+ *    clamp 的切换本身是瞬时的布局变化，但它发生在**用户点了按钮之后** ——
+ *    那是主动操作，瞬时响应反而比 300ms 的动画更"跟手"。
+ *    这里只给展开提示行一个 opacity 过渡，作为"操作被受理"的反馈。 */
+.answer.collapsed {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 6;
+  overflow: hidden;
+}
+.expand-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8rpx;
+  /* 热区：文字本身只有 24rpx 高，靠 padding 撑到 ~56rpx（28pt），
+     并在左侧对齐正文缩进，点起来不偏离阅读动线 */
+  margin-top: 12rpx;
+  margin-left: 20rpx;
+  padding: 14rpx 0;
+  min-height: 56rpx;
+  box-sizing: border-box;
+  transition: opacity $motion-fast $ease-out;
+}
+.expand-text {
+  font-size: 24rpx;
+  color: $text-2;
+  font-weight: $weight-semibold;
+  letter-spacing: 0.5rpx;
+  line-height: 1;
+}
+.expand-arrow {
+  width: 22rpx;
+  height: 22rpx;
+  display: block;
+  transition: transform $motion-base $ease-out;
+}
+/* 展开后箭头翻转：状态与文案同步，一眼知道再点会收回 */
+.expand-arrow.up { transform: rotate(180deg); }
 
 /* AI 点评：整页的故事重点 → 黑材质反色块。
  * data-ink 原则：重要的内容用最强的对比，让反馈「无法被忽略」。 */

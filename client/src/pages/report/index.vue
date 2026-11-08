@@ -92,6 +92,11 @@
              触发 echart 的「估算宽度出图 → 60ms 后按真实宽度重出」两段式渲染，白白重算一遍 SVG。
              （自绘海报里恰好也有一个带进度动画的分数环 —— 这正说明
                报告页 hero 那个「数字滚完就静止」才是真问题，已在 hero 上补了落定动效。） -->
+        <!-- 雷达图**不做延迟揭晓**（2026-11-06 实测取舍）：
+             它高达 280px、紧贴在首屏折叠线附近，若延迟到总分滚完（1.04s）才淡入，
+             用户先看到的是一整块 280px 的空白 —— 那是"没加载出来"，不是"在揭晓"。
+             揭晓感交给下面逐条推进的五维条（轨道常驻、条与读数依次到位），
+             没有空洞，节奏也仍然成立。 -->
         <score-radar :scores="dimensionScores" />
         <view class="dim-list">
           <!-- 每个维度：名称 + 轨道 + 分数；下方跟一句 AI 对该维度的评语。
@@ -99,18 +104,26 @@
                dimension_scores[dim].comment），此前前端只取了 score —— AI 白写的点评
                被丢掉，五维退化成「五个数字」，用户拿到 6.2 分也不知道为什么。
                有评语才叫「诊断」，没有就只是「评分」。 -->
-          <view v-for="(dim, idx) in dimensionBars" :key="dim.key" class="dim-item">
+          <view v-for="dim in dimRows" :key="dim.key" class="dim-item">
             <view class="dim-row">
               <text class="dim-name">{{ dim.name }}</text>
               <view class="dim-track">
+                <!-- 出场时刻由「总分落定之后」起算（barDelay 来自 script）：
+                     条与数字同一时刻起、同一节奏，读数与长度同时到位 -->
                 <view
                   class="dim-fill"
-                  :style="{ width: dim.width, animationDelay: idx * 0.06 + 's' }"
+                  :style="{ width: dim.width, animationDelay: dim.barDelay }"
                 ></view>
               </view>
-              <text class="dim-score">{{ dim.score.toFixed(1) }}</text>
+              <text class="dim-score" :style="{ animationDelay: dim.barDelay }">{{ dim.score }}</text>
             </view>
-            <text class="dim-comment" v-if="dim.comment">{{ dim.comment }}</text>
+            <!-- 评语是揭晓的最后一层（回答「为什么是这个分」），
+                 晚于自己那根条 240ms 淡入 -->
+            <text
+              class="dim-comment"
+              v-if="dim.comment"
+              :style="{ animationDelay: dim.commentDelay }"
+            >{{ dim.comment }}</text>
           </view>
         </view>
       </view>
@@ -339,6 +352,35 @@ const totalDisplay = computed(() => {
    900ms 比统计页的 800ms 略长：它是全页主角，值得多停一拍。 */
 const totalAnim = useCountUp(totalDisplay, { duration: 900, decimals: 1 })
 
+/* ===== v32 揭晓编排：把「一整块数据同时出现」拆成有先后的一场戏 =====
+ *
+ * 改之前（真机观感）：
+ *   · 巨分从 0 滚到目标值（900ms）—— 这一层是对的；
+ *   · 但它旁边的雷达图、下面的五维条，**在页面挂载的第 0 毫秒就已经是终值**
+ *     （五维条只有 0→1 的 scaleX，没有 delay 与总分的关系；维度数字直接是 toFixed 结果）。
+ *   于是「分数还在滚，下面已经到了」—— 主角还没揭幕，配角已经全部就位，没有节奏可言。
+ *
+ * 改之后（时间轴，全部挂在同一个常量上，改一处即可整体挪动）：
+ *   0.00s  巨分 0 → 目标值（900ms 缓出）+ 页面各区块 fadeUp
+ *   0.98s  等级徽章与巨分「落定」（已有）
+ *   1.04s  雷达图淡入（它是「分数从哪来」的总览，先于逐条）
+ *   1.04s  第 1 根五维条开始长，之后每根 +90ms（五维依次推进）
+ *   1.04s  对应维度数字从 0 滚到目标值（与自己的条同刻起）
+ *   1.28s  该维度 AI 评语淡入（+240ms：先看到「多少分」，再读「为什么」）
+ *
+ * 错峰步长取 90ms 而非 60ms：五维共 5 项，90ms 才让「依次」被看见
+ * （60ms 在 30fps 的小程序里几乎读成同时）。
+ */
+const REVEAL_BASE_S = 1.04   // = LAND_DELAY_MS 之后约一拍（秒）
+const DIM_STEP_S = 0.09      // 五维错峰步长（秒）
+/* 单根条 / 单个数字的时长 = 全站动效刻度上限 $motion-slow(0.36s)。
+ * 不取更长：设计系统的三档是 0.16 / 0.24 / 0.36，数据生长的时长也必须落在刻度内，
+ * 否则「禁止自造长时长」就形同虚设。0.36s 对一根条来说已经足够"长出来"，
+ * 再长会让五根条叠成一片、错峰反而看不出来。 */
+const DIM_GROW_S = 0.36
+const revealDelay = (i) => (REVEAL_BASE_S + i * DIM_STEP_S).toFixed(2) + 's'
+const commentDelay = (i) => (REVEAL_BASE_S + i * DIM_STEP_S + 0.24).toFixed(2) + 's'
+
 /* ===== v31 分数「落定」瞬间 =====
  * 此前 128rpx 巨分虽然有 0→目标值的滚动，但滚完之后**什么都不发生**：
  * 数字停住、等级徽章一直在那儿、页面归于静止。
@@ -349,7 +391,12 @@ const totalAnim = useCountUp(totalDisplay, { duration: 900, decimals: 1 })
  *
  * 为什么不用固定时长的 animation：报告数据是轮询拿到的（可能 2s 也可能 25s），
  * 固定时长会让动画在数字还在滚时就播完。必须**由数据驱动**。
- * 降级态（totalDisplay 为 '—'）不触发：没有分数就没有"落定"可言。 */
+ * 降级态（totalDisplay 为 '—'）不触发：没有分数就没有"落定"可言。
+ *
+ * v32：把 980 抽成常数 LAND_DELAY_MS，并明确它必须 ≥ 总分滚动时长（900ms）——
+ * 落定必须发生在数字停稳之后，否则回弹会和还在跳动的数字叠在一起，
+ * 读成"数字抽了一下"。徽章与雷达/五维的出场时刻也都从这一刻往后排（见 REVEAL_BASE_S）。 */
+const LAND_DELAY_MS = 980
 const scoreLanded = ref(false)
 let landTimer = null
 watch(() => totalDisplay.value, (v) => {
@@ -357,9 +404,17 @@ watch(() => totalDisplay.value, (v) => {
   scoreLanded.value = false
   if (landTimer) { clearTimeout(landTimer); landTimer = null }
   const n = Number(v)
-  if (!Number.isFinite(n)) return
+  /* 非数字（'—' / '--'：评分降级或分数缺失）不排定落定时刻。
+   * ⚠️ 但徽章基准态是 opacity:0（见样式区），若不置 true，
+   * 一旦 safeScore 为 null 而 report.grade 仍存在（历史脏数据），
+   * 徽章会**永久隐身** —— 这正是「为了修一个闪烁而引入一个消失」的典型踩法。
+   * 这里直接给终态：没有数字可滚，也就没有"落定"这一刻，徽章应当一开始就在。 */
+  if (!Number.isFinite(n)) {
+    scoreLanded.value = true
+    return
+  }
   // 与 useCountUp 的 duration + 一点余量对齐：数字刚停稳的瞬间落定
-  landTimer = setTimeout(() => { scoreLanded.value = true }, 980)
+  landTimer = setTimeout(() => { scoreLanded.value = true }, LAND_DELAY_MS)
 })
 onUnload(() => { if (landTimer) clearTimeout(landTimer) })
 const gradeText = computed(() => {
@@ -407,6 +462,50 @@ const dimensionBars = computed(() => {
     }
   })
 })
+
+/* ===== 五维数字滚动（v32）=====
+ * 改之前：维度分是 `dim.score.toFixed(1)` —— 报告一到，五个数字**同时**跳到终值，
+ * 而旁边那根条还在从 0 长出来。数字先到、条后到，读起来像两个部件没同步。
+ * 现在每个维度一个 useCountUp，delay 与自己的条**逐字一致**（同一个 revealDelay），
+ * 于是「长度到哪儿、读数就是多少」。
+ *
+ * 为什么用固定 5 个实例而不是 v-for 里动态建：hooks 必须在 setup 顶层调用
+ * （useCountUp 内部用 watch + onUnmounted），不能在循环里按数据长度增删。
+ * 后端五维口径固定 5 个 key，固定数组不会浪费。
+ *
+ * target 读取 dimensionBars[i].score：报告未到时为 0（数字停在 0 不闪），
+ * 报告一到达就按错峰滚上去。fps 用默认 32（30fps）——本页还有总分在滚，
+ * 两个一起跑也不至于把 setData 挤爆。 */
+const dimCountups = [0, 1, 2, 3, 4].map((i) =>
+  useCountUp(
+    computed(() => dimensionBars.value[i]?.score ?? 0),
+    {
+      duration: Math.round(DIM_GROW_S * 1000),
+      decimals: 1,
+      delay: Math.round((REVEAL_BASE_S + i * DIM_STEP_S) * 1000)
+    }
+  )
+)
+/* 模板只遍历这一份：把「静态事实」（名字/宽度/评语）与「随动画变化的读数」
+ * 合成同一个对象，模板里就是普通的 {{ dim.score }} —— 不用数组下标取值。
+ * WXML 表达式能力有限，且全项目没有「模板里用变量下标」的先例，
+ * 这里不为省一行计算去开一个新写法。 */
+const dimRows = computed(() =>
+  dimensionBars.value.map((d, i) => {
+    const v = dimCountups[i]?.value
+    return {
+      ...d,
+      // 数字滚到位之前不显示静态终值，否则会「先闪终值再跳回 0」
+      score: typeof v === 'number' ? v.toFixed(1) : d.score.toFixed(1),
+      barDelay: revealDelay(i),
+      commentDelay: commentDelay(i)
+    }
+  })
+)
+
+/* 雷达图**不参与延迟揭晓**（见模板里 score-radar 处的注释）：
+ * 它高 280px、紧贴首屏折叠线，延迟 1.04s 会让用户先看到一整块空白 ——
+ * 那是"没加载出来"，不是"正在揭晓"。揭晓感交给逐条推进的五维条。 */
 
 /* 逐题点评序号：mono 两位数（01/02…），与详情页轮次序号同源 */
 const roundComments = computed(() => {
@@ -756,25 +855,35 @@ onHide(() => {
   font-weight: 600;
 }
 /* 段位徽章：描边胶囊，白字。反色块上不填实色，靠细描边保持克制；
-   双层描边（外透明 + 内亮线）是反色卡上唯一值得加的「精密细节」 */
+   双层描边（外透明 + 内亮线）是反色卡上唯一值得加的「精密细节」
+   v32 修复「等级浮现」名不副实：
+   改之前徽章**从第 0 毫秒就是全不透明**，980ms 时 gradeLand 从 opacity 0.55 起播 ——
+   用户看到的是「已经在那儿了，然后突然暗一下再亮回来」，是一次闪烁，不是浮现。
+   现在基准态 opacity 0，落定那一刻才真正淡入/弹出：
+   分数先滚完 → 等级浮现 → 下面五维才开始长，时序才对得上。
+   安全兜底：opacity 由 JS 的 scoreLanded 驱动（不是纯 CSS delay），
+   减弱动效关掉 transition 时也在 980ms 直接置 1，不会永久隐身；
+   降级态（gradeText 为空）徽章整个不渲染，不受影响。 */
 .hero-grade {
   padding: 6rpx 20rpx;
   border: 1rpx solid rgba(255, 255, 255, 0.35);
   border-radius: $radius-pill;
   box-shadow: inset 0 1rpx 0 rgba(255, 255, 255, 0.25);
   background: rgba(255, 255, 255, 0.06);
-  /* 落定：从"若隐若现"到"清晰在位"。徽章与巨分同刻落定（共用 scoreLanded），
-     两级元素在同一个 620ms 里完成，用户感知到的是"结果一起定下来了"，
-     而不是分数动完、过一会儿徽章才跟上。
-     幅度必须比巨分更小：徽章是配角，抢了主角的戏就是本末倒置。 */
+  opacity: 0;
+  transition: opacity $motion-base $ease-out;
   transform-origin: center;
 }
 .hero-grade.landed {
-  animation: gradeLand 0.62s cubic-bezier(0.34, 1.3, 0.64, 1) both;
+  opacity: 1;
+  /* 0.36s = $motion-slow（全站动效刻度上限）。
+   * 原来写 0.62s：那次「落定」是既有实现，但它落在刻度之外，
+   * 与同页的 fadeUp / hover 反馈不在同一节奏上 —— 顺手归到刻度内。 */
+  animation: gradeLand 0.36s cubic-bezier(0.34, 1.3, 0.64, 1) both;
 }
 @keyframes gradeLand {
-  0%   { opacity: 0.55; transform: scale(0.96); }
-  38%  { opacity: 1;    transform: scale(1.06); }
+  0%   { opacity: 0;    transform: scale(0.88); }
+  55%  { opacity: 1;    transform: scale(1.06); }
   100% { opacity: 1;    transform: scale(1); }
 }
 .hero-grade-text {
@@ -794,9 +903,10 @@ onHide(() => {
   transform-origin: left bottom;
 }
 /* 落定：一次极克制的回弹。幅度 1.035 —— 再大就会读成"跳了一下"，
-   在这个 128rpx 的体量上 3.5% 已经是清晰可见但不喧哗的一下。 */
+   在这个 128rpx 的体量上 3.5% 已经是清晰可见但不喧哗的一下。
+   v32：0.62s → 0.36s（$motion-slow，全站动效刻度上限），与等级徽章同刻同长。 */
 .hero-score-row.landed {
-  animation: scoreLand 0.62s cubic-bezier(0.34, 1.3, 0.64, 1) both;
+  animation: scoreLand 0.36s cubic-bezier(0.34, 1.3, 0.64, 1) both;
 }
 @keyframes scoreLand {
   0%   { transform: scale(1); }
@@ -943,7 +1053,11 @@ onHide(() => {
   align-items: center;
 }
 /* AI 维度评语：缩进对齐轨道左端（144rpx 维度名宽 + 18rpx 间距），
-   让「评语属于这一行」的归属一目了然，而不是一段漂浮的小字 */
+   让「评语属于这一行」的归属一目了然，而不是一段漂浮的小字。
+   v32：补入场 —— 它是揭晓的最后一层（回答「为什么是这个分」），
+   晚于自己那根条 240ms 淡入，见模板的 commentDelay()。
+   用 backwards 而非 both：结束帧不占用 transform/opacity，
+   长评语在滚动/折行时不会被动画终态锁死。 */
 .dim-comment {
   display: block;
   margin: 10rpx 0 0 162rpx;
@@ -951,6 +1065,7 @@ onHide(() => {
   color: $text-3;
   line-height: 1.6;
   letter-spacing: 0.3rpx;
+  animation: fadeUp $motion-base $ease-out backwards;
 }
 .dim-name { width: 144rpx; font-size: 24rpx; color: $text-2; flex-shrink: 0; }
 .dim-track {
@@ -967,9 +1082,14 @@ onHide(() => {
   border-radius: $radius-pill;
   background: linear-gradient(180deg, #3A3A3A 0%, #1A1A1A 100%);
   box-shadow: inset 0 1rpx 0 rgba(255, 255, 255, 0.28);
-  /* 入场：从 0 增长到目标宽度，错峰 60ms，报告「长出来」而不是「一下子摆这」 */
+  /* 入场：从 0 增长到目标宽度，报告「长出来」而不是「一下子摆这」。
+   * v32：时长对齐脚本常量 DIM_GROW_S(0.36s = $motion-slow，全站动效上限)，错峰由模板内联。
+   * 数字滚动与条同步走完，才能读成「这根条 = 这个分」。
+   * 出场时刻不再从挂载算起，而是从**总分落定之后**算起（REVEAL_BASE_S），
+   * 于是「总分先滚 → 五维依次推进」这条时序才真正成立。
+   * ⚠️ animation-delay 由内联 style 提供：这里是兜底 0，不要删内联绑定。 */
   transform-origin: left center;
-  animation: dimGrow 0.7s $ease-out both;
+  animation: dimGrow 0.36s $ease-out both;
 }
 @keyframes dimGrow {
   from { transform: scaleX(0); opacity: 0.4; }
@@ -983,6 +1103,12 @@ onHide(() => {
   font-weight: $weight-bold;
   font-family: $font-mono;
   font-variant-numeric: tabular-nums;
+  /* v32：读数跟着自己的条一起现身（同一个 barDelay，内联传入）。
+   * 改之前它是静态文字，报告到达瞬间就摆在终值位置 —— 条还在长、数字已经到，
+   * 是「两个部件没同步」的典型观感。现在两者同刻起、同节奏，读数与长度互相印证。
+   * 用 backwards：延迟期间保持 0% 帧（透明），动画结束回到基准态（完全不透明），
+   * 不残留内联状态；减弱动效关掉 animation 时基准态就是可见的。 */
+  animation: fadeUp $motion-base $ease-out backwards;
 }
 
 /* ===== 优点 / 待改进：mono 序号，形态区分而非彩色区分 ===== */
@@ -1037,6 +1163,14 @@ onHide(() => {
   background: #1A1A1A;
   color: #FFFFFF;
   font-weight: $weight-bold;
+}
+/* v32：切 tab 时内容不再「硬切」。
+ * 原来点「改进建议」，下面一整块内容在同一帧换成另一块 ——
+ * 除了 tab 胶囊变色，没有任何"新内容来了"的信号，读起来像页面抖了一下。
+ * 加一层极短的 fadeUp（0.24s / 位移 12rpx）即够：它是切换反馈，不是入场表演。
+ * 用 backwards 而非 both：结束帧不占 transform，长列表滚动时不吃合成层。 */
+.tab-content {
+  animation: fadeUp $motion-base $ease-out backwards;
 }
 
 /* ===== 逐题点评：与详情页对话流同源语言（mono 序号 + 加粗问题 + 引述式正文） =====
@@ -1115,9 +1249,13 @@ onHide(() => {
 }
 .rec-text { font-size: 26rpx; color: $text-1; line-height: 1.6; }
 
-/* AI 免责声明：页脚上方灰字 */
+/* AI 免责声明：页脚上方灰字
+ * v32 修正双重缩进：.report-page 本身已有 $page-padding(48rpx) 左右内边距，
+ * 这一行又写了 48rpx —— 实际左右各 96rpx，比同屏所有正文（包括上面那些段落）
+ * 都窄一截，读起来像被挤在中间的一列。
+ * 免责声明是整页的"脚注"，应当与正文同宽、只是更小更淡，故只留纵向内边距。 */
 .ai-disclaimer {
-  padding: 24rpx 48rpx 8rpx;
+  padding: 24rpx 0 8rpx;
   text-align: center;
 }
 .ai-disclaimer text {
@@ -1128,7 +1266,11 @@ onHide(() => {
   letter-spacing: 0.5rpx;
 }
 
-/* 底部操作：实色白托盘 + 顶 hairline（与全局 .glass 一致；0.78 毛玻璃会透出滚动正文，已废） */
+/* 底部操作：实色白托盘 + 顶 hairline（与全局 .glass 一致；0.78 毛玻璃会透出滚动正文，已废）
+ * v32 左右内边距 32rpx → $page-padding(48rpx)：底栏按钮此前比正文左缘内缩 16rpx，
+ * 与页面上下的所有内容（hero 卡、五维条、免责声明）都对不齐 ——
+ * 一屏之内两套左右留白，是最容易被看出"没对齐"的地方。
+ * 纵向仍为 20/24rpx：.report-page 底部预留的 276rpx 是按这个数值逐项加出来的，不要动。 */
 .footer {
   position: fixed;
   bottom: 0;
@@ -1137,7 +1279,7 @@ onHide(() => {
   display: flex;
   flex-wrap: wrap;
   gap: 16rpx;
-  padding: 20rpx 32rpx calc(24rpx + env(safe-area-inset-bottom));
+  padding: 20rpx $page-padding calc(24rpx + env(safe-area-inset-bottom));
   background: #FFFFFF;
   border-top: 1rpx solid $border-glass;
 }

@@ -41,14 +41,17 @@
          滚动永远追不上，肉眼可见地顿挫抖动。
          所以打字期间关掉动画（瞬时定位反而跟手），演完后由 stopTyping
          补一次平滑滚动，让气泡稳稳落在底部。
-         throttle 改回 true（默认 16ms）：本页没有 @scroll 监听，
-         关节流零收益，只是放大手势滚动与程序化滚动的叠加冲突。 -->
+         throttle 保持 true（默认 16ms）：v32 起本页有了 @scroll 监听
+         （用于判断「用户是否已自行上滑」），但该处理器只写普通变量、
+         仅在布尔翻转时才写 ref，16ms 节流足以吞掉合成滚动的高频事件，
+         又不会让"滚出底部"的判定延迟可观。 -->
     <scroll-view
       scroll-y
       class="chat-area"
       :scroll-into-view="scrollToId"
       :scroll-with-animation="!typingKeyReactive"
       :throttle="true"
+      @scroll="onChatScroll"
     >
       <view v-if="interviewStore.rounds.length === 0 && !interviewStore.isLoading" class="empty-state">
         <image class="empty-mascot" src="/static/ip_mianba_smile.png" mode="aspectFit" />
@@ -90,13 +93,25 @@
               <text class="q-name">面霸君</text>
               <text class="q-type" v-if="round.questionType && round.questionType !== '专业知识'">{{ round.questionType }}</text>
             </view>
-            <view class="q-content" :class="'fs-' + fontSize">
+            <view class="q-content" :class="['fs-' + fontSize, { 'is-typing': isTyping('r' + (idx + 1)) }]">
               <text>{{ typedText('r' + (idx + 1), round.question) }}</text>
-              <!-- 打字光标：题面逐字揭示时跟在字尾，「面试官正在说话」的呼吸感 -->
-              <text v-if="isTyping('r' + (idx + 1))" class="q-caret">▍</text>
+              <!-- 打字光标（v32）：改为 .q-content.is-typing::after 的零宽竖线，
+                   不再是追加在字尾的行内文字节点。
+                   旧实现把 «▍» 当 inline text 拼在最后 —— 它**占用排版宽度**：
+                   一行刚好填满时，光标被挤到下一行 → 气泡当场高出一行；下一字进来后
+                   文字重排、光标又缩回上一行 → 气泡再缩回去。于是**每到一个换行点，
+                   气泡就「长一下、缩回去」抖一次**，滚动条随之跳动（流式文字最常见的抖动源）。
+                   零宽伪元素（width:0 + border-right）保留墨线视觉，layout 宽度恒为 0，
+                   气泡高度只随文字单调增长，不再回跳。 -->
             </view>
             <view class="q-actions" v-if="showAudio">
-              <view class="tts-pill" :class="{ playing: playingTag === 'q' + idx, paused: audioPaused }" hover-class="hover-press" @click="playQuestion(round.question, 'q' + idx)">
+              <!-- v32 bug 修复：paused 必须**同时**要求"这一条正是当前播报条"。
+                   旧写法 `paused: audioPaused` 只判断全局暂停标记 ——
+                   整个页面有 N 条播报胶囊（每道题 + 每条追问各一枚），
+                   只要当前那条被暂停，**所有**胶囊都会被挂上 .paused（描边加深），
+                   看起来像是"每一条都在暂停状态"。多句并发/长对话时尤其明显。
+                   现在改为 playingTag === 本条 && audioPaused，与 playing 同源判定。 -->
+              <view class="tts-pill" :class="{ playing: playingTag === 'q' + idx, paused: playingTag === 'q' + idx && audioPaused, played: isPlayed('q' + idx) }" hover-class="hover-press" @click="playQuestion(round.question, 'q' + idx)">
                 <!-- v28：播报中/暂停两态用 morph-icon 播放 播放↔暂停 的变形帧；
                      空闲态（还没点过）仍是静态灰喇叭，不参与变形。
                      两态图标颜色相反（黑材质底上白图标 / 白底上黑图标），
@@ -142,7 +157,16 @@
 
         <!-- 追问列表 -->
         <template v-for="(fu, fIdx) in round.followUps" :key="'fu-' + fIdx">
-          <view class="q-bubble">
+          <!-- v32：追问气泡加 .is-follow-up —— 此前追问与主问题长得**完全一样**，
+               唯一的区别是 meta 行里那枚「追问 1/2」小标签（19rpx 灰底）。
+               滚动浏览时那一行很容易被跳过，于是「这题为什么又问一遍」的困惑
+               常出现在连续追问里。现在用三个层次一起说明"这是同一条追问链"：
+                 · 头像缩一档并降透明度（发言人仍是同一个，但退为次要）
+                 · 竖线引文改浅（主问题 0.58→0.16，追问 0.34→0.10）
+                 · 整体左缩 20rpx（"从属于上一题"的空间语义）
+               不做背景块/不做卡片 —— 本页语法是"纸面引文"，加底色会造出
+               第三种容器层级，与设计系统的「层次只靠描边或浅填充」相冲突。 -->
+          <view class="q-bubble is-follow-up">
             <view class="q-avatar">
               <image class="q-avatar-img" src="/static/ip_mianba_smile.png" mode="aspectFit" />
             </view>
@@ -151,12 +175,11 @@
                 <text class="q-name">面霸君</text>
                 <text class="q-follow-up">追问 {{ fIdx + 1 }}/2</text>
               </view>
-              <view class="q-content" :class="'fs-' + fontSize">
+              <view class="q-content" :class="['fs-' + fontSize, { 'is-typing': isTyping(`r${idx + 1}-fu${fIdx + 1}`) }]">
                 <text>{{ typedText(`r${idx + 1}-fu${fIdx + 1}`, fu.question) }}</text>
-                <text v-if="isTyping(`r${idx + 1}-fu${fIdx + 1}`)" class="q-caret">▍</text>
               </view>
               <view class="q-actions" v-if="showAudio">
-                <view class="tts-pill" :class="{ playing: playingTag === 'q' + idx + '-fu' + fIdx, paused: audioPaused }" hover-class="hover-press" @click="playQuestion(fu.question, 'q' + idx + '-fu' + fIdx)">
+                <view class="tts-pill" :class="{ playing: playingTag === 'q' + idx + '-fu' + fIdx, paused: playingTag === 'q' + idx + '-fu' + fIdx && audioPaused, played: isPlayed('q' + idx + '-fu' + fIdx) }" hover-class="hover-press" @click="playQuestion(fu.question, 'q' + idx + '-fu' + fIdx)">
                   <!-- 与主问题同款：播报中/暂停两态走 morph-icon 变形，空闲态保持静态灰喇叭 -->
                   <morph-icon
                     v-if="playingTag === 'q' + idx + '-fu' + fIdx"
@@ -200,22 +223,26 @@
             <view class="q-meta">
               <text class="q-name">面霸君</text>
             </view>
-            <view class="q-content" :class="'fs-' + fontSize">
+            <view class="q-content" :class="['fs-' + fontSize, { 'is-typing': isTyping(`r${idx + 1}-end`) }]">
               <text>{{ typedText(`r${idx + 1}-end`, round.endingRemark) }}</text>
-              <text v-if="isTyping(`r${idx + 1}-end`)" class="q-caret">▍</text>
             </view>
           </view>
         </view>
       </view>
 
-      <!-- AI思考中 -->
+      <!-- AI思考中（v32）：文案随时长三档递进（见 thinkingText），
+           长等待补一行安抚副行；三点波浪节奏放慢到 1.4s（原 1.4s 但
+           关键帧分布偏"急"，改为整周期内缓起缓落，读作"在想"而不是"在转"） -->
       <view v-if="interviewStore.isLoading" class="thinking-bubble">
         <view class="thinking-dots">
           <view class="dot"></view>
           <view class="dot"></view>
           <view class="dot"></view>
         </view>
-        <text class="thinking-text">面试官思考中...</text>
+        <view class="thinking-body">
+          <text class="thinking-text">{{ thinkingText }}</text>
+          <text class="thinking-hint" v-if="thinkingHint">{{ thinkingHint }}</text>
+        </view>
       </view>
 
       <view id="chat-bottom" style="height: 1rpx;"></view>
@@ -223,6 +250,19 @@
 
     <!-- 输入区域 -->
     <view class="input-area">
+      <!-- 回到底部（v32）：用户向上翻阅历史时自动跟随让位，由这枚浮标给他出口。
+           为什么需要它：长对话里用户上滑重读上一题后，新消息仍在到达；若不给按钮，
+           用户只能自己一路划回去（且分不清"现在到底是不是最新"）。
+           ⚠️ 定位：挂在 .input-area 内部（该容器 position:relative + z-index:10），
+           bottom:100% 让它正好**贴在输入托盘上方**，随托盘高度（计时 chip 有无、
+           键盘弹起）自动跟着走 —— 若改成相对整页 bottom 定值，托盘一变高就会被压住。
+           形态：白胶囊 + 灰箭头，热区 88rpx=44pt；进出走 fadeIn（不位移），
+           避免与滚动的像素抢注意力。 -->
+      <view v-if="chatDetached" class="back-to-bottom" hover-class="hover-press" @click="backToBottom">
+        <image class="back-to-bottom-icon" :src="ICONS['chevron-down-gray']" mode="aspectFit" />
+        <text class="back-to-bottom-text">回到最新</text>
+      </view>
+
       <!-- 计时器（顶部居中） -->
       <view v-if="interviewStore.config?.timer_enabled && timer > 0" class="timer-chip">
         <text class="timer-dot"></text>
@@ -391,6 +431,75 @@ const navBarStyle = computed(() => ({ paddingRight: navMetrics.value.capsuleGap 
 const scrollToId = ref('chat-bottom')
 let scrollTimer = null
 
+/* ===== v32 滚动锚定：不要抢走用户正在读的内容 =====
+ * 症状：用户在 AI 说完一段后向上翻、重读前面的题，此时
+ *   · 打字机每 4 拍（128ms）一次 scrollToBottom
+ *   · isLoading 翻转一次 scrollToBottom
+ *   · rounds.length 变化再一次
+ * 三条路径都会把用户从"正在读的第 2 轮"直接弹到列表最底部。
+ * 对长对话来说这就是"正在看的内容被顶飞"，是聊天页最伤体验的一类缺陷。
+ *
+ * 修法（纯展示层，不碰任何业务状态）：
+ *   1. 用 @scroll 的 scrollTop/scrollHeight + 实测视口高，判断"是否贴着底部"；
+ *   2. 贴底 → 照常跟随（这是绝大多数时刻，行为与改动前完全一致）；
+ *   3. 不贴底 → chatDetached=true，**自动滚动让位**，改由右下角「回到底部」按钮
+ *      让用户自己决定什么时候回去（用户意图优先，且给出可见的出口）。
+ *
+ * ⚠️ 判定必须避开程序化滚动：scrollToBottom 自己也会产生 scroll 事件，
+ *    若不设抑制窗口，一次自动滚动就会被误读成"用户离开底部"，
+ *    然后自动跟随永久失效（比原来的抖动更糟）。故滚动的 400ms 内不判定。
+ * ⚠️ 视口高用 selectorQuery 实测一次；拿不到（iCloud/低版本）时 nearBottom
+ *    恒为 true → 退化为改动前的行为，绝不因为量不到就锁死滚动。 */
+const chatDetached = ref(false)
+let chatViewH = 0
+let suppressScrollDetectUntil = 0
+// 首帧视口测量的延迟定时器：卸载时必须取消，否则回调仍会跑一次 selectorQuery
+let measureTimer = null
+
+const measureChatViewport = () => {
+  try {
+    uni.createSelectorQuery()
+      .select('.chat-area')
+      .boundingClientRect((rect) => {
+        if (rect && rect.height > 0) chatViewH = rect.height
+      })
+      .exec()
+  } catch (e) { /* 量不到就退化为「始终跟随」 */ }
+}
+
+const onChatScroll = (e) => {
+  const d = (e && e.detail) || {}
+  // 程序化滚动窗口内不判定（见上方说明）
+  if (Date.now() < suppressScrollDetectUntil) return
+  const top = Number(d.scrollTop)
+  const h = Number(d.scrollHeight)
+  if (!Number.isFinite(top) || !Number.isFinite(h) || !chatViewH) {
+    // 数据不全：保持"跟随"，不制造误判
+    if (chatDetached.value) chatDetached.value = false
+    return
+  }
+  // 距底 96rpx≈48px 以内算贴底（约一行文字，符合"我还在看最新"的直觉）
+  const near = top + chatViewH >= h - 48
+  const next = !near
+  if (next !== chatDetached.value) chatDetached.value = next
+}
+
+const scrollToBottom = async (force = false) => {
+  // 用户已上滑查看历史：自动跟随让位（force=true 用于用户自己的明确动作）
+  if (chatDetached.value && !force) return
+  chatDetached.value = false
+  suppressScrollDetectUntil = Date.now() + 400
+  scrollToId.value = ''
+  await nextTick()
+  clearTimeout(scrollTimer)
+  scrollTimer = setTimeout(() => { scrollToId.value = 'chat-bottom' }, 60)
+}
+/* 「回到底部」：用户显式要求，强制滚回并恢复自动跟随 */
+const backToBottom = () => {
+  chatDetached.value = false
+  scrollToBottom(true)
+}
+
 /* 页面是否已卸载（P1 修复，2026-10-11）。
    本页有若干「用户手势里发起、却在页面卸载后才 resolve」的长任务：
      · submitAnswer 的 SSE（AI 最长 60s）
@@ -401,17 +510,13 @@ let destroyed = false
 // 面试结束收尾的两个定时器（卸载时必须取消，否则在别的页面里触发跳转）
 let endTimer1 = null
 let endTimer2 = null
-const scrollToBottom = async () => {
-  scrollToId.value = ''
-  await nextTick()
-  clearTimeout(scrollTimer)
-  scrollTimer = setTimeout(() => { scrollToId.value = 'chat-bottom' }, 60)
-}
-watch(() => interviewStore.rounds.length, scrollToBottom)
+/* 三个"有新内容"的触发点（新轮次 / 新追问 / 进入思考态）统一走 scrollToBottom。
+   它们只在「用户仍贴着底部」时生效 —— 见上方 chatDetached 的说明。 */
+watch(() => interviewStore.rounds.length, () => { scrollToBottom() })
 watch(() => {
   const last = interviewStore.rounds[interviewStore.rounds.length - 1]
   return last ? last.followUps.length : 0
-}, scrollToBottom)
+}, () => { scrollToBottom() })
 watch(() => interviewStore.isLoading, (v) => { if (v) scrollToBottom() })
 
 /* ===== 打字机：AI 回复逐字揭示 =====
@@ -595,11 +700,22 @@ watch(() => interviewStore.lastTyped?.seq, (seq) => {
 const playingTag = ref('')
 const audioPaused = ref(false)
 
+/* v32：记录"这条已经播过一遍"。
+ * 为什么需要它：三态此前只做出两态——空闲（灰喇叭「播报」）与播放中（黑底「暂停」）。
+ * 播完之后胶片直接**回到空闲态**，与"从没点过"长得一模一样：
+ * 用户听到一半被电话打断、回来想确认"刚才那道题我听完没有"时没有任何线索，
+ * 只能凭记忆。现在播完留一个"已播"态（喇叭变实、文案「重播」），
+ * 语义从"操作名"变成"这条的状态"，且不新增任何视觉重物 —— 只换字与图标色。
+ * ⚠️ 纯展示层：只在 onEnded / playQuestion 成功路径里加一行记录，
+ *    不改播放状态机的任何分支。 */
+const playedTags = reactive({})
+const isPlayed = (tag) => !!playedTags[tag]
+
 // 播报按钮文案三态：空闲（播报）/ 播放中（暂停）/ 暂停（继续）
 // 注：v28 起图标改由 <morph-icon> 直接按 playingTag/audioPaused 判定并播放变形帧，
 // 原来的 ttsPillIcon(tag) 取值函数已随之删除（避免留下无引用的死代码）。
 const ttsPillText = (tag) => {
-  if (playingTag.value !== tag) return '播报'
+  if (playingTag.value !== tag) return isPlayed(tag) ? '重播' : '播报'
   return audioPaused.value ? '继续' : '暂停'
 }
 
@@ -622,7 +738,13 @@ const playQuestion = async (text, tag) => {
       voice: interviewStore.config?.tts_voice || uni.getStorageSync('lastTtsVoice') || '',
       isCancelled: () => playingTag.value !== tag,
       onEnded: () => {
-        if (playingTag.value === tag) { playingTag.value = ''; audioPaused.value = false }
+        // v32：先记"已播"再清 playingTag —— 顺序不能反，
+        // 否则中间那一拍 ttsPillText 会读到 isPlayed=false 而闪回「播报」
+        if (playingTag.value === tag) {
+          playedTags[tag] = true
+          playingTag.value = ''
+          audioPaused.value = false
+        }
       },
       // onError 必须传：playTts 内部失败走这里，不传就等于静默吞错
       // （2026-09-17 实测：漏传导致 TTS 失败时「没声音也没提示」）
@@ -729,6 +851,39 @@ const statusClass = computed(() => {
   if (interviewStore.interviewEnded) return 'status-done'
   return 'status-active'
 })
+
+/* ===== v32 等待文案：让"多久了"变成看得见的事实 =====
+ * 原理由：SSE 首包 + AI 生成 + 内容安全检测串起来通常 3~12s，超长思考可达 20s+。
+ * 旧实现全程一句「面试官思考中...」，第 12 秒和第 1 秒长得完全一样 ——
+ * 用户无法判断"还在正常工作"还是"卡死了"，这是等待焦虑的直接来源，
+ * 也最容易诱发"反复点发送 / 退出去重进"（后者会打断整场面试）。
+ *
+ * 做法：只依据**已有** isLoading 的进入时刻派生三档文案，不改任何状态赋值时机：
+ *   0-6s  「面试官思考中…」      —— 正常节奏，不打扰
+ *   6-14s 「正在组织下一句…」    —— 说明还在推进（此时多半在等首包）
+ *   14s+  「稍等，这道题想得比较细」+ ② 一句安抚，不让用户以为坏了
+ * 计时只在本气泡可见期间跑（watch isLoading），退出立刻清掉，不留定时器。
+ * ⚠️ 这是纯展示派生：不参与任何请求、不改变 isLoading 的置位时机。 */
+const thinkTick = ref(0)       // isLoading 已持续多少秒（0 表示刚进入）
+let thinkTimer = null
+const stopThinkTicker = () => {
+  if (thinkTimer) { clearInterval(thinkTimer); thinkTimer = null }
+}
+watch(() => interviewStore.isLoading, (v) => {
+  stopThinkTicker()
+  thinkTick.value = 0
+  if (!v) return
+  thinkTimer = setInterval(() => { thinkTick.value += 1 }, 1000)
+})
+onUnmounted(stopThinkTicker)
+const thinkingText = computed(() => {
+  const t = thinkTick.value
+  if (t >= 14) return '稍等，这道题想得比较细'
+  if (t >= 6) return '正在组织下一句…'
+  return '面试官思考中…'
+})
+/* 长等待才给副行（解释"没有卡住"），短等待保持一行安静 */
+const thinkingHint = computed(() => (thinkTick.value >= 14 ? '网络正常时通常几秒就好' : ''))
 
 /* 语音识别结果 → 直接填进输入框并切回文字模式。
    为什么这样最对：输入框、发送键本来就在 composer 里，识别完只要把文字放进去，
@@ -1159,6 +1314,13 @@ onMounted(() => {
 
   uni.setKeepScreenOn({ keepScreenOn: true })
   scrollToBottom()
+  /* v32：量一次对话区真实高度，供"是否贴底"判定使用。
+     延迟一帧 —— 首帧时 .chat-area 可能还没拿到最终高度（顶栏 padding 由
+     :style 注入、实测状态栏高度后才有值），量早了会得到偏大的视口高，
+     于是"贴底"永远判 false、"回到最新"一进页面就常驻。
+     量不到时 chatViewH 保持 0，onChatScroll 会退化为"始终跟随"。 */
+  if (measureTimer) clearTimeout(measureTimer)
+  measureTimer = setTimeout(measureChatViewport, 120)
 })
 
 /* 从设置页返回时重新读取偏好：字号 + 语音播报（避免切了设置却不生效） */
@@ -1181,6 +1343,7 @@ onUnmounted(() => {
   // 页面销毁清掉打字定时器：跳报告页后 setInterval 不能留在内存里继续跑
   clearTypingTimer()
   clearTimeout(scrollTimer)
+  if (measureTimer) { clearTimeout(measureTimer); measureTimer = null }
   /* 收尾定时器必须取消（P1 修复）：它们原先只挂在闭包里、无人引用，
      用户中途返回后仍会触发 → resetInterview + redirectTo 报告页。 */
   clearTimeout(endTimer1)
@@ -1569,6 +1732,28 @@ onUnmounted(() => {
   border-radius: $radius-pill;
 }
 
+/* ===== 追问气泡（v32）=====
+ * 目标：一眼看出「这是对上一题的追问」，而不是又一道新题。
+ * 三种手段是叠加的，任何一种单独看都不够（此前只有那枚 19rpx 标签）：
+ *   ① 头像缩一档 + 降透明度 —— 同一位发言人，但退为次要发言
+ *   ② 引文竖线调浅 —— 主问题是"正在宣读的题面"，追问是"顺带补问"
+ *   ③ 整体左缩 20rpx —— 空间上的从属关系（不靠背景块，见模板处的说明）
+ * 文字字号**不动**：追问仍是需要认真作答的内容，缩小字号会削弱可读性，
+ * 而层级已经由上述三点建立，不必再牺牲阅读。 */
+.q-bubble.is-follow-up {
+  margin-left: 20rpx;
+  margin-bottom: 16rpx;
+}
+.q-bubble.is-follow-up .q-avatar {
+  width: 46rpx;
+  height: 46rpx;
+  opacity: 0.72;
+}
+.q-bubble.is-follow-up .q-body::before {
+  background: linear-gradient(180deg, rgba(26, 26, 26, 0.34) 0%, rgba(26, 26, 26, 0.10) 100%);
+}
+.q-bubble.is-follow-up .q-name { color: $text-3; font-weight: $weight-medium; }
+
 /* 提问正文：没有气泡，就是排版良好的文字本身。
    阅读节奏完全由字阶与间距承担——这正是 ChatGPT iOS「model 侧无 bubble」
    的做法，长题干读起来最省力。
@@ -1594,9 +1779,33 @@ onUnmounted(() => {
   display: block;
 }
 
-/* 打字光标：题面逐字揭示时跟在字尾，是「面试官正在说话」的呼吸感来源。
-   glyph 用 ▍ 细竖块；font-size 用 em，随 fs- 字号档等比缩放；
-   blink 走 1s 慢呼吸（不是硬闪烁），长时间盯着也不刺眼 */
+/* 打字光标（v32 重做）：零宽竖线跟在字尾，是「面试官正在说话」的呼吸感来源。
+ *
+ * ⚠️ 为什么必须是 ::after + width:0，而不是把 «▍» 拼在字尾：
+ *   行内字形的「墨迹宽度」参与排版。一行恰好填满时，末尾那个光标字形会把
+ *   剩余空间挤爆 → 光标自己掉到下一行 → 气泡瞬间高出一行；下一个字到了，
+ *   文字重新分配行宽、光标又缩回上一行 → 气泡缩回去。
+ *   逐字揭示每到一个换行点就「长一下、缩回去」，滚动条跟着跳 —— 这是流式
+ *   对话里最容易被用户描述为「页面在抖」的那类缺陷。
+ *   零宽伪元素只用 border 画墨线，**不占任何 layout 宽度**，
+ *   气泡高度于是只随文字单调增长，永不回跳。
+ *
+ * 形态：width:0 + border-right 2rpx（与旧 ▍ 的墨迹粗细一致），
+ *   height 1em 随 fs- 字号档等比缩放；blink 走 1s 慢呼吸（不是硬闪烁），
+ *   长时间盯着也不刺眼。 */
+.q-content.is-typing::after {
+  content: '';
+  display: inline-block;
+  width: 0;
+  height: 1em;
+  vertical-align: -0.14em;
+  border-right: 2rpx solid $ink;
+  margin-left: 3rpx;
+  opacity: 0.9;
+  animation: caretBreathe 1s ease-in-out infinite;
+}
+/* 旧 .q-caret 保留为兼容别名：模板已改用 .is-typing::after，
+   若将来有页面仍写 <text class="q-caret">，至少形态不至于全丢。 */
 .q-caret {
   color: $ink;
   font-size: 0.8em;
@@ -1624,6 +1833,7 @@ onUnmounted(() => {
    成为页面里第二个深色实体（第一个是用户回答） */
 .q-actions { margin-top: 18rpx; display: flex; gap: 12rpx; flex-wrap: wrap; }
 .tts-pill {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 8rpx;
@@ -1638,6 +1848,19 @@ onUnmounted(() => {
     background-color $motion-base $ease-out,
     border-color $motion-base $ease-out,
     box-shadow $motion-base $ease-out;
+}
+/* v32 热区：本体约 22+26(rpx 字高)+10×2 ≈ 58rpx（29pt），明显低于 44pt 建议值。
+   "播报"是本页高频且需要精准点中的小目标（用户常在走路/通勤时点它），
+   点偏一次就是"没反应"。用伪元素把热区补到 88rpx×接近整行宽，
+   **视觉尺寸一分不变**（与 .nav-end-btn::after 同一手法）。
+   ::after 属于本节点 → 点它等于点胶囊，不会穿过到下面的题面文字。 */
+.tts-pill::after {
+  content: '';
+  position: absolute;
+  top: -15rpx;
+  bottom: -15rpx;
+  left: -12rpx;
+  right: -12rpx;
 }
 .tts-pill-icon { width: 26rpx; height: 26rpx; flex-shrink: 0; }
 .tts-pill-text {
@@ -1656,8 +1879,23 @@ onUnmounted(() => {
   animation: chipPop $motion-base $ease-bounce;
 }
 .tts-pill.playing .tts-pill-text { color: #FFFFFF; }
-/* 暂停态：白底但描边加深，与"可继续"语义区分 */
+/* 暂停态：白底但描边加深，与"可继续"语义区分。
+   v32：语义改为「本条正在播、且被暂停了」——模板的 paused 判定已与本条 tag 绑定，
+   .tts-pill.paused 不再会因为全局 audioPaused 命中全页所有胶囊。 */
 .tts-pill.paused { border-color: rgba(26, 26, 26, 0.12); }
+
+/* ===== 已播完（v32 第三态）=====
+ * 播完不再整条回落成"从没点过"的样子 —— 那会让用户无法确认「这题我听完没有」。
+ * 只改两处，都是最轻的语义变化，不新增任何色块：
+ *   · 描边与文字提到"已读"档（$border-strong / $text-2）
+ *   · 喇叭图标保持墨色（原本就是），文案换成「重播」
+ * 刻意**不加**对勾之类的完成标记：TTS 只是辅助通道，把它做成"任务清单"
+ * 会误导用户以为必须听完才算作答。 */
+.tts-pill.played { border-color: $border-strong; }
+.tts-pill.played .tts-pill-text { color: $text-2; }
+/* 已播 + 正在播（重播中）：黑材质优先，避免两套描边同时生效时发灰 */
+.tts-pill.played.playing { border-color: transparent; }
+.tts-pill.played.playing .tts-pill-text { color: #FFFFFF; }
 
 /* ===== 回答气泡（右对齐、墨材质，页面唯一的深色实体）=====
    非对称语法的另一半：AI 侧是「纸面引文」，用户侧是「墨锭」实体。
@@ -1785,7 +2023,9 @@ onUnmounted(() => {
    「呼吸波浪」——正弦式渐亮渐缩，不再是生硬的弹跳 */
 .thinking-bubble {
   display: flex;
-  align-items: center;
+  /* v32：改为顶对齐 —— 长等待时会有第二行安抚文案，
+     居中会让三点波浪随着行数变化上下浮，改为与首行字对齐。 */
+  align-items: flex-start;
   padding: 6rpx 0;
   margin: 0 0 32rpx 94rpx;
   width: fit-content;
@@ -1793,25 +2033,41 @@ onUnmounted(() => {
   box-sizing: border-box;
   animation: msgIn 0.4s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
-.thinking-dots { display: flex; gap: 10rpx; margin-right: 16rpx; }
+/* 圆点相对第一行文字做光学齐平（11rpx 的圆在 25rpx/1.4 的行高中偏上一点最稳） */
+.thinking-dots { display: flex; gap: 10rpx; margin-right: 16rpx; padding-top: 12rpx; }
+.thinking-body { display: flex; flex-direction: column; min-width: 0; }
 .dot {
   width: 11rpx;
   height: 11rpx;
   border-radius: 50%;
   background: $ink;
-  animation: dotWave 1.4s infinite ease-in-out both;
+  /* v32 统一到全局 waveDot：原先本页自己写了一份 dotWave（scale 0.5→1、
+     峰值落在 30%），与 App.vue 的 waveDot（0.4→1、峰值 40%）是两个形状。
+     .skeleton 等全局用法走 waveDot，本页却走 dotWave —— 同一套"等待"语言
+     两种节奏。这里删掉本地副本、直接引用全局 keyframes（App.wxss 定义，
+     页面 WXSS 可直接 animation 引用，与 fadeUp/fadeIn 同一机制）。 */
+  animation: waveDot 1.4s infinite ease-in-out both;
 }
+/* 相位错峰：-0.4/-0.2/0 让波峰从左向右扫过，读作"一条波在走"而不是"三颗一起闪" */
 .dot:nth-child(1) { animation-delay: -0.4s; }
 .dot:nth-child(2) { animation-delay: -0.2s; }
 .dot:nth-child(3) { animation-delay: 0s; }
-@keyframes dotWave {
-  0%, 60%, 100% { transform: scale(0.5); opacity: 0.3; }
-  30%           { transform: scale(1);  opacity: 1; }
-}
 .thinking-text {
   font-size: 25rpx;
   color: $text-3;
   letter-spacing: 1rpx;
+  line-height: 1.5;
+  /* 文案三档切换时长度会变（5 字 → 7 字 → 10 字），给一个过渡避免"跳变" */
+  transition: color $motion-base $ease-out;
+}
+/* 长等待安抚副行：比主行再轻一档，只交代"没卡住"，不解释技术原因 */
+.thinking-hint {
+  margin-top: 6rpx;
+  font-size: 22rpx;
+  color: $text-4;
+  line-height: 1.4;
+  letter-spacing: 0.5rpx;
+  animation: fadeIn $motion-base $ease-out both;
 }
 
 /* ===== AI 免责声明 ===== */
@@ -1848,6 +2104,54 @@ onUnmounted(() => {
   display: flex;
   flex-direction: column;
   align-items: stretch;
+}
+
+/* ===== 回到底部浮标（v32）=====
+ * 挂在 .input-area 内、bottom:100% —— 正好贴在输入托盘正上方。
+ * 为什么不用 position:fixed：本页根节点已改为正常流 + overflow:hidden
+ * （见 .interview-page 的 v30 说明），fixed 的包含块是视口、不跟随页面转场，
+ * 会在切换页面的动画里"钉"在原地露出残影。相对 .input-area 定位既跟随转场，
+ * 又自动避开键盘弹起（托盘整体上移，浮标跟着上移）。
+ * 形态：白底 + hairline 描边 + $shadow-pop（浮层的下限刻度，不用重影），
+ * 与全站的"次级浮层"同一语言；不压住文字 —— 对话区 padding-bottom 36rpx。 */
+.back-to-bottom {
+  position: absolute;
+  right: 24rpx;
+  bottom: 100%;
+  margin-bottom: 16rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8rpx;
+  height: 64rpx;
+  padding: 0 24rpx;
+  background: #FFFFFF;
+  border: 1rpx solid $border-glass;
+  border-radius: $radius-pill;
+  box-shadow: $shadow-pop;
+  box-sizing: border-box;
+  z-index: 3;
+  /* 出现不位移只淡入：滚动本身已经在动，再叠一个位移动画会读作"页面又抖了一下" */
+  animation: fadeIn $motion-fast $ease-out both;
+  transition: opacity $motion-fast $ease-out, transform $motion-fast $ease-out;
+}
+/* 热区补到 88rpx（44pt）：本体 64rpx 不动，视觉不抢戏 ——
+   与 .nav-end-btn::after 同一手法（伪元素属于本节点，点它等于点按钮）。 */
+.back-to-bottom::after {
+  content: '';
+  position: absolute;
+  top: -12rpx;
+  bottom: -12rpx;
+  left: -12rpx;
+  right: -12rpx;
+}
+.back-to-bottom-icon { width: 24rpx; height: 24rpx; display: block; flex-shrink: 0; }
+.back-to-bottom-text {
+  font-size: 24rpx;
+  font-weight: $weight-semibold;
+  color: $text-2;
+  letter-spacing: 0;
+  line-height: 1;
 }
 
 /* 计时器：mono 数字 + 跳动红点，收进凹陷小托座

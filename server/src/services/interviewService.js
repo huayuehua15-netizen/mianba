@@ -194,11 +194,20 @@ exports.createInterview = async (params) => {
  *
  * @returns {Promise<Object>} 校验通过的 interview 文档（调用方可复用，避免重复查询）
  */
-exports.assertCanAnswer = async (interview_id, user_id) => {
+exports.assertCanAnswer = async (interview_id, user_id, answer = '') => {
   const interview = await Interview.findById(interview_id)
   if (!interview) throw new NotFoundError('面试不存在')
   if (interview.user_id.toString() !== user_id.toString()) throw new ForbiddenError('无权访问此面试')
   if (interview.status === 'completed') throw new BadRequestError('该面试已结束，无法继续作答')
+  /* 用户输入的内容安全检测前移到这里（controller 在 SSE flushHeaders 之前调用）：
+     它最坏要 3s 云端超时、慢路径逐条可达数十秒，放在 processAnswer 的
+     分布式锁内会白白占锁、放大「锁 TTL 不够」的窗口。前移后：
+       · 违规内容在 200 状态行写死之前就能以正确的 4xx 返回；
+       · 不占锁，锁内只剩「读 session → 调 AI → 写库」真正需要串行的部分。
+     _processAnswer 内不再重复检测（contentSecurity 不缓存检测结果，
+     重复调用等于每次作答多发一次云端往返）。若将来新增绕过本方法的调用方，
+     必须自行补上检测。 */
+  if (answer) await contentSecurity.checkText(answer, { scene: 'user_answer' })
   return interview
 }
 
@@ -221,10 +230,17 @@ exports.assertCanAnswer = async (interview_id, user_id) => {
  */
 exports.processAnswer = async (params) => {
   const { interview_id, round_number } = params
+  /* TTL 必须与「最坏执行时间」对齐，否则锁会在业务还没跑完时提前过期，
+     第二个并发请求就能拿到锁同时写库（$push follow_ups + $inc 非幂等）。
+     最坏链路实测推导：
+       · callChat 主模型 60s + 备选模型 60s = 120s（AI_TIMEOUT_MS=60000）
+       · 返回内容 JSON 解析失败时 parseAIJson 会 **再调一次 callChat** = 又 120s
+       · 用户回答 + AI 输出两处内容安全（各含云端 3s 超时 + 逐条慢路径）
+     合计可达 270s+。报告锁（scoreService）早已按此推到 300000，
+     作答锁此前漏改仍停在 180000 —— 这里与报告锁取同一档并留裕量。 */
   return withLock(
     `lock:answer:${String(interview_id)}:${round_number}`,
-    // TTL 覆盖最坏单次作答（callChat 60s + 备选模型 60s），并留裕量防死锁
-    180000,
+    300000,
     () => _processAnswer(params),
     { conflictMessage: '上一条回答还在处理中，请稍候再试' }
   )
@@ -246,8 +262,15 @@ const _processAnswer = async (params) => {
   if (interview.user_id.toString() !== user_id.toString()) throw new ForbiddenError('无权访问此面试')
   if (interview.status === 'completed') throw new BadRequestError('该面试已结束，无法继续作答')
 
-  // 用户回答内容安全检测（文档 §7.7）
-  await contentSecurity.checkText(answer, { scene: 'user_answer' })
+  /* 用户回答的内容安全检测【已前移到 assertCanAnswer】（文档 §7.7）。
+     controller 在 SSE flushHeaders 之前必调 assertCanAnswer，那里已完成检测：
+       · 违规内容能以正确的 4xx 返回（而不是 200 状态下的 SSE error 事件）；
+       · 云端检测最坏 3s 超时、慢路径可达数十秒，不再占用本分布式锁，
+         消除它放大「锁 TTL 不足」窗口的问题。
+     ⚠️ 不要在这里重复调用：contentSecurity 只缓存微信 access_token，
+        不缓存检测结果，重复检测等于每次作答多发一次云端往返（净亏损）。
+        本函数 _processAnswer 只由 exports.processAnswer 调用，而后者只由
+        interviewController.submitAnswer 调用，该路径必经 assertCanAnswer。 */
 
   // 获取会话
   let session = await aiService.sessionManager.getSession(interview_id)
@@ -420,7 +443,12 @@ const _processAnswer = async (params) => {
       logger.warn(`轮次已达上限，强制结束: interview=${interview_id}, round=${round_number}/${interview.total_rounds}`)
       aiResult.feedback_type = 'ending'
       aiResult.content = aiResult.content || '好的，今天的面试到此结束。感谢你的回答，请稍候查看你的面试报告。'
-      // 与普通 ending 一致：先出报告，报告成功后才标记 completed（失败保留 in_progress 可重试）
+      /* 报告生成失败时【不能】把状态留在 in_progress：
+         scoreService.getReport 只在 status === 'completed' 时才补生成，
+         而此时前端已经跳到报告页（没有「结束面试」按钮），36s 轮询会
+         全部落空 → 用户拿到一个永远等不到报告的错误页。
+         改为：失败也标记 completed（对话确实已完整结束），把补生成交给
+         用户真正查报告那一刻，由 getReport 的「已结束但报告缺失」分支触发。 */
       scoreService.generateReport(interview_id, user_id)
         .then(() => Interview.findByIdAndUpdate(interview_id, {
           status: 'completed',
@@ -428,7 +456,15 @@ const _processAnswer = async (params) => {
           completed_at: new Date(),
           duration_seconds: Math.floor((Date.now() - interview.started_at.getTime()) / 1000)
         }))
-        .catch(err => logger.error(`强制结束时报告生成失败，面试保持进行中可重试: interview=${interview_id}, ${err.message}`))
+        .catch(err => {
+          logger.error(`强制结束时报告生成失败，标记 completed 由查询时补生成: interview=${interview_id}, ${err.message}`)
+          return Interview.findByIdAndUpdate(interview_id, {
+            status: 'completed',
+            completed_rounds: round_number,
+            completed_at: new Date(),
+            duration_seconds: Math.floor((Date.now() - interview.started_at.getTime()) / 1000)
+          })
+        })
     } else {
       // 下一题：创建新一轮
       const nextRound = round_number + 1
@@ -456,9 +492,11 @@ const _processAnswer = async (params) => {
       await Interview.findByIdAndUpdate(interview_id, { completed_rounds: round_number })
     }
   } else if (aiResult.feedback_type === 'ending') {
-    // 结束面试：先异步生成报告，报告成功后再把面试标记为 completed。
-    // 若报告生成失败，面试保持「进行中」，用户可重新结束/从报告页重试，
-    // 避免出现「状态已完成但报告永远缺失」的悬挂态。
+    /* 结束面试：异步生成报告，报告成功后再标记 completed。
+       ⚠️ 失败时同样必须标记 completed（原因见上方「强制结束」分支）：
+       getReport 只对 status=completed 的面试补生成，而前端此时已跳到报告页，
+       没有「重新结束」入口；留在 in_progress 会让 36s 轮询全部落空。
+       标记 completed 后，补生成会在用户查报告那一刻由 getReport 触发。 */
     scoreService.generateReport(interview_id, user_id)
       .then(() => Interview.findByIdAndUpdate(interview_id, {
         status: 'completed',
@@ -466,12 +504,31 @@ const _processAnswer = async (params) => {
         completed_at: new Date(),
         duration_seconds: Math.floor((Date.now() - interview.started_at.getTime()) / 1000)
       }))
-      .catch(err => logger.error(`结束流程报告生成失败，面试保持进行中可重试: interview=${interview_id}, ${err.message}`))
+      .catch(err => {
+        logger.error(`结束流程报告生成失败，标记 completed 由查询时补生成: interview=${interview_id}, ${err.message}`)
+        return Interview.findByIdAndUpdate(interview_id, {
+          status: 'completed',
+          completed_rounds: round_number,
+          completed_at: new Date(),
+          duration_seconds: Math.floor((Date.now() - interview.started_at.getTime()) / 1000)
+        })
+      })
   }
 
-  // 更新历史摘要（简化：保留最近3轮问答）
+  /* 更新历史摘要（保留最近 3 轮问答，用于压缩 token）。
+     ⚠️ 必须把 follow_ups 的答案也拼进来：追问回答走的是另一条写库路径
+     （只写 follow_ups[].user_answer，不写 r.user_answer），若这里只读
+     r.user_answer，摘要里每个追问轮都会显示「A:(未回答)」——
+     模型据此误判用户没作答，重复追问同一件事、上下文质量明显下降。 */
   const recentRounds = session.rounds.slice(-3)
-  session.history_summary = recentRounds.map(r => `Q:${r.question}\nA:${r.user_answer || '(未回答)'}`).join('\n---\n')
+  const renderRound = (r) => {
+    const main = `Q:${r.question}\nA:${r.user_answer || '(未回答)'}`
+    const fus = (Array.isArray(r.follow_ups) ? r.follow_ups : [])
+      .filter(f => f && f.question)
+      .map(f => `追问Q:${f.question}\n追问A:${f.user_answer || '(未回答)'}`)
+    return fus.length ? `${main}\n${fus.join('\n')}` : main
+  }
+  session.history_summary = recentRounds.map(renderRound).join('\n---\n')
 
   // 登记本场已问过的题与题型：供下一轮选题去重与题型轮换。
   // 追问也计入（避免下一题与追问考察点撞车）

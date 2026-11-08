@@ -198,5 +198,36 @@ check('ScoreReport 模型有降级字段', () => {
   if (!/unscored_rounds:\s*\{\s*type:\s*Number/.test(src)) throw new Error('缺少 unscored_rounds')
 })
 
+console.log('防回归静态断言（额度 / 锁 / 错误码）:')
+check('每日额度统计失败时不得 fail-open', () => {
+  const src = require('fs').readFileSync(path.join(root, 'utils/dailyQuota.js'), 'utf8')
+  // catch 分支必须返回 remaining: 0 + degraded 标记，不能把 limit 当 remaining 放行
+  const catchBody = src.slice(src.indexOf('catch (e)'), src.indexOf('const remaining = Math.max'))
+  if (!/remaining:\s*0/.test(catchBody)) throw new Error('count 失败时未返回 remaining:0（限流会失效）')
+  if (!/degraded:\s*true/.test(catchBody)) throw new Error('降级未标记 degraded，前端会误显示「次数已用完」')
+  if (/remaining:\s*DAILY_INTERVIEW_LIMIT/.test(catchBody)) throw new Error('检测到 fail-open 写法')
+})
+check('作答锁 TTL 与报告锁一致（300s）', () => {
+  const src = require('fs').readFileSync(path.join(root, 'services/interviewService.js'), 'utf8')
+  const seg = src.slice(src.indexOf('exports.processAnswer'), src.indexOf('const _processAnswer'))
+  // 最坏链路 = 首次 callChat 120s + JSON 解析失败重试 callChat 120s + 内容安全，180s 不够
+  if (!/withLock\(/.test(seg)) throw new Error('processAnswer 未使用分布式锁')
+  if (!/300000/.test(seg)) throw new Error('作答锁 TTL 未对齐 300000（锁会提前释放导致并发写库）')
+})
+check('额度降级的错误码有对应的响应分支', () => {
+  const src = require('fs').readFileSync(path.join(root, 'controllers/interviewController.js'), 'utf8')
+  if (!/QUOTA_CHECK_UNAVAILABLE/.test(src)) throw new Error('未处理降级码，会落到 500')
+  // quota 查询接口在降级时不能下发 remaining=0（否则前端禁用开始按钮）
+  if (!/if \(!q\.degraded\) data\.remaining = q\.remaining/.test(src)) {
+    throw new Error('quota 接口降级时仍下发 remaining=0')
+  }
+})
+check('history_summary 包含追问答案', () => {
+  const src = require('fs').readFileSync(path.join(root, 'services/interviewService.js'), 'utf8')
+  if (!/追问Q:/.test(src) || !/r\.follow_ups/.test(src)) {
+    throw new Error('历史摘要未拼入 follow_ups，AI 会误判追问轮「未回答」')
+  }
+})
+
 console.log(fails === 0 ? '\n全部通过' : `\n${fails} 项失败`)
 process.exit(fails === 0 ? 0 : 1)

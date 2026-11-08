@@ -62,15 +62,30 @@ exports.login = async (req, res, next) => {
       return res.status(400).json(error(400, '微信登录失败：未返回 openid'))
     }
 
-    // 查找或创建用户
-    let user = await User.findOne({ openid })
-    const isNewUser = !user
-    if (!user) {
-      user = await User.create({ openid, unionid })
-    } else {
-      if (unionid && !user.unionid) user.unionid = unionid
-      user.last_login_at = Date.now()
-      await user.save()
+    /* 查找或创建用户 —— 用原子 upsert 而非 findOne + create。
+       原实现在多端同时用同一 code 首次登录（或网络重发）时，两个请求都查到
+       「用户不存在」，随后 create 撞 openid 唯一索引 E11000 → 首登直接返回
+       400「数据已存在」。findOneAndUpdate + upsert 在 MongoDB 层原子完成：
+       并发时第二个请求只会命中同一条文档做 $set，不会重复插入。
+
+       · $setOnInsert 只在真正插入时写入 openid / unionid（不覆盖已有 unionid）；
+       · mongoose 8 用 includeResultMetadata 拿驱动层的 ModifyResult，
+         其 lastErrorObject.upserted 精确给出「本次是否新建」
+         （rawResult 是 mongoose 6/7 旧名，8 已废弃），用于 is_new_user
+         —— 并发下只有一个请求会拿到 true。 */
+    const raw = await User.findOneAndUpdate(
+      { openid },
+      {
+        $set: { last_login_at: Date.now() },
+        $setOnInsert: { openid, ...(unionid ? { unionid } : {}) }
+      },
+      { new: true, upsert: true, includeResultMetadata: true, setDefaultsOnInsert: true }
+    )
+    const user = raw.value
+    const isNewUser = !!(raw.lastErrorObject && raw.lastErrorObject.upserted)
+    // 老用户原本没有 unionid、这次微信补发了：补写一次（与旧行为一致）
+    if (!isNewUser && unionid && !user.unionid) {
+      await User.updateOne({ _id: user._id }, { $set: { unionid } })
     }
 
     // 签发 JWT（包含 userId、openid、tokenVersion，供后续鉴权中间件校验）
@@ -88,7 +103,24 @@ exports.login = async (req, res, next) => {
         nickname: user.nickname,
         avatar_url: user.avatar_url
       },
-      is_new_user: isNewUser
+      is_new_user: isNewUser,
+      /* 微信身份指纹（v6，用于向用户证明「这是真实微信登录」）
+       * ------------------------------------------------------------------
+       * 为什么返回它：用户看不到任何"微信"的痕迹时，会怀疑登录是前端写死的
+       * mock。openid 是微信服务器（jscode2session）签发并返回的，前端无法伪造，
+       * 展示它的脱敏片段能给出可验证的证据。
+       *
+       * ⚠️ 只给脱敏指纹，绝不下发完整 openid / session_key：
+       *   · openid 属于用户标识符，完整暴露会带来被撞号/关联风险；
+       *   · session_key 是解密用户数据的密钥，任何情况下都不能出服务端。
+       * 指纹格式：前 4 位 + 后 4 位 + 中间省略，用户可对照微信侧记录。
+       */
+      wx_identity: openid ? {
+        fingerprint: `${openid.slice(0, 4)}****${openid.slice(-4)}`,
+        length: openid.length,
+        // 换到 openid 说明确实走通了微信官方 jscode2session
+        verified_at: new Date().toISOString()
+      } : null
     }))
   } catch (err) {
     logger.error('登录异常', { message: err.message })

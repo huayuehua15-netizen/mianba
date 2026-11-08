@@ -1,5 +1,13 @@
 <template>
-  <view class="loading-overlay">
+  <!-- v32：内层 key 绑定到当前文案 —— 这是「分阶段文案切换」真正能播动画的关键。
+       原实现只给 .loading-title 挂了 `animation: titleIn`，
+       但 Vue 在同一个节点上改文本**不会重建节点**，CSS 动画因此不会重播：
+       第一段文案进场时播一次，之后 stages 换字全是硬切。
+       给节点换 key 让 Vue 销毁重建该 <text>，动画才会重新触发。
+       代价极小（一个文字节点），且它本来就是每几秒才换一次。
+       ⚠️ 只给文字节点加 key，不要给整个 .loading-overlay 加 ——
+       那会让遮罩本身重播 fadeIn，长等待期间反复闪。 -->
+  <view class="loading-overlay" catchtouchmove="noop">
     <view class="loading-card">
       <image class="loading-mascot" src="/static/ip_mianba_smile.png" mode="aspectFit" />
       <view class="loading-dots">
@@ -7,7 +15,7 @@
         <view class="loading-dot"></view>
         <view class="loading-dot"></view>
       </view>
-      <text class="loading-title">{{ currentTitle }}</text>
+      <text class="loading-title" :key="currentTitle">{{ currentTitle }}</text>
       <text v-if="sub" class="loading-sub">{{ sub }}</text>
     </view>
   </view>
@@ -24,6 +32,20 @@
  *
  * stages 分阶段文案：[[毫秒, 文案], ...]，到点自动换标题，
  * 让 10~30s 的等待「看起来在动」而不是像卡死。
+ *
+ * ===== v32 关于「闪一下」的核查结论（记录在案，避免重复排查）=====
+ * 三个调用点的挂载窗口都足够长，**不需要**最小展示时长 / 延迟挂载：
+ *   · interview 页 isGenerating —— 生成报告，实测 6~25s
+ *   · interview-config 页 starting —— 同步生成首题，AI 最长 60s；
+ *     且失败时 catch 里是 starting=false + toast，属于「已经等了很久才失败」，
+ *     不存在「毫秒级成功/失败」的路径
+ *   · report 页 showLoading —— 轮询期一直为真，直到报告就绪或轮询耗尽
+ * 换言之本组件的调用方全是**长耗时**操作。真正会「闪」的是
+ * settings 页那两个 uni.showLoading（清空数据 / 注销账号）——
+ * 那不属于本组件，已在 settings 页就地替换为 confirm-sheet 的 busy 态。
+ *
+ * 退场仍刻意**不做**淡出：见下方样式块注释（跳转前不隐藏是本组件的核心契约，
+ * 淡出会露出被清空的底层页面，那是比「硬消失」更糟的闪）。
  */
 import { ref, onUnmounted } from 'vue'
 
@@ -41,6 +63,12 @@ if (props.stages && props.stages.length) {
   })
 }
 onUnmounted(() => timers.forEach(clearTimeout))
+
+/* catchtouchmove 需要一个事件处理函数才能生效。
+   全屏遮罩期间底下的页面仍在，手指滑动会带动页面滚动（用户看到遮罩是静止的、
+   背后内容却在动，观感是"卡住"）。本组件此前漏了这层防护，
+   与 confirm-sheet / medal-detail / day-detail-sheet 的做法对齐。 */
+const noop = () => {}
 </script>
 
 <style lang="scss" scoped>
@@ -58,7 +86,7 @@ onUnmounted(() => timers.forEach(clearTimeout))
   right: 0;
   bottom: 0;
   z-index: 999;
-  background: #FFFFFF;
+  background: $bg-page;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -92,7 +120,10 @@ onUnmounted(() => timers.forEach(clearTimeout))
 .loading-mascot::before {
   content: '';
   position: absolute;
-  inset: -20rpx;
+  top: -20rpx;
+  left: -20rpx;
+  right: -20rpx;
+  bottom: -20rpx;
   border-radius: 50%;
   background: radial-gradient(circle, rgba(26, 26, 26, 0.07) 0%, rgba(26, 26, 26, 0) 70%);
   z-index: -1;
@@ -118,7 +149,7 @@ onUnmounted(() => timers.forEach(clearTimeout))
   width: 12rpx;
   height: 12rpx;
   border-radius: 50%;
-  background: #1A1A1A;
+  background: $ink;
   animation: loadingBounce 1.4s infinite ease-in-out both;
 }
 
@@ -132,14 +163,16 @@ onUnmounted(() => timers.forEach(clearTimeout))
 
 .loading-title {
   margin-top: 32rpx;
-  font-size: 32rpx;
+  font-size: $font-lg;
   font-weight: $weight-bold;
   color: $text-1;
   /* v31：分阶段文案此前是硬切（currentTitle.value = text，无过渡），
      标题「啪」地换字比渐变更廉价。
-     Vue 在 currentTitle 变化时会重跑该节点的 animation，
-     所以只加 CSS 就够，不用改 JS。 */
-  animation: titleIn 0.36s cubic-bezier(0.22, 0.61, 0.36, 1) both;
+     ⚠️ v32 修正：原注释写「Vue 在 currentTitle 变化时会重跑该节点的 animation，
+     所以只加 CSS 就够」—— 这是错的。同一个节点上改文本不会重建节点，
+     动画不会重播（只有首次插入时播一次）。模板里已补 :key="currentTitle"
+     强制重建该文字节点，所以这段 CSS 现在才真正生效。 */
+  animation: titleIn $motion-slow $ease-out both;
 }
 @keyframes titleIn {
   from { opacity: 0; transform: translateY(8rpx); }
@@ -148,7 +181,7 @@ onUnmounted(() => timers.forEach(clearTimeout))
 
 .loading-sub {
   margin-top: 12rpx;
-  font-size: 24rpx;
+  font-size: $font-sm;
   color: $text-3;
   line-height: 1.6;
   text-align: center;

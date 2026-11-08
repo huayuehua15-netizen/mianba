@@ -9,12 +9,36 @@
        同项目的 day-detail-sheet 与 profile-edit 遮罩都显式加了同样的防护并留了说明，
        本组件此前漏了。加在遮罩上安全（抽屉内部无滚动区域，
        且不能加到祖先上否则会连带禁掉内部滚动）。 -->
-  <view v-if="visible" class="cs-mask" :class="{ light: isLight }" @click="onCancel" catchtouchmove="noop">
+  <!-- ===== v32 进出场状态机 =====
+       用户反馈形态：「点开有从底部滑出，关闭时几乎瞬间消失」。
+       根因与 medal-detail / day-detail-sheet 当初一模一样：
+       模板原来是 `v-if="visible"` —— 父级把 visible 置 false 的瞬间，
+       整棵 DOM 被移除，**根本不存在播退场动画的机会**。
+
+       修法照搬本项目已验证的自管挂载模式（不发明新机制）：
+         mounted — DOM 是否挂着。挂载权在组件自己手里；
+                   不可见时必须自己 v-if 掉，否则 fixed 遮罩会盖死整页。
+         active  — 终态开关。true = 到位（无位移/全不透明），false = 初态。
+                   入场：挂载时先 false → 下一帧转 true，过渡才有起点。
+                   退场：关闭时转 false → CLOSE_MS 后再卸载。
+       为什么用「类切换 + CSS transition」而不是 keyframes 动画：
+       animation 只在元素插入时播一次，无法承载退场；transition 由类名驱动，
+       进出场共用同一组属性声明，天然对称。
+
+       ⚠️ 调用方契约完全不变：仍然只是 `v-model:visible` + `@confirm`，
+       父级零改动（settings / profile / history-detail 三页均不用改）。 -->
+  <view
+    v-if="mounted"
+    class="cs-mask"
+    :class="{ light: isLight, 'cs-in': active }"
+    @click="requestClose"
+    catchtouchmove="noop"
+  >
     <!-- 抽屉本体也挂 catchtouchmove：mask 是本节点的父级，手指落在面板内容上时
          touchmove 要冒泡到遮罩才被吞掉，而**页面滚动此时往往已经被启动**，
          事件拦截拦不住「已经在滚的页面」（真机实测同类问题，见 medal-detail）。
          这里在内容层再挡一次，与宿主页面的 page-meta 滚动锁构成双保险。 -->
-    <view class="cs-sheet" :class="{ light: isLight }" catchtouchmove="noop" @click.stop>
+    <view class="cs-sheet" :class="{ light: isLight, 'cs-sheet-in': active }" catchtouchmove="noop" @click.stop>
       <view class="cs-handle"></view>
 
       <view class="cs-head">
@@ -43,20 +67,29 @@
       </view>
 
       <view class="cs-actions">
-        <view class="cs-btn cs-btn-cancel" hover-class="hover-press" @click="onCancel">{{ cancelText }}</view>
+        <view class="cs-btn cs-btn-cancel" hover-class="hover-press" @click="requestClose">{{ cancelText }}</view>
+        <!-- 确认键的 loading 态（v32 新增）：
+             使用方在请求期间会把 busy 置 true。此前确认键没有任何「已经点下去了」
+             的反馈 —— 注销 / 清空数据都要走一次网络，用户看着一个纹丝不动的黑按钮
+             会再点两次（settings 页用 deletingAccount 兜了重复点击，但视觉上仍是死的）。
+             这里把三个状态显式化：禁用（灰）/ 就绪（黑或红）/ 进行中（文案换成 loading-text + 白点）。
+             loading 期间点击直接被 onConfirm 拒绝，不依赖父级的兜底判断。 -->
         <view
           class="cs-btn cs-btn-danger"
-          :class="{ ready: canConfirm, tone: dangerTone }"
+          :class="{ ready: canConfirm, tone: dangerTone, busy: busy }"
           hover-class="hover-press"
           @click="onConfirm"
-        >{{ confirmText }}</view>
+        >
+          <view v-if="busy" class="cs-spin"></view>
+          <text class="cs-btn-text">{{ busy ? loadingText : confirmText }}</text>
+        </view>
       </view>
     </view>
   </view>
 </template>
 
 <script setup>
-import { ref, computed, watch } from 'vue'
+import { ref, computed, watch, onUnmounted } from 'vue'
 
 const props = defineProps({
   visible: { type: Boolean, default: false },
@@ -74,7 +107,12 @@ const props = defineProps({
   variant: { type: String, default: 'danger' },
   /* dangerTone: light 模式下确认键的色 —— true=破坏性（红），false=中性（黑）。
      删除记录用 true（红色，与危险语义一致）；结束面试这种非破坏性操作用 false（黑）。 */
-  dangerTone: { type: Boolean, default: true }
+  dangerTone: { type: Boolean, default: true },
+  /* busy: 确认键的进行中态（v32 新增，默认 false 故对所有既有调用点零影响）。
+     置 true 时：文案换成 loadingText、按钮禁止点击、左侧出现一个旋转点。
+     请在请求开始时置 true、请求结束（成功或失败）时置回 false。 */
+  busy: { type: Boolean, default: false },
+  loadingText: { type: String, default: '处理中…' }
 })
 const emit = defineEmits(['confirm', 'cancel', 'update:visible'])
 
@@ -84,14 +122,85 @@ const canConfirm = computed(() => (needCheck.value ? checked.value : true))
 
 const checked = ref(false)
 
+/* ===== 自管挂载（v32）=====
+ * 与 medal-detail 同一套常量：等一帧让初态上屏，退场等过渡播完再卸。
+ * 入场 $motion-slow(360ms) / 退场同长，遮罩与抽屉共用同一时长 ——
+ * 此前遮罩 240ms、抽屉 360ms，退场时遮罩会**先**淡完、抽屉还挂在半空，
+ * 最后一帧露出底层页面（这就是「生硬消失」里最刺眼的那一下）。
+ * 现统一 360ms：遮罩淡出与抽屉下落同时开始、同时结束。 */
+const mounted = ref(false)
+const active = ref(false)
+let enterTimer = null
+let exitTimer = null
+const ENTER_NEXT_FRAME_MS = 20
+const CLOSE_MS = 360
+
+const clearEnter = () => { if (enterTimer) { clearTimeout(enterTimer); enterTimer = null } }
+const clearExit = () => { if (exitTimer) { clearTimeout(exitTimer); exitTimer = null } }
+
+const openSheet = () => {
+  clearEnter()
+  clearExit()
+  mounted.value = true
+  // 先以初态挂载，下一帧再转终态 —— 过渡才有可动的起点
+  active.value = false
+  enterTimer = setTimeout(() => { enterTimer = null; active.value = true }, ENTER_NEXT_FRAME_MS)
+}
+
+const finishExit = () => {
+  clearEnter()
+  clearExit()
+  mounted.value = false
+  active.value = false
+}
+
+/* 请求关闭：遮罩点击 / 取消键都走这里。
+   ⚠️ 先转 active=false（用户一点就有反馈），CLOSE_MS 后再真正卸载。
+   立即 emit 让父级同步 visible=false —— 父级状态与组件动画解耦，
+   这样父级的滚动锁（settings 的 page-meta）等副作用照旧按原时机生效。 */
+const requestClose = () => {
+  if (!mounted.value) return
+  clearEnter()
+  active.value = false
+  /* 只发 update:visible —— 与旧契约严格一致（旧的 onCancel 也只做这一件事）。
+     不额外 emit('cancel')：虽然 3 个调用点都没监听，但多出来的事件
+     会让「这个组件什么时候会 cancel」这件事变得含糊。 */
+  emit('update:visible', false)
+  clearExit()
+  exitTimer = setTimeout(finishExit, CLOSE_MS + 20)
+}
+
+/* visible 变化驱动状态机。immediate 让「初始就 visible=true」的用法也能正确进场。 */
+watch(() => props.visible, (v) => {
+  if (v) { openSheet(); return }
+  // false：若还没挂载（父级在动画结束后再次置 false）就不做任何事
+  if (!mounted.value) return
+  /* 已经在退场途中：不重启计时（否则连点会拖长卸载时间），
+     也不主动再 emit，避免与 requestClose 形成回路。 */
+  if (exitTimer) return
+  /* ⚠️ 必须清掉可能还在排队的进场计时器。
+     场景：openSheet() 挂了 mounted=true + 20ms 后 active=true，
+     若父级在这 20ms 窗口内就把 visible 置回 false（快速连点打开又关掉），
+     不清 enterTimer 的话，那个定时器会在退场开始后把 active 又设成 true ——
+     抽屉「关到一半又自己升回去」然后才被 finishExit 卸掉。
+     requestClose() 里已经 clearEnter()，非组件内部路径（父级直接改 visible）
+     走这里，两条路径都必须清。 */
+  clearEnter()
+  active.value = false
+  clearExit()
+  exitTimer = setTimeout(finishExit, CLOSE_MS + 20)
+}, { immediate: true })
+
+onUnmounted(() => { clearEnter(); clearExit() })
+
 // 每次打开都重置勾选：上次勾过不能带到这次，危险操作必须每次重新确认
 watch(() => props.visible, (v) => { if (v) checked.value = false })
 
 const onConfirm = () => {
   if (!canConfirm.value) return
+  if (props.busy) return          // 进行中：不重复触发（不依赖父级兜底）
   emit('confirm')
 }
-const onCancel = () => emit('update:visible', false)
 
 /* catchtouchmove 需要一个事件处理函数才能生效（模板里绑定在遮罩上，用于挡滚动穿透）。
    空实现即可 —— 目的只是「吃掉」touchmove 事件不让它冒泡到背景页面。 */
@@ -99,19 +208,30 @@ const noop = () => {}
 </script>
 
 <style lang="scss" scoped>
-/* 遮罩：盖住全页，点击空白处取消 */
+/* 遮罩：盖住全页，点击空白处取消。
+   注意：进场那 360ms 内点遮罩**会**正常关闭 —— 这是有意保留的
+   （用户明确点了外部空白，即使刚打开也应当算数）。
+   遮罩与抽屉共用同一个 $motion-slow 时长，退场时二者同起同落，
+   不会出现「遮罩先淡完、抽屉还挂在半空」的最后一帧。 */
 .cs-mask {
   position: fixed;
-  inset: 0;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
   z-index: 1000;
   background: rgba(26, 26, 26, 0.45);
   display: flex;
   align-items: flex-end;
-  animation: csFade $motion-base $ease-out both;
+  /* ===== 进出场改为 transition 驱动（v32，原为 animation csFade）=====
+   * 关键帧动画只在元素插入时播一次，关闭时没有可播退场的载体。
+   * 改为 transition + 类切换：.cs-in 是终态，无此类即初态（透明）。
+   * 时长与抽屉保持同一个 $motion-slow，两者同起同落。 */
+  opacity: 0;
+  transition: opacity $motion-slow $ease-out;
 }
-@keyframes csFade {
-  from { opacity: 0; }
-  to { opacity: 1; }
+.cs-mask.cs-in {
+  opacity: 1;
 }
 
 /* 抽屉：白底大圆角顶角，从底部滑入 */
@@ -122,11 +242,11 @@ const noop = () => {}
   padding: 20rpx 48rpx calc(40rpx + env(safe-area-inset-bottom));
   box-sizing: border-box;
   box-shadow: $shadow-sheet;
-  animation: csUp $motion-slow $ease-out both;
+  transform: translateY(100%);
+  transition: transform $motion-slow $ease-out;
 }
-@keyframes csUp {
-  from { transform: translateY(100%); }
-  to { transform: translateY(0); }
+.cs-sheet.cs-sheet-in {
+  transform: translateY(0);
 }
 .cs-handle {
   width: 64rpx;
@@ -140,8 +260,8 @@ const noop = () => {}
 .cs-title {
   display: block;
   font-size: 36rpx;
-  font-weight: 900;
-  color: #1A1A1A;
+  font-weight: $weight-black;
+  color: $text-1;
   line-height: 1.2;
   letter-spacing: -1rpx;
   margin-bottom: 12rpx;
@@ -149,7 +269,7 @@ const noop = () => {}
 .cs-desc {
   display: block;
   font-size: 26rpx;
-  color: #888888;
+  color: $text-3;
   line-height: 1.6;
 }
 
@@ -169,7 +289,7 @@ const noop = () => {}
   width: 8rpx;
   height: 8rpx;
   border-radius: 50%;
-  background: #1A1A1A;
+  background: $ink;
   flex-shrink: 0;
   margin-right: 16rpx;
   margin-top: 12rpx;
@@ -177,7 +297,7 @@ const noop = () => {}
 .cs-item-text {
   flex: 1;
   font-size: 26rpx;
-  color: #1A1A1A;
+  color: $text-1;
   line-height: 1.6;
 }
 
@@ -205,8 +325,8 @@ const noop = () => {}
   transition: background-color $motion-fast $ease-out, border-color $motion-fast $ease-out;
 }
 .cs-box.on {
-  background: #1A1A1A;
-  border-color: #1A1A1A;
+  background: $ink;
+  border-color: $ink;
 }
 /* 对勾：两条边拼出 L 形 */
 .cs-box-fill {
@@ -219,9 +339,9 @@ const noop = () => {}
 .cs-check-text {
   flex: 1;
   font-size: 26rpx;
-  color: #1A1A1A;
+  color: $text-1;
   line-height: 1.6;
-  font-weight: 500;
+  font-weight: $weight-medium;
 }
 
 /* 操作按钮 */
@@ -236,20 +356,22 @@ const noop = () => {}
   display: flex;
   align-items: center;
   justify-content: center;
+  gap: 12rpx;
   font-size: 30rpx;
-  font-weight: 700;
+  font-weight: $weight-bold;
   box-sizing: border-box;
 }
+.cs-btn-text { line-height: 1; }
 .cs-btn-cancel {
   background: $bg-fill;
-  color: #1A1A1A;
+  color: $text-1;
 }
 /* 危险确认：未勾选时是浅灰禁用态，勾选后才升黑——
    「变黑」本身就是「你刚授权了这个危险操作」的视觉确认 */
 .cs-btn-danger {
   background: $bg-fill-strong;
-  color: #888888;
-  transition: background 0.25s $ease-out, color 0.25s $ease-out, box-shadow 0.25s $ease-out;
+  color: $text-3;
+  transition: background $motion-base $ease-out, color $motion-base $ease-out;
 }
 .cs-btn-danger.ready {
   background: $ink;
@@ -260,6 +382,26 @@ const noop = () => {}
 .cs-btn-danger.ready.tone {
   background: $danger;
   color: #FFFFFF;
+}
+/* 进行中：保持已升起的底色，但去掉可按感（hover-class 仍在，
+   视觉上 opacity 变化仍会发生 —— 用 pointer 层面拦不住，
+   所以 onConfirm 里直接 return，这里只负责「看起来在忙」）。 */
+.cs-btn-danger.busy {
+  opacity: 0.86;
+}
+/* 旋转点：18rpx 的小圆环，1.6s 一圈。
+   只用 border 的透明段制造缺口，不用图片/SVG（与全站图标语言一致但更轻）。 */
+.cs-spin {
+  width: 24rpx;
+  height: 24rpx;
+  border-radius: 50%;
+  border: 3rpx solid rgba(255, 255, 255, 0.35);
+  border-top-color: #FFFFFF;
+  box-sizing: border-box;
+  animation: csSpin 0.8s linear infinite;
+}
+@keyframes csSpin {
+  to { transform: rotate(360deg); }
 }
 
 /* ===== light 变体（v25）=====
@@ -272,11 +414,16 @@ const noop = () => {}
   border-radius: $radius-2xl;
   padding: 48rpx 40rpx 40rpx;
   box-shadow: $shadow-pop;
-  animation: csPop $motion-base $ease-out both;
+  /* 居中弹层不做位移，只做「淡入 + 轻微缩近」——
+     从底部滑入是抽屉的语言，居中弹层跟着滑会显得跑错方向。
+     初态写在 transition 之前，.cs-sheet-in 时落到终态。 */
+  opacity: 0;
+  transform: translateY(24rpx) scale(0.97);
+  transition: opacity $motion-base $ease-out, transform $motion-base $ease-out;
 }
-@keyframes csPop {
-  from { opacity: 0; transform: translateY(24rpx) scale(0.97); }
-  to { opacity: 1; transform: translateY(0) scale(1); }
+.cs-sheet.light.cs-sheet-in {
+  opacity: 1;
+  transform: none;
 }
 .cs-sheet.light .cs-handle { display: none; }
 .cs-sheet.light .cs-title { font-size: 34rpx; margin-bottom: 10rpx; }

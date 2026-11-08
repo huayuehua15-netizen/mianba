@@ -39,6 +39,15 @@ exports.create = async (req, res, next) => {
         if (typeof r.setHeader === 'function') r.setHeader('Retry-After', '3600')
         return r.json(error('DAILY_LIMIT_REACHED', e.message))
       }
+      /* 额度统计服务抖动：dailyQuota 返回 remaining=0 + degraded 标记，
+         这里必须走 503 而不是落到下面的 throw e 变 500。
+         用短 Retry-After（30s）：这不是「明天才恢复」，稍后重试即可。 */
+      if (e.code === 'QUOTA_CHECK_UNAVAILABLE') {
+        logger.warn(`额度统计不可用，保守拒绝: userId=${req.userId}`)
+        const r = res.status(e.statusCode || 503)
+        if (typeof r.setHeader === 'function') r.setHeader('Retry-After', '30')
+        return r.json(error('QUOTA_CHECK_UNAVAILABLE', e.message))
+      }
       throw e
     }
 
@@ -80,8 +89,9 @@ exports.submitAnswer = async (req, res, next) => {
     }
 
     // 修复 P0-6：入口侧的内容安全/反滥用校验。
-    // 真实内容安全检测由 interviewService.processAnswer 内部调 contentSecurity.checkText（本地敏感词 + 微信云端），
-    // 这里只补一道"结构层"前置拦截：
+    // 真实内容安全检测已前移到 interviewService.assertCanAnswer（见下方调用），
+    // 与结构层校验一起在 SSE flushHeaders 之前完成，且不占作答分布式锁。
+    // 这里补的是"结构层"前置拦截：
     //   1) 单题回答字数上限 5000：超过说明是脚本/刷接口，正常用户一道题写不完 5000 字。
     //      之前没限，express.json 的 1mb 限制太宽，攻击者能传 800KB 垃圾文本进 AI 烧 token。
     //   2) 重复字符比例 ≥ 80%：典型攻击"aaaaaaaa..."或"   "刷 token。
@@ -103,7 +113,7 @@ exports.submitAnswer = async (req, res, next) => {
        也改不回来，越权访问会被记成「HTTP 200 成功」，网关/WAF/监控无法区分。
        校验放前面后，这类错误以正确的状态码返回 JSON；只有真正开始推流之后
        才用 SSE 的 error 事件（下面的 headersSent 分支）。 */
-    await interviewService.assertCanAnswer(id, req.userId)
+    await interviewService.assertCanAnswer(id, req.userId, trimmed)
 
     // 设置SSE响应头
     res.setHeader('Content-Type', 'text/event-stream')
@@ -191,15 +201,19 @@ exports.complete = async (req, res, next) => {
 exports.quota = async (req, res, next) => {
   try {
     const q = await dailyQuota.getDailyQuota(req.userId)
-    res.json(success({
+    /* 统计降级时不返回 remaining：前端配置页的契约是「拿不到额度就不显示
+       提示、也不禁用按钮」。若这里把 remaining=0 下发，用户会看到
+       「今日次数已用完」并被禁用开始按钮 —— 而真实原因只是 DB 抖了一下，
+       稍后重试即可。降级是临时状态，不该伪装成「额度用尽」。 */
+    const data = {
       limit: q.limit,
       used: q.used,
-      remaining: q.remaining,
-      // 重置时刻（北京时间次日 0 点）的 ISO 串，前端自行格式化展示
       reset_at: q.resetAt.toISOString(),
-      // 全程不收费：把这个事实明确下发给前端，避免用户误以为要付费
       free: true
-    }))
+    }
+    if (!q.degraded) data.remaining = q.remaining
+    else data.degraded = true
+    res.json(success(data))
   } catch (err) {
     next(err)
   }

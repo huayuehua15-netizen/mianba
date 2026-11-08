@@ -17,7 +17,7 @@
             <text class="streak" v-if="userStore.stats?.streak_days">已连续练习 {{ userStore.stats.streak_days }} 天</text>
             <text class="streak muted" v-else>今天也来练习一题吧</text>
           </view>
-          <view class="streak muted" v-else>点击登录，同步面试记录与评分报告</view>
+          <view class="streak muted" v-else>登录后同步面试记录与评分报告</view>
         </view>
       </view>
       <view class="header-settings" hover-class="hover-press" @click="goSettings">
@@ -60,7 +60,14 @@
         <view class="hero-rule"></view>
         <text class="hero-sub">AI 面试官实时追问 · 语音/文字作答 · 五维评分报告</text>
 
-        <view class="hero-cta" hover-class="hover-press-strong">
+        <!-- v32：撤掉这一层的 hover-class。
+             整张 hero 卡才是点击目标（@click 在父级），而小程序里**触摸子节点会连带
+             触发父节点的 hover-class**。于是原写法会同时跑两套按压：父级 hero-press
+             （0.85/0.985）叠加子级 hover-press-strong（0.85/0.985）≈ 0.72/0.97，
+             按一下"缩两格"，且两层的时长不同（0.24s / 0.24s 但各自 transition 源不同）。
+             箭头右探的反馈改由父级的 .hero-press 驱动（见 style 里的
+             `.hero-press .hero-cta-arrow`），一次按压只有一个方向、一个幅度。 -->
+        <view class="hero-cta">
           <image class="hero-cta-icon" :src="ICONS.mic" mode="aspectFit" />
           <text class="hero-cta-text">立即开始</text>
           <view class="hero-cta-arrow">
@@ -82,7 +89,7 @@
           </view>
         </view>
         <view class="metric-hero-row">
-          <text class="metric-hero-num">{{ avgDisplay }}</text>
+          <text class="metric-hero-num">{{ avgCountUp }}</text>
           <text class="metric-hero-unit" v-if="avgScore !== null">分</text>
         </view>
         <!-- 仪表刻度条：0-100 的位置游标，比静态数字多一层"仪表"的精密感。
@@ -109,7 +116,7 @@
     </view>
 
     <!-- 有进行中的面试：脉冲点条目（弱化的存在感，但"进行中"是活的） -->
-    <view class="resume anim-in d3" v-if="resumeInfo" hover-class="hover-press-strong" @click="goResume">
+    <view class="resume anim-in d3" v-if="resumeInfo" hover-class="hover-press" @click="goResume">
       <view class="resume-dot"></view>
       <view class="resume-main">
         <text class="resume-title">有进行中的面试</text>
@@ -120,7 +127,7 @@
 
         <!-- 快速练习：入口条而非按钮。左侧黑材质图标块与 Hero 呼应（大黑-小黑），
          闪电图标语义贴切"快速"，副文案说明玩法，箭头与区块标题同语言。 -->
-    <view class="sub-action anim-in d3" hover-class="hover-press" @click="goToQuickPractice">
+    <view class="sub-action anim-in d4" hover-class="hover-press" @click="goToQuickPractice">
       <view class="sub-icon">
         <image class="sub-icon-img" :src="ICONS['zap-white']" mode="aspectFit" />
       </view>
@@ -132,7 +139,7 @@
     </view>
 
     <!-- 热门岗位 -->
-    <view class="section anim-in d4" v-if="hotPositions.length > 0">
+    <view class="section anim-in d5" v-if="hotPositions.length > 0">
       <view class="section-header">
         <view class="section-title-wrap">
           <view class="section-title-mark"></view>
@@ -150,7 +157,8 @@
             v-for="pos in hotPositions"
             :key="pos._id"
             class="hot-card"
-            hover-class="hover-press-strong"
+            hover-class="hover-press"
+            hover-start-time="0"
             @click="startFromHot(pos)"
           >
             <!-- 编辑式序号：描边大数字压在卡角（no 在 script 里预算），
@@ -168,7 +176,7 @@
     </view>
 
     <!-- 最近面试记录 -->
-    <view class="section anim-in d5" v-if="recentInterviews.length > 0">
+    <view class="section anim-in d6" v-if="recentInterviews.length > 0">
       <view class="section-header">
         <view class="section-title-wrap">
           <view class="section-title-mark"></view>
@@ -218,15 +226,27 @@
     <view v-else-if="loadError" class="load-error" hover-class="hover-press" @click="loadData">
       <text class="load-error-text">数据加载失败，点击重试</text>
     </view>
-    <!-- 未登录：不说「还没有面试记录」（那是事实错误），给明确的登录引导 -->
-    <view v-else-if="needLogin" class="load-error" hover-class="hover-press" @click="onUserInfoTap">
-      <text class="load-error-text">点击登录，同步你的面试记录与评分报告</text>
+    <!-- 未登录：给明确的登录入口（与统计/历史/快速练习页同语言） -->
+    <view v-else-if="needLogin" class="login-guide">
+      <text class="login-guide-tip">登录后查看你的面试记录与评分报告</text>
+      <view class="btn-retry" hover-class="hover-press" @click="onLogin">微信一键登录</view>
     </view>
     <empty-state v-else-if="!loading && recentInterviews.length === 0" text="还没有面试记录，来一场真实的模拟面试吧" />
 
     <!-- 成就解锁仪式：快速练习完回首页 / 下次打开时补播。
          :visible 由页面传（组件里写 onShow 收不到分发，见宿主组件注释）。 -->
     <medal-ceremony-host :visible="pageVisible" />
+
+    <!-- 登录弹窗（2026-11-07）：替代 uni.showModal。
+         原生 modal 放不了协议勾选，且「点登录没反应」时无从排查；
+         自建弹窗可控制视觉、可放勾选、失败有明确反馈。
+         wxFingerprint：上次由微信签发的 openid 指纹，用于向用户证明登录真实性。 -->
+    <login-modal
+      v-model:visible="loginVisible"
+      :loading="loginLoading"
+      :wx-fingerprint="wxFingerprint"
+      @confirm="onLoginConfirm"
+    />
   </view>
 </template>
 
@@ -242,6 +262,8 @@ import { getPositions } from '@/api/position'
 import { getInterviewProgress } from '@/utils/interview'
 import { ICONS } from '@/utils/svg-icons'
 import { go, tab, NAV } from '@/utils/nav'
+import { useCountUp } from '@/composables/useCountUp'
+import LoginModal from '@/components/login-modal/login-modal.vue'
 
 /* 本页是否前台：tabBar 页切走后仍挂在内存里，仪式宿主需要它来避免后台偷偷播完
    （详见 medal-ceremony-host 的 visible 注释）。 */
@@ -343,7 +365,21 @@ const avgScore = computed(() => {
   const counted = Number(userStore.stats?.scored_interview_count) || 0
   return counted > 0 ? Math.round(s * 10) / 10 : null
 })
-const avgDisplay = computed(() => (avgScore.value === null ? '—' : avgScore.value))
+/* v32：平均分做数字滚动，与统计页同口径。
+ * 现状是「同一份数据，两个 tab 两种质感」：统计页的 avgScore 走 useCountUp
+ * （1000ms、1 位小数、起点延迟 0），首页这个**同一角色、同一区块主角**的
+ * 巨数字是直接插值硬贴上去的 —— 数据到达那一帧从「—」直接
+ * 跳成「82.4」，几十 rpx 的墨块面积瞬间出现，观感是"闪了一下"而不是"读出来了"。
+ * 参数与统计页逐项对齐（duration 1000 / decimals 1 / fps 32 / delay 0），
+ * 保证两个 tab 里这个数字的滚动节奏一模一样。
+ *
+ * 非数字（无数据时的占位「—」）由 useCountUp 内部直接透传（见其
+ * Number.isNaN 分支），不需要在这里再判一次。
+ * （原来那个 avgDisplay computed 已并入此处，删掉避免留一份死代码。） */
+const avgCountUp = useCountUp(
+  computed(() => (avgScore.value === null ? '—' : avgScore.value)),
+  { duration: 1000, decimals: 1, fps: 32, delay: 0 }
+)
 const gradeText = computed(() => {
   if (avgScore.value === null) return ''
   if (avgScore.value >= 90) return 'S'
@@ -468,15 +504,60 @@ const loadData = async (force = false) => {
   loadResume()
 }
 
+/* ===== 登录弹窗（2026-11-07 v2）=====
+ * 从 uni.showModal 换成自建 <login-modal>：
+ *   · 原生 modal 无法承载「协议勾选」，而协议确认是建档前必须的门槛；
+ *   · 原生 modal 出错时页面无任何反馈，这次「点登录没反应」就是被它掩盖的。
+ * loading 交给弹窗自己的按钮态（不再用全屏 showLoading —— 全屏 loading
+ * 会把弹窗一起盖住，用户看不到「正在登录」这个进度语义）。 */
+const loginVisible = ref(false)
+const loginLoading = ref(false)
+/* 上次由微信签发的 openid 指纹（如 "ornl****Ti38"），由 store 在登录成功时
+   写入本地。展示它可以让用户确信登录走的是微信官方接口，而不是前端 mock。
+   首次登录时为「未登录」态，弹窗会显示「将调用微信开放接口验证你的身份」。 */
+const wxFingerprint = ref('')
+try { wxFingerprint.value = uni.getStorageSync('wx_identity_fp') || '' } catch (e) {}
+
+
+const onLogin = () => {
+  if (userStore.isLoggedIn) return
+  loginVisible.value = true
+}
+
+/* 用户在弹窗里点了「微信一键登录」且已勾选协议 */
+const onLoginConfirm = async () => {
+  if (loginLoading.value) return
+  loginLoading.value = true
+  try {
+    const res = await userStore.wxLogin(true)
+    /* wxLogin 返回 null 表示「被守卫拦下」（未授权/已退出标记）。
+       force=true 时不应发生；真发生了必须让用户看见，而不是静默停在弹窗上。 */
+    if (!res || !userStore.isLoggedIn) {
+      uni.showToast({ title: '登录未完成，请重试', icon: 'none' })
+      return
+    }
+    loginVisible.value = false
+    // 登录成功后立刻刷新指纹（下次打开弹窗就能看到本次的微信身份凭证）
+    try { wxFingerprint.value = uni.getStorageSync('wx_identity_fp') || '' } catch (e) {}
+    await userStore.fetchStats().catch(() => {})
+    await loadData(true)
+  } catch (e) {
+    /* 把真实失败原因透出来：网络错误/服务端 4xx 的文案比「登录失败」有用得多 */
+    const msg = e?.message || e?.errMsg || ''
+    uni.showToast({
+      title: msg && msg.length < 24 ? msg : '登录失败，请检查网络后重试',
+      icon: 'none'
+    })
+  } finally {
+    loginLoading.value = false
+  }
+}
+
 const onUserInfoTap = () => {
-  // 已登录：与「我的」页 hero 一致，进编辑资料（v24 修复）。
-  // 原来是无声 return —— 而小程序启动就静默登录，等于 99% 的用户点头像毫无反应。
+  // 已登录：与「我的」页 hero 一致，进编辑资料（v24 修复）
   if (userStore.isLoggedIn) return go('/pages/profile-edit/index', NAV.quick)
-  uni.showLoading({ title: '登录中...', mask: true })
-  userStore.wxLogin(true)
-    .then(() => userStore.fetchStats())
-    .catch(() => uni.showToast({ title: '登录失败，请重试', icon: 'none' }))
-    .finally(() => { uni.hideLoading(); loadData() })
+  // 未登录：走带告知的显式登录入口，不再静默登录
+  onLogin()
 }
 
 /* v31 转场语义（见 utils/nav.js）：
@@ -517,7 +598,7 @@ onPullDownRefresh(async () => {
 <style lang="scss" scoped>
 .page {
   min-height: 100vh;
-  padding: 0 48rpx 48rpx;
+  padding: 0 $page-padding $sp-6;
   background: #FFFFFF;
 }
 .page::before { display: none; }
@@ -528,9 +609,23 @@ onPullDownRefresh(async () => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 16rpx 4rpx 32rpx;
+  /* v32：左右 4rpx 内缩删掉 —— 它让头像/问候落在 48+4=52rpx，
+     而同页 .metrics / .resume / .sub-action 的内容在 48rpx，
+     配置页的 .cfg-mark 也在 48rpx。同一屏出现两条左缘基线（差 2px），
+     切换页面时标题会"错半个像素"地横向抖一下。 */
+  padding: 16rpx 0 32rpx;
 }
-.user-info { display: flex; align-items: center; flex: 1; min-width: 0; }
+/* v32：本行挂了 hover-class="hover-press"（scale + opacity 双改），
+   但此前**没有声明 transition** —— 按下去是"啪"地瞬切，松手也是瞬切。
+   同页头部的齿轮、快速练习入口条、热门岗位卡都有过渡，只有这个
+   "点头像"的主入口是硬的，手指能明显感觉到两种手感。 */
+.user-info {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+  transition: opacity $motion-fast $ease-out, transform $motion-fast $ease-out;
+}
 .avatar {
   width: 88rpx;
   height: 88rpx;
@@ -599,7 +694,9 @@ onPullDownRefresh(async () => {
   align-items: flex-start;
   overflow: hidden;
   padding: 36rpx 40rpx 34rpx;
-  margin-bottom: 40rpx;
+  /* v32：40 → 48rpx。基座第 4 条「区块间距 ≥48rpx」，hero 是首屏最大的块，
+     却比下方「栏与栏」的 48rpx 还紧，视觉上 hero 与数据区黏成一块。 */
+  margin-bottom: $sp-6;
   border-radius: $radius-xl;
   background: linear-gradient(180deg, #333333 0%, #161616 100%);
   box-shadow:
@@ -742,7 +839,7 @@ onPullDownRefresh(async () => {
   position: relative;
 }
 /* 白色胶囊 CTA：黑卡上唯一的高对比实体，"可以按"的暗示明确。
- * 按下时光斑左移（配合整卡 scale），箭头跟随右探，是"活的按钮" */
+ * 按下时整卡 scale、箭头跟随右探，是"活的按钮" */
 .hero-cta {
   display: inline-flex;
   align-items: center;
@@ -753,14 +850,19 @@ onPullDownRefresh(async () => {
   background: #FFFFFF;
   position: relative;
   overflow: hidden;
+  /* v32：transform/box-shadow 两条过渡保留（.hero-press 后代选择器只改子元素
+     .hero-cta-arrow 的 transform，本节点自身的 transition 已无承载物，
+     但留着无害：将来若给胶囊单独加位移，不必再补一次声明）。 */
   transition: transform $motion-fast $ease-out, box-shadow $motion-fast $ease-out;
 }
 /* v29：scale 0.97 → $press-scale-strong。这颗白胶囊是黑卡上唯一的高对比实体，
    体量接近按钮，原值比全站刻度更深，按下去会明显"缩一格"。 */
 /* v29 注：此处原有 `.hero-cta:active { transform: scale(...); box-shadow: ... }`，
-   已按 v31「小程序不支持 :active 伪类」统一改为模板上的
-   hover-class="hover-press-strong"（等效：scale $press-scale-strong + opacity）。
-   下方这条 .hero-cta-icon 是同批误删的，现在补回 —— 缺了它 <image> 没有显式
+   已按 v31「小程序不支持 :active 伪类」统一改为 hover-class 驱动。
+   ⚠️ v32：那颗 hover-class 已从胶囊上撤掉 —— 点击目标是整张 hero 卡，
+   小程序里触摸子节点会连带触发父节点的 hover-class，两层 0.85/0.985 叠加
+   ≈ 0.72/0.97，按一下"缩两格"。现在按压统一由父级的 hero-press 承担。
+   下方这条 .hero-cta-icon 是此前同批误删的，现在补回 —— 缺了它 <image> 没有显式
    尺寸，会被 flex 拉伸成整张卡片大小（真机截图：话筒糊满 hero、"立即开始"被挤成竖排）。 */
 .hero-cta-icon { width: 30rpx; height: 30rpx; flex-shrink: 0; }
 .hero-cta-text { font-size: 30rpx; font-weight: 700; color: #1A1A1A; }
@@ -779,10 +881,9 @@ onPullDownRefresh(async () => {
 }
 /* v31：原先是 `.hero-cta:active .hero-cta-arrow { transform: translateX(4rpx) }`，
    依赖已被删掉的父级 :active 规则 → 箭头右探的反馈实际上从未生效过。
-   改由 hover-class 驱动：hover 时给容器加 .hover-press-strong，
-   用它作后代选择器前缀，箭头随按压右探。
-   （小程序里 hover-class 挂上的类会保留在元素上直到松手，后代选择器可用。） */
-.hover-press-strong .hero-cta-arrow { transform: translateX(4rpx); }
+   v32：父级 .hero-cta 的 hover-class 已撤掉（避免与 .hero 双套按压叠加），
+   改由**整卡**的 .hero-press 驱动 —— 用户按的是整张黑卡，箭头就跟着整卡一起反馈。 */
+.hero-press .hero-cta-arrow { transform: translateX(4rpx); }
 .hero-cta-arrow-icon { width: 22rpx; height: 22rpx; transform: rotate(45deg); }
 
 /* ===== 数据区：左右分栏，主次分明 =====
@@ -842,6 +943,10 @@ onPullDownRefresh(async () => {
   margin-top: 24rpx;
   overflow: visible;
 }
+/* v32：仪表游标的 left 过渡原本挂 $motion-slow（0.36s），而这张卡是首屏骨架屏
+   原地替换出来的 —— 数据到达那一刻游标要**凭空跳到**目标位置。0.36s 的缓出在这里
+   读作"卡了一下才滑过去"，比数据本身到得还慢。改用 $motion-base 与 hero 入场同速，
+   让"数字出现 + 游标就位"是同一次动作。 */
 .meter-cursor {
   position: absolute;
   top: 50%;
@@ -850,10 +955,10 @@ onPullDownRefresh(async () => {
   border-radius: 50%;
   background: #1A1A1A;
   border: 3rpx solid #FFFFFF;
-  /* 游标投影减半（18rpx 小点扛不住重影）；过渡收进刻度（0.8s 像卡住爬行） */
+  /* 游标投影减半（18rpx 小点扛不住重影） */
   box-shadow: 0 1rpx 4rpx rgba(26, 26, 26, 0.16);
   transform: translate(-50%, -50%);
-  transition: left $motion-slow $ease-out;
+  transition: left $motion-base $ease-out;
 }
 .metric-tip {
   display: block;
@@ -929,7 +1034,17 @@ onPullDownRefresh(async () => {
 }
 .resume-main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
 .resume-title { font-size: 28rpx; font-weight: 700; color: #1A1A1A; }
-.resume-sub { font-size: 22rpx; color: #888888; margin-top: 6rpx; }
+.resume-sub {
+  font-size: 22rpx;
+  color: #888888;
+  margin-top: 6rpx;
+  /* v32：岗位名是自由文本（后端 78 个岗位里有「专升本-计算机科学与技术」这类长名）。
+     原样换行会把这条 60rpx 高的条撑成两行，右侧「继续」被推得上下不居中。
+     单行截断，长名交给用户点进去看。 */
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .resume-go {
   flex-shrink: 0;
   padding: 11rpx 30rpx;
@@ -952,27 +1067,45 @@ onPullDownRefresh(async () => {
   border: 1rpx solid $border-glass;
   transition: opacity $motion-fast $ease-out, transform $motion-fast $ease-out;
 }
-/* 黑材质图标块：与 Hero 大黑卡同源语言（渐变 + 受光面内亮边 + 小落影），尺度缩小不抢戏。
- * 外层一圈缓慢呼吸的阴影：静态页面上的"活气"，幅度极小不抢戏 */
+/* v32：呼吸光晕重写。
+ * 原实现直接对 .sub-icon 的 box-shadow 做 keyframes —— box-shadow 的 blur/spread
+ * 变化每帧都要重新 rasterize，而这段动画是 **3.6s 无限循环、挂在 tabBar 首屏**
+ * 上的，等于首屏常驻一个持续重绘源。本文件里 .resume-dot 早就因为同一个原因
+ * 被改成伪元素方案（见其注释），这里漏改了一处。
+ * 现在：光晕挪到伪元素上，box-shadow 本身**静态不变**，只动 opacity ——
+ * opacity 在合成层运算，不触发重排/重绘，视觉上仍是"光晕一呼一吸"。 */
 .sub-icon {
   position: relative;
   width: 64rpx;
   height: 64rpx;
   border-radius: $radius-md;
-  background: linear-gradient(180deg, #333333 0%, #161616 100%);
+  background-image: $ink-gradient;
+  /* 静/暗态落影：更强的那一层在伪元素上叠加 */
   box-shadow:
     inset 0 0 0 1rpx rgba(255, 255, 255, 0.13),
     inset 0 2rpx 0 rgba(255, 255, 255, 0.30),
-    0 6rpx 16rpx rgba(26, 26, 26, 0.18);
+    0 6rpx 16rpx rgba(26, 26, 26, 0.16);
   display: flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
+}
+.sub-icon::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  border-radius: inherit;
+  /* 只画到盒外，所以不会盖住图标本体 */
+  box-shadow: 0 10rpx 26rpx rgba(26, 26, 26, 0.26);
   animation: iconGlow 3.6s $ease-out infinite;
+  pointer-events: none;
 }
 @keyframes iconGlow {
-  0%, 100% { box-shadow: inset 0 0 0 1rpx rgba(255,255,255,0.13), inset 0 2rpx 0 rgba(255,255,255,0.30), 0 6rpx 16rpx rgba(26, 26, 26, 0.16); }
-  50%      { box-shadow: inset 0 0 0 1rpx rgba(255,255,255,0.13), inset 0 2rpx 0 rgba(255,255,255,0.30), 0 10rpx 26rpx rgba(26, 26, 26, 0.26); }
+  0%, 100% { opacity: 0; }
+  50%      { opacity: 1; }
 }
 .sub-icon-img { width: 32rpx; height: 32rpx; }
 .sub-text { flex: 1; display: flex; flex-direction: column; gap: 4rpx; min-width: 0; }
@@ -987,7 +1120,7 @@ onPullDownRefresh(async () => {
    注：.section 上方的 resume / sub-action 已各自带 margin-bottom，
    它们的间距是另算的，不受这条影响。 */
 .section { margin-bottom: 48rpx; }
-.section-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 18rpx; padding: 0 4rpx; }
+.section-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 18rpx; padding: 0; }
 
 /* ===== v31 首屏骨架屏 =====
  * 排布对齐 interview-card 的真实结构（左侧 岗位名+元信息 / 右侧 分数徽章），
@@ -1036,7 +1169,11 @@ onPullDownRefresh(async () => {
 
 /* ===== 热门岗位横滑 ===== */
 .hot-scroll { width: 100%; }
-.hot-inner { display: flex; gap: 16rpx; padding: 4rpx 4rpx 8rpx; }
+/* v32：左右内缩 4rpx 撤掉（上下保留）—— 它把这排横滑卡片的左缘推到 52rpx，
+   与上方 .metrics / .resume / .sub-action 的 48rpx 差半格，同一屏两条左缘基线。
+   横滑区不需要左右呼吸位：卡片按压用的是 scale(0.985) 向内缩，不会溢出裁切，
+   卡片本身也没有外阴影。 */
+.hot-inner { display: flex; gap: 16rpx; padding: 4rpx 0 8rpx; }
 .hot-card {
   position: relative;
   overflow: hidden;
@@ -1074,7 +1211,21 @@ onPullDownRefresh(async () => {
   border-radius: $radius-pill;
   font-weight: 500;
 }
-.hot-name { font-size: 30rpx; font-weight: 700; color: #1A1A1A; margin-top: 16rpx; line-height: 1.3; }
+.hot-name {
+  font-size: 30rpx;
+  font-weight: 700;
+  color: #1A1A1A;
+  margin-top: 16rpx;
+  line-height: 1.3;
+  /* v32：长岗位名截断到 2 行。
+     卡片是定宽 220rpx 的横滑卡，`.hot-index` 又绝对定位压在右上角；
+     不截断时「专升本-计算机科学与技术」会撑到 4 行，同一排卡片高度被最高的那张
+     拉齐，短名卡片下半截全是空白 —— 一排里出现三种卡高。 */
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
 /* 底部 CTA：文字 + 自适应短横线，比"去练习 ›"更克制、更编辑 */
 .hot-foot {
   display: flex;
@@ -1091,6 +1242,26 @@ onPullDownRefresh(async () => {
   align-items: center;
   justify-content: center;
   padding: 48rpx 0;
+  /* v32：整块是重试热区，挂了 hover-class 却没有任何 transition ——
+     按下去是瞬切，且与 .user-info 是同一类漏网。 */
+  transition: opacity $motion-fast $ease-out, transform $motion-fast $ease-out;
 }
 .load-error-text { font-size: 26rpx; color: #888888; }
+
+/* ===== 未登录引导（与统计 / 历史页的登录入口同语言） =====
+   .btn-retry 是 App.vue 的全局类（黑底白字、88rpx 高、$radius-btn），
+   这里只负责把「说明 + 按钮」排成一列，不另造按钮样式。 */
+.login-guide {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: $sp-4;
+  padding: $sp-7 0;
+}
+.login-guide-tip {
+  font-size: 26rpx;
+  color: $text-3;
+  text-align: center;
+  line-height: 1.6;
+}
 </style>

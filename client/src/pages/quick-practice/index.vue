@@ -25,20 +25,32 @@
     <template v-else>
     <!-- 题目卡：深色材质。题目是本页唯一的主角，黑卡承载，
          和统计页/个人页的深色锚点同一语言 -->
-    <view class="question-card" v-if="question">
+    <!-- v32：换题时补一次入场（见 questionFresh）。
+         原实现换题是纯文字替换：旧题消失、新题出现，中间零过渡。
+         ⚠️ 没有用 :key 强制重挂 —— 小程序端 vdom 的 key 行为跨基础库不一致，
+         且换题期间卡片本就不该卸载（否则题目区会塌一下）。
+         改用 ref 驱动的短类名，与配置页的选岗反馈同一套做法。 -->
+    <view class="question-card" :class="{ 'question-card-enter': questionFresh }" v-if="question">
       <view class="q-head">
         <text class="q-label">{{ questionType || '面试题' }}</text>
         <view class="q-refresh" hover-class="hover-press" @click="loadQuestion">
           <text class="q-refresh-text">{{ questionLoading ? '换题中…' : '换一题' }}</text>
+          <!-- v32：换题中不再摘掉图标，而是留着转 —— 原来「换题中…」那一行
+               只剩文字，卡片上一个在动的线索都没有（见 style 里 .spinning 注释）。
+               v-if 改为常驻 + 旋转类，视觉重量不变。 -->
           <image
-            v-if="!questionLoading"
             class="q-refresh-icon"
+            :class="{ spinning: questionLoading }"
             :src="ICONS['rotate-ccw-white']"
             mode="aspectFit"
           />
         </view>
       </view>
-      <text class="q-content">{{ question }}</text>
+      <!-- v32：换题期间旧题变淡。
+           原实现里点「换一题」后，卡片上的题面**一动不动**（只有右上角小字变了），
+           用户很容易以为没点上，或者把还亮着的旧题当成新题读。
+           压到 0.45 是"这块内容正在被替换"的信号，与 .q-refresh 的文案同步。 -->
+      <text class="q-content" :class="{ stale: questionLoading }">{{ question }}</text>
     </view>
     <view v-else-if="questionLoading" class="loading">正在出题…</view>
     <!-- 出题失败态（v24 新增）：原先只有「有题目」和「出题中」两个分支，
@@ -82,14 +94,19 @@
     >{{ loading ? '点评中…' : '获取 AI 点评' }}</view>
 
     <!-- 点评结果 -->
+    <!-- v32：结果卡内的三个分区补错落入场（d1~d3）。
+         原实现整卡只挂了一个 .anim-in —— 分数、点评、优点、建议、操作
+         五块内容**同一帧整块淡入**，读者在它稳定之前抓不到"先看哪"。
+         分数是这个页面的结论，应该第一个落定；优点/建议是支撑材料，跟随其后。
+         延迟刻度直接复用全局 .anim-in.d1~d3（30/60/90ms），不另造数字。 -->
     <view class="result-card anim-in" v-if="result">
-      <view class="result-score">
+      <view class="result-score anim-in d1">
         <text class="score-num">{{ result.score }}</text>
         <text class="score-label">分</text>
       </view>
-      <text class="result-comment">{{ result.comment }}</text>
+      <text class="result-comment anim-in d1">{{ result.comment }}</text>
 
-      <view class="result-section" v-if="result.strengths?.length">
+      <view class="result-section anim-in d2" v-if="result.strengths?.length">
         <view class="section-head">
           <text class="section-index">01</text>
           <text class="section-title">优点</text>
@@ -102,7 +119,7 @@
           </view>
         </view>
       </view>
-      <view class="result-section" v-if="result.suggestions?.length">
+      <view class="result-section anim-in d3" v-if="result.suggestions?.length">
         <view class="section-head">
           <text class="section-index">02</text>
           <text class="section-title">建议</text>
@@ -116,7 +133,7 @@
         </view>
       </view>
 
-      <view class="result-actions">
+      <view class="result-actions anim-in d3">
         <text class="action-link" hover-class="hover-press" @click="retrySame">重新点评</text>
         <!-- v28：尾部文字箭头 → 换成 chevron 图标（与全站同源，尺寸按墨迹等高标定） -->
         <view class="action-link primary" hover-class="hover-press" @click="nextQuestion">
@@ -134,16 +151,25 @@
       <text>AI 点评由大模型生成，仅供学习参考</text>
     </view>
     </template>
+
+    <!-- 登录弹窗（全站统一，含协议勾选） -->
+    <login-modal
+      v-model:visible="loginVisible"
+      :loading="loginLoading"
+      :wx-fingerprint="wxFingerprint"
+      @confirm="onLoginConfirm"
+    />
   </view>
 </template>
 
 <script setup>
-import { ref, onMounted } from 'vue'
+import { ref, onMounted, onUnmounted } from 'vue'
 import { ICONS } from '@/utils/svg-icons'
 import { onLoad } from '@dcloudio/uni-app'
 import VoiceButton from '@/components/voice-button/voice-button.vue'
 import { quickAnswer, getPracticeQuestion } from '@/api/interview'
 import { useUserStore } from '@/store/modules/user'
+import LoginModal from '@/components/login-modal/login-modal.vue'
 
 const userStore = useUserStore()
 
@@ -166,6 +192,30 @@ const questionFailed = ref(false)
    拿来当"是否正在请求"会把首次加载直接掐死。
    用普通变量而非 ref：它只控制流程，不参与渲染。 */
 let loadInFlight = false
+/* 页面存活标记：loadQuestion 的 await 续体在卸载后不该再写界面状态或启动
+   换题入场定时器（markQuestionFresh 会起 freshTimer）。守卫
+   check_async_lifecycle 也据此判定「卸载后劫持」风险。*/
+let destroyed = false
+
+/* 换题后的一次性入场类（v32）：
+   原实现换题是纯文字替换 —— 新题直接"出现"，零过渡，整个动作读作闪了一下。
+   这里让新题轻推一下（8rpx / 0.24s，收进基座刻度），只演一次就摘掉类，
+   避免常驻导致后续任何重渲染都重放动画。
+   用定时器而不是 :key 重挂：小程序端 key 行为跨基础库不一致，
+   且换题期间卡片不该卸载（否则题目区塌一下）。 */
+const questionFresh = ref(false)
+let freshTimer = null
+/* 首题是否已经落地过：用来区分"首屏加载"与"用户主动换题"。
+   首屏有自己的入场语言，两套同时演会显得页面在抖。 */
+let hasLoadedOnce = false
+const markQuestionFresh = () => {
+  questionFresh.value = false
+  if (freshTimer) clearTimeout(freshTimer)
+  freshTimer = setTimeout(() => {
+    questionFresh.value = true
+    freshTimer = setTimeout(() => { questionFresh.value = false }, 320)
+  }, 20)
+}
 
 const voiceAvailable = ref(false)
 /* 未登录引导（2026-10-12）：本页此前无登录判断，未登录进来直接请求 → 401 →
@@ -173,18 +223,35 @@ const voiceAvailable = ref(false)
    现在先判登录态：未登录就展示登录引导，不发任何需要鉴权的请求。 */
 const needLogin = ref(false)
 
-/* 登录：复用全站做法（stats/index.vue:260 同款）。
-   登录成功后重新出题，用户无需手动返回再进。 */
+/* 登录：走全站统一的 <login-modal>（含协议勾选）。
+   登录成功后重新出题，无需手动返回再进。 */
+const loginVisible = ref(false)
+const loginLoading = ref(false)
+/* 上次微信签发的 openid 指纹，用于弹窗展示"真实微信登录"凭证 */
+const wxFingerprint = ref('')
+try { wxFingerprint.value = uni.getStorageSync('wx_identity_fp') || '' } catch (e) {}
 const onLogin = () => {
   if (userStore.isLoggedIn) { needLogin.value = false; loadQuestion(); return }
-  uni.showLoading({ title: '登录中...', mask: true })
-  userStore.wxLogin(true)
-    .then(() => {
-      needLogin.value = false
-      loadQuestion()
-    })
-    .catch(() => uni.showToast({ title: '登录失败，请重试', icon: 'none' }))
-    .finally(() => uni.hideLoading())
+  loginVisible.value = true
+}
+const onLoginConfirm = async () => {
+  if (loginLoading.value) return
+  loginLoading.value = true
+  try {
+    const res = await userStore.wxLogin(true)
+    if (!res || !userStore.isLoggedIn) {
+      uni.showToast({ title: '登录未完成，请重试', icon: 'none' })
+      return
+    }
+    loginVisible.value = false
+    needLogin.value = false
+    await loadQuestion()
+  } catch (e) {
+    const msg = e?.message || e?.errMsg || ''
+    uni.showToast({ title: msg && msg.length < 24 ? msg : '登录失败，请检查网络后重试', icon: 'none' })
+  } finally {
+    loginLoading.value = false
+  }
 }
 
 const onVoiceError = (e) => {
@@ -229,20 +296,28 @@ const loadQuestion = async () => {
       position_name: positionName.value,
       question_type: questionType.value === '面试题' ? '' : questionType.value
     })
+    // 请求回包时页面可能已卸载：不再写 ref、不再触发换题入场动画
+    if (destroyed) return
     if (res?.question) {
       question.value = res.question
       questionType.value = res.question_type || ''
+      /* v32：新题落地时轻推一次，把"换成了"讲清楚（见 markQuestionFresh 注释）。
+         只在**换题成功**这条路径上调，首屏加载不调 —— 首屏有自己的入场语言，
+         两套动画同时演会显得页面在抖。 */
+      if (hasLoadedOnce) markQuestionFresh()
     } else {
       // 服务端返回空题（题库为空且 AI 未生成）：同样进错误态，给出「重新出题」出口
       questionFailed.value = true
       uni.showToast({ title: '暂无可用题目', icon: 'none' })
     }
   } catch (e) {
+    if (destroyed) return
     questionFailed.value = true
     uni.showToast({ title: '获取题目失败，请重试', icon: 'none' })
   } finally {
     questionLoading.value = false
     loadInFlight = false
+    hasLoadedOnce = true
   }
 }
 
@@ -309,6 +384,14 @@ onLoad((options = {}) => {
 })
 
 onMounted(initVoice)
+
+/* v32：卸载时清掉换题入场用的定时器。
+   它是纯 UI 定时器（只摘一个类名），但页面销毁后仍回调会去写一个
+   已经不属于任何视图的 ref —— 无害但没必要留着。 */
+onUnmounted(() => {
+  destroyed = true
+  if (freshTimer) { clearTimeout(freshTimer); freshTimer = null }
+})
 </script>
 
 <style lang="scss" scoped>
@@ -472,6 +555,17 @@ onMounted(initVoice)
   height: 24rpx;
   flex-shrink: 0;
 }
+/* v32：换题进行中让图标转起来。
+ * 原来「换题中…」只剩一行字：icon 被 v-if 直接摘掉，卡片上唯一的"在动"的
+ * 线索消失了 —— 而 AI 出题要 1~3 秒，这段时间里界面是完全静止的。
+ * 静态图 → 旋转，是把"正在取题"讲清楚的最小可靠手段（不依赖网络回包节奏）。
+ * 0.9s/圈 是"转但不急"，与 loading-overlay 的节奏同档。 */
+.q-refresh-icon.spinning {
+  animation: qSpin 0.9s linear infinite;
+}
+@keyframes qSpin {
+  to { transform: rotate(360deg); }
+}
 .q-content {
   font-size: 38rpx;
   font-weight: 800;
@@ -479,6 +573,20 @@ onMounted(initVoice)
   line-height: 1.62;
   display: block;
   letter-spacing: -0.5rpx;
+  /* v32：换题期间压暗，与「换题中…」同步（见模板注释） */
+  transition: opacity $motion-base $ease-out;
+}
+.q-content.stale { opacity: 0.45; }
+
+/* 换题成功后的入场（v32）：只弹一次，类由 JS 摘除。
+   只动 transform、**不动 opacity** —— 卡片里的 .q-content 自己有一条
+   0.45→1 的 opacity 过渡（stale 摘除时跑）。若这里也淡入，两层 opacity
+   会相乘，题面先暗一次再亮一次，读起来像闪帧。
+   所以这里只负责"位置到位"那一半：8rpx 轻推进来。 */
+.question-card-enter { animation: qIn $motion-base $ease-out both; }
+@keyframes qIn {
+  from { transform: translateY(8rpx); }
+  to   { transform: none; }
 }
 
 /* 作答区 */
@@ -539,12 +647,22 @@ onMounted(initVoice)
   letter-spacing: 0;
   z-index: 20;
   box-shadow: $ink-edge, 0 10rpx 24rpx rgba(26, 26, 26, 0.30);
+  /* v32：补按压/禁用过渡 —— 本按钮挂了 hover-class="hover-press"，
+     却没有声明 transition，按下去与回到可用态都是一次瞬切。
+     全站其它主按钮（.btn / .start-btn / .lg-btn）都声明了，只有这里漏。 */
+  transition: opacity $motion-fast $ease-out, transform $motion-fast $ease-out,
+              background-color $motion-fast $ease-out;
 }
-/* 禁用态：降透明会透出底部内容发脏，换"浅填充底+灰字"语言 */
+/* 禁用态：降透明会透出底部内容发脏，换"浅填充底+灰字"语言。
+ * v32：字色 $text-4(#C8C8C8) → $text-3(#888888)。
+ * 这是 App.vue 里 .btn-primary.disabled 在 v24 已经修过的同一个缺陷：
+ * #C8C8C8 on #EBEBEB = 1.4:1，按钮上的字读不出「获取 AI 点评」，
+ * 只读得出一块坏掉的灰。全站主按钮的禁用态应当只有一个配方，
+ * 本页是当时漏改的两处之一（另一处是配置页的开始按钮）。 */
 .submit-btn.disabled {
   background-image: none;
   background: $bg-fill-strong;
-  color: $text-4;
+  color: $text-3;
   box-shadow: none;
 }
 

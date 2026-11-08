@@ -63,10 +63,24 @@ const getDailyQuota = async (userId, now = new Date()) => {
   try {
     used = await getTodayCount(userId, now)
   } catch (e) {
-    /* 统计失败（数据库抖动）不能把用户挡在门外 —— 放行并记日志。
-       宁可偶尔少拦一次，也不要因为一次 count 失败就让全体用户无法开始面试。 */
-    logger.warn(`每日额度统计失败，本轮放行: userId=${userId} ${e.message}`)
-    return { limit: DAILY_INTERVIEW_LIMIT, used: 0, remaining: DAILY_INTERVIEW_LIMIT, resetAt: end }
+    /* 【限流器不允许 fail-open】
+       原实现在 countDocuments 失败时返回 remaining=limit（等于放行），
+       理由是「宁可少拦一次也别把用户挡在门外」。但风险不对等：
+       · 少拦一次的代价是真实的 AI 首题 + 多段 TTS 预合成费用，且 DB 抖动
+         期间可被重复触发，等于这道唯一的防滥用闸门完全失效；
+       · 多拦一次的代价只是一次「稍后再试」。
+       因此统计失败时返回 remaining=0，由 assertDailyQuota 抛 429。
+       注意：这里**不抛异常**，仍返回结构完整的 quota，避免 quota 查询接口
+       （GET /interviews/quota）因为一次 DB 抖动变成 500。 */
+    logger.warn(`每日额度统计失败，本轮保守拒绝: userId=${userId} ${e.message}`)
+    return {
+      limit: DAILY_INTERVIEW_LIMIT,
+      used: 0,
+      remaining: 0,
+      resetAt: end,
+      // 标记降级：调用方/前端可据此把文案从「今日已用完」改成「服务繁忙，请稍后再试」
+      degraded: true
+    }
   }
   const remaining = Math.max(0, DAILY_INTERVIEW_LIMIT - used)
   return { limit: DAILY_INTERVIEW_LIMIT, used, remaining, resetAt: end }
@@ -79,11 +93,17 @@ const getDailyQuota = async (userId, now = new Date()) => {
 const assertDailyQuota = async (userId, now = new Date()) => {
   const quota = await getDailyQuota(userId, now)
   if (quota.remaining <= 0) {
+    /* 额度真的用完 vs 统计接口抖动，是两件完全不同的事，文案必须分开：
+       告诉一个「只用了 2 场」的用户「今日 10 场已用完」会让他反复重试并怀疑数据丢了。 */
+    const degraded = !!quota.degraded
     const err = new Error(
-      `今天的 ${quota.limit} 场免费模拟面试已用完，明天 0 点自动恢复。`
+      degraded
+        ? '服务繁忙，暂时无法开始新的面试，请稍后再试'
+        : `今天的 ${quota.limit} 场免费模拟面试已用完，明天 0 点自动恢复。`
     )
-    err.code = 'DAILY_LIMIT_REACHED'
-    err.statusCode = 429
+    // 降级用独立业务码，前端可据此选择「稍后重试」而非「明天再来」
+    err.code = degraded ? 'QUOTA_CHECK_UNAVAILABLE' : 'DAILY_LIMIT_REACHED'
+    err.statusCode = degraded ? 503 : 429
     err.quota = quota
     throw err
   }

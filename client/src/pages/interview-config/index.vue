@@ -30,7 +30,7 @@
         <text class="cfg-no">02</text>
       </view>
       <view class="position-selector" hover-class="hover-press" @click="toggleExpand">
-        <text :class="['position-text', { placeholder: !form.position_name }]">
+        <text :class="['position-text', { placeholder: !form.position_name, 'just-picked': positionJustPicked }]">
           {{ form.position_name || '请选择岗位' }}
         </text>
         <!-- 展开箭头：v28 由文字字符 › + CSS rotate(90deg) 换成 morph-icon，
@@ -86,6 +86,7 @@
             :class="{ active: form.position_name === pos.name }"
             :style="{ animationDelay: pillDelay(pi) }"
             hover-class="tile-press"
+            hover-start-time="0"
             @click="pickPosition(pos)"
           >
             <text class="tile-name">{{ pos.name }}</text>
@@ -173,9 +174,23 @@
           <text class="cfg-no">05</text>
         </view>
         <view class="stepper">
-          <view class="step-btn" hover-class="hover-press" @click="changeRounds(-1)"><text class="step-btn-glyph">−</text></view>
+          <!-- v32：到达边界时给明确的禁用态。
+               原先 3 轮时再点「−」、15 轮时再点「＋」都是**静默无反应**
+               （changeRounds 里 next 超界就直接 return）—— 用户分不清
+               "点到边了"和"按钮坏了"，只会连点。现在按钮自己变灰。 -->
+          <view
+            class="step-btn"
+            :class="{ disabled: form.total_rounds <= 3 }"
+            :hover-class="form.total_rounds <= 3 ? 'none' : 'hover-press'"
+            @click="changeRounds(-1)"
+          ><text class="step-btn-glyph">−</text></view>
           <text class="step-value">{{ form.total_rounds }}</text>
-          <view class="step-btn" hover-class="hover-press" @click="changeRounds(1)"><text class="step-btn-glyph">＋</text></view>
+          <view
+            class="step-btn"
+            :class="{ disabled: form.total_rounds >= 15 }"
+            :hover-class="form.total_rounds >= 15 ? 'none' : 'hover-press'"
+            @click="changeRounds(1)"
+          ><text class="step-btn-glyph">＋</text></view>
         </view>
       </view>
     </view>
@@ -427,6 +442,29 @@ const pickPosition = (pos) => {
   form.value.position_name = pos.name
   form.value.position_id = pos._id || ''
   expanded.value = false
+  /* v32：选中的确认反馈。
+     原实现在同一 tick 里既写入岗位名、又把 expanded 置 false —— 整个目录面板瞬间
+     消失，而"被点的那一格变黑"（.position-tile.active 的墨材质 + chipPop）
+     **一次都没被人看见**。用户唯一能确认"选上了"的证据，是收起来之后
+     选择器里那行字换了 —— 一次静默的文字替换。
+     这里给那行字补一次短促的强调（0.24s 内收进基座刻度），把"换成了"讲清楚。
+     用定时器而不是 CSS :key 重挂：小程序端 vdom 的 key 行为跨基础库不一致，
+     定时器行为可预期，且卸载时统一清理。 */
+  pulsePicked()
+}
+
+/* 岗位名强调脉冲：加类 → 一个动效周期后移除（类留着会让下次选同一岗位不再触发）。
+   两条定时器串成一条链：先让类**一定被摘掉**（同一 tick 内反复加同一个类不会重播，
+   Vue 会合并），下一帧再加回去，动效才每次都从 0 开始。 */
+const positionJustPicked = ref(false)
+let pickedTimer = null
+const pulsePicked = () => {
+  positionJustPicked.value = false
+  if (pickedTimer) clearTimeout(pickedTimer)
+  pickedTimer = setTimeout(() => {
+    positionJustPicked.value = true
+    pickedTimer = setTimeout(() => { positionJustPicked.value = false }, 380)
+  }, 20)
 }
 
 const startInterview = async () => {
@@ -438,10 +476,14 @@ const startInterview = async () => {
   // 看到「创建面试失败」（文案还误导），不如当场给出登录引导
   const userStore = useUserStore()
   if (!userStore.isLoggedIn) {
+    /* 这一处本来就有「请先登录」弹窗，直接把它当作合规告知载体，
+       避免连弹两个 modal。文案与全站 LOGIN_CONSENT_TEXT 保持一致：
+       明确只使用 openid、不取昵称/头像/手机号。 */
     uni.showModal({
-      title: '请先登录',
-      content: '登录后即可开始模拟面试，并同步你的面试记录与评分报告',
-      confirmText: '去登录',
+      title: '登录说明',
+      content: '登录后会使用你的微信身份标识（openid）创建账号，用于保存面试记录与评分报告。\n\n我们不会获取你的微信昵称、头像、手机号。完整说明见「我的 → 设置 → 隐私政策」。',
+      confirmText: '同意并登录',
+      cancelText: '暂不登录',
       success: (r) => {
         if (!r.confirm) return
         uni.showLoading({ title: '登录中...', mask: true })
@@ -449,7 +491,8 @@ const startInterview = async () => {
           .then(() => { startInterview() })
           .catch(() => uni.showToast({ title: '登录失败，请重试', icon: 'none' }))
           .finally(() => uni.hideLoading())
-      }
+      },
+      fail: () => {}
     })
     return
   }
@@ -629,6 +672,8 @@ onUnmounted(() => {
   destroyed = true
   // 必须解绑：页面销毁后仍监听会在下次进入时重复触发
   uni.$off('positionSelected', onPositionSelected)
+  // 选岗脉冲的定时器同理：页面已销毁还回调会写一个不再存在的 ref
+  if (pickedTimer) { clearTimeout(pickedTimer); pickedTimer = null }
 })
 
 /* ⚠️ 2026-10-12 修复「次日额度不刷新」：
@@ -692,13 +737,12 @@ onShow(() => {
   font-weight: 700;
   color: #1A1A1A;
 }
-/* 栏目编号：mono 小字极淡，期刊栏目感，不与标题抢重量（与首页同源） */
+/* 栏目编号：mono 小字极淡，期刊栏目感，不与标题抢重量（与首页同源）。
+ * v32：改用 uni.scss 的 @mixin mono-index —— 与首页 .section-title-no、
+ * 快速练习 .section-index 同一个配方。此前本页手写 600 字重、缺
+ * font-variant-numeric，与那两处的 700 / tabular-nums 是三份拷贝。 */
 .cfg-no {
-  font-family: $font-mono;
-  font-size: 20rpx;
-  font-weight: 600;
-  color: #C8C8C8;
-  letter-spacing: 1rpx;
+  @include mono-index;
   margin-left: 2rpx;
 }
 /* 必选标记：岗位未选时提醒，选完即消失 */
@@ -775,6 +819,19 @@ onShow(() => {
   color: #C8C8C8;
 }
 
+/* v32：选中岗位后的确认强调。
+   原实现里"点一格 → 面板收起 → 选择器文字换了"是一次静默替换：
+   格子变黑的反馈被随后的收起盖掉了，用户只看到一行字变了。
+   这里让那行字轻推一下（位移 6rpx、0.24s），是"它换了"的落点，
+   而不是装饰性弹跳。 */
+.position-text.just-picked {
+  animation: pickedIn $motion-base $ease-out both;
+}
+@keyframes pickedIn {
+  from { opacity: 0.3; transform: translateY(6rpx); }
+  to   { opacity: 1;   transform: none; }
+}
+
 /* 展开箭头（岗位选择器）。
    v28：由文字字符 › + rotate(90deg) 改为 morph-icon，尺寸不再由 font-size 决定，
    而是 width/height —— 17rpx 是"字符墨迹等高"的实测标定值
@@ -791,6 +848,12 @@ onShow(() => {
   margin-top: 20rpx;
   padding-top: 20rpx;
   border-top: 1rpx dashed #EBEBEB;
+  /* v32：展开面板本身补一次入场。
+     原先只有下方 .position-tile 有 stagger（tileIn），分类分段控件那一整条
+     是**硬闪出来**的 —— 面板一展开，先是灰底分段条"啪"地出现，然后方格
+     才逐个浮上来，两层节奏打架。给容器一个 0.16s 的纯淡入（不位移），
+     让"面板开了"先发生，方格错落跟在其后，成为一层而不是两层。 */
+  animation: fadeIn $motion-fast $ease-out both;
 }
 
 .cat-tabs-wrap {
@@ -817,7 +880,10 @@ onShow(() => {
   padding: 13rpx 32rpx;
   border-radius: $radius-pill;
   background: transparent;
-  font-size: 25rpx;
+  /* v32：25rpx 是全站唯一一处 .cat-tab 专属字号（紧挨的 .type-tab 是 26rpx、
+     全局 .chip 也是 26rpx）。同一屏两种 chip 字号差 1rpx，读起来像没对齐。
+     归到 $font-sm(24rpx)：分类是次级筛选项，比岗位格(26rpx)低一档更合理。 */
+  font-size: $font-sm;
   color: $text-muted;
   /* 缓动换全站 $ease-out（原裸 ease 是第三种曲线） */
   transition: background-color $motion-base $ease-out, color $motion-base $ease-out, box-shadow $motion-base $ease-out;
@@ -887,7 +953,11 @@ onShow(() => {
   border: 1rpx solid $border-glass;
   /* backwards：延迟期间保持首帧（隐形），演完不残留 transform，
      hover 缩放才不会被动画的 fill 覆盖 */
-  animation: tileIn 0.34s cubic-bezier(0.16, 1, 0.3, 1) backwards;
+  /* v32：0.34s + 自定义 cubic-bezier(0.16, 1, 0.3, 1) 是全站唯一一处越界刻度
+     （基座 0.16/0.24/0.36，缓动只认 $ease-out）。方格阵列属于"出现即到位"的
+     批量内容，0.24s 比 0.34s 更干净 —— 78 个格子里最慢的那颗原先要等
+     288ms 延迟 + 340ms 动画。 */
+  animation: tileIn $motion-base $ease-out backwards;
   /* 缓动换 $ease-out；白卡层次只靠 hairline，删掉肉眼不可见的 micro-shadow 噪声 */
   transition: background-color $motion-base $ease-out, border-color $motion-base $ease-out, box-shadow $motion-base $ease-out;
 }
@@ -1064,6 +1134,8 @@ onShow(() => {
   color: #1A1A1A;
   font-weight: 600;
   line-height: 1;
+  /* v32：颜色纳入过渡 —— 否则到达边界那一刻是黑→灰瞬切 */
+  transition: color $motion-fast $ease-out;
 }
 
 .step-value {
@@ -1077,6 +1149,17 @@ onShow(() => {
   font-variant-numeric: tabular-nums;
   letter-spacing: -2rpx;
 }
+
+/* v32：步进器到达边界（3 / 15 轮）时按钮变灰。
+   此前超界点击在 changeRounds 里静默 return —— 按钮外观与可点时完全一样，
+   用户读到的不是"到头了"而是"点了没反应"，于是反复连点。
+   禁用态对齐全局 .btn-primary.disabled 的语言：浅填充回落 + $text-4。
+   （transition 已在下方 .step-btn 里声明，含 background-color，这里不再重复） */
+.step-btn.disabled {
+  background: $bg-fill-strong;
+  opacity: 1;
+}
+.step-btn.disabled .step-btn-glyph { color: $text-4; }
 
 .footer {
   position: fixed;
@@ -1197,12 +1280,17 @@ onShow(() => {
   55%, 100% { transform: rotate(20deg) translateX(760rpx); }
 }
 
-/* 禁用态对齐全局 btn-primary.disabled 语言（浅填充底+灰字，不再叠 opacity 致对比度不足） */
+/* 禁用态对齐全局 btn-primary.disabled 语言（浅填充底+灰字，不再叠 opacity 致对比度不足）。
+ * v32：字色 $text-4(#C8C8C8) → $text-3(#888888)。#C8C8C8 on #EBEBEB 只有 1.4:1，
+ * 而 App.vue 的 .btn-primary.disabled 在 v24 就把这一项改成了 $text-3 并在注释里
+ * 写明理由是「读作界面坏了，而不是还没选岗位」。本页与快速练习页是当时漏改的两处，
+ * 于是同一颗「开始面试」按钮在「未选岗位」和「额度耗尽」两种禁用成因下，
+ * 与首页主按钮的灰不是同一档灰。 */
 .start-btn.disabled {
   background-image: none;
   background: $bg-fill-strong;
   box-shadow: none;
-  color: $text-4;
+  color: $text-3;
   opacity: 1;
 }
 .start-btn.disabled .start-btn-sheen { display: none; }

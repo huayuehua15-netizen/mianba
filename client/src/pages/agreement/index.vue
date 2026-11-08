@@ -1,44 +1,61 @@
 <template>
-  <view class="page">
-    <!-- 自定义导航栏：与全站一致（避让微信胶囊） -->
-    <view class="nav" :style="navBarStyle">
-      <view class="nav-side nav-left" hover-class="hover-press" @click="goBack">
-        <image class="nav-back-icon" :src="ICONS['arrow-left']" mode="aspectFit" />
+  <view class="page" :style="pageStyle">
+    <!-- 固定吸顶导航栏（v33）：滚动时返回键常驻，不再跟内容一起滚走。
+         造型：返回箭头套 64rpx 圆形浅底，成为明确的按钮而不是悬空图标。 -->
+    <view class="pg-nav" :style="navBarStyle">
+      <view class="pg-nav-side pg-nav-left">
+        <view
+          class="pg-nav-back-tile"
+          :class="{ pressed: backPressed }"
+          hover-class="none"
+          @touchstart="backPressed = true"
+          @touchend="backPressed = false"
+          @touchcancel="backPressed = false"
+          @click="goBack"
+        >
+          <image class="pg-nav-back" :src="ICONS['arrow-left']" mode="aspectFit" />
+        </view>
       </view>
-      <view class="nav-center">
-        <text class="nav-title">用户协议</text>
+      <view class="pg-nav-center">
+        <text class="pg-nav-title">用户协议</text>
       </view>
-      <view class="nav-side nav-right"></view>
+      <view class="pg-nav-side pg-nav-right"></view>
+    </view>
+
+    <!-- 占位块：高度 = 状态栏 + 导航内容高 + 底间距。
+         没有它，fixed 的导航栏会盖住正文开头。 -->
+    <view class="pg-nav-hold" :style="navHoldStyle">
+      <view class="pg-nav-hold-inner"></view>
     </view>
 
     <view class="content">
       <!-- 页头 -->
-      <view class="head">
-        <text class="head-title">用户协议</text>
-        <text class="head-meta">最近更新：{{ updatedAt }}</text>
+      <view class="doc-head">
+        <text class="doc-head-title">用户协议</text>
+        <text class="doc-head-meta">最近更新：{{ updatedAt }}</text>
       </view>
 
-      <text class="lead">
+      <text class="doc-lead">
         欢迎使用我的面试小屋。本协议是你与本小程序运营者之间关于使用本产品服务的约定。
         你开始使用本产品即视为已阅读并同意本协议；数据收集与保护规则另见《隐私政策》。
       </text>
 
-      <view class="section" v-for="(sec, i) in sections" :key="i">
-        <text class="sec-num">{{ String(i + 1).padStart(2, '0') }}</text>
-        <text class="sec-title">{{ sec.title }}</text>
-        <view class="sec-body">
-          <text v-for="(p, j) in sec.paras" :key="j" class="para">{{ p }}</text>
-          <view v-if="sec.items" class="item-list">
-            <view v-for="(it, k) in sec.items" :key="k" class="item">
-              <view class="item-dot"></view>
-              <text class="item-text">{{ it }}</text>
+      <view class="doc-section" v-for="(sec, i) in sections" :key="i">
+        <text class="doc-num">{{ String(i + 1).padStart(2, '0') }}</text>
+        <text class="doc-title">{{ sec.title }}</text>
+        <view class="doc-body">
+          <text v-for="(p, j) in sec.paras" :key="j" class="doc-para">{{ p }}</text>
+          <view v-if="sec.items" class="doc-list">
+            <view v-for="(it, k) in sec.items" :key="k" class="doc-item">
+              <view class="doc-dot"></view>
+              <text class="doc-text">{{ it }}</text>
             </view>
           </view>
         </view>
       </view>
 
-      <text class="footnote">本协议适用于「我的面试小屋」微信小程序。若你不同意本协议的任何条款，请停止使用本产品。</text>
-      <view class="safe-bottom"></view>
+      <text class="doc-footnote">本协议适用于「我的面试小屋」微信小程序。若你不同意本协议的任何条款，请停止使用本产品。</text>
+      <view class="page-safe-bottom"></view>
     </view>
   </view>
 </template>
@@ -128,6 +145,8 @@ const goBack = () => {
 
 /* 导航栏几何（与隐私政策页同一套实测逻辑） */
 const navMetrics = ref({ statusBar: 44, capsuleGap: 96 })
+/* 返回键按压态：hover-class 在 fixed 元素上偶发不触发，用 touch 事件自己控。 */
+const backPressed = ref(false)
 const initNavMetrics = () => {
   try {
     const win = typeof uni.getWindowInfo === 'function' ? uni.getWindowInfo() : uni.getSystemInfoSync()
@@ -146,139 +165,33 @@ const navBarStyle = computed(() => ({
   paddingTop: navMetrics.value.statusBar + 'px',
   paddingRight: navMetrics.value.capsuleGap + 'px'
 }))
+/* 占位块与导航栏同高（状态栏 + 88rpx 内容 + 16rpx 底间距）。
+   88/16rpx 换算成 px：750rpx 设计稿 → 1rpx = windowWidth/750 px。
+   这里直接用 rpx 交给 WXSS 渲染更稳，所以只把状态栏高度作为 px 注入。 */
+const navHoldStyle = computed(() => ({
+  paddingTop: navMetrics.value.statusBar + 'px'
+}))
+/* 把状态栏高度写进 CSS 变量，供 .pg-nav-center 让标题在内容区居中 */
+const pageStyle = computed(() => ({
+  '--nav-pad-top': navMetrics.value.statusBar + 'px'
+}))
 /* v30：模块级同步初始化，保证首帧几何就是真值（见 about 页同处注释）。
    原先放 onMounted → 首帧用兜底值 → 整页"跳一下"、转场留错位残影。 */
 initNavMetrics()
 </script>
 
 <style lang="scss" scoped>
+/* ============================================================================
+ * v32：本页原本有约 95 行 CSS，与隐私政策页**逐字相同**（仅注释措辞有别）。
+ * 现全部移入 App.vue 的全局 .pg-nav / .doc-* 系列，两页共用一份实现。
+ *
+ * 这样本页样式块只剩页面骨架本身 —— 也正是「协议页」该有的样子：
+ * 它不应该有任何独有视觉，否则就意味着它和隐私政策页会各自漂移。
+ * ========================================================================== */
 .page {
   min-height: 100vh;
   background: $bg-page;
 }
 
-/* 导航栏（与隐私政策页同款） */
-.nav {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding-left: 0;
-  padding-bottom: $sp-2;
-  background: $bg-page;
-  box-sizing: border-box;
-  position: relative;
-}
-.nav-side {
-  /* v30：热区 64→88rpx（32pt→44pt，微信可点元素建议值）。
-     只放大热区，.nav-back-icon 仍是 44rpx —— 视觉零变化，纯可用性修复。 */
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  padding: 0 $sp-3;
-  box-sizing: border-box;
-  height: 88rpx;
-}
-.nav-left { justify-content: flex-start; padding-left: 0; }
-.nav-right { width: 56rpx; flex-shrink: 0; }
-.nav-back-icon { width: 44rpx; height: 44rpx; display: block; }
-.nav-center {
-  position: absolute;
-  left: 0; right: 0; top: 0; bottom: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  pointer-events: none;
-}
-.nav-title {
-  font-size: 34rpx;
-  font-weight: $weight-heavy;
-  color: $text-1;
-  letter-spacing: -0.5rpx;
-}
-
 .content { padding: $sp-4 $page-padding 0; }
-
-.head { padding: $sp-3 0 $sp-5; }
-.head-title {
-  display: block;
-  font-size: 56rpx;
-  font-weight: $weight-black;
-  color: $text-1;
-  line-height: 1.1;
-  letter-spacing: -2rpx;
-}
-.head-meta {
-  display: block;
-  margin-top: $sp-2;
-  font-size: 24rpx;
-  color: $text-3;
-}
-
-.lead {
-  display: block;
-  font-size: 28rpx;
-  color: $text-2;
-  line-height: 1.8;
-  padding-bottom: $sp-6;
-  border-bottom: 1rpx solid $border-glass;
-}
-
-.section { padding: $sp-6 0 0; }
-.sec-num {
-  display: block;
-  font-size: 22rpx;
-  font-weight: $weight-bold;
-  color: $text-4;
-  font-variant-numeric: tabular-nums;
-  letter-spacing: 1rpx;
-}
-.sec-title {
-  display: block;
-  margin-top: 6rpx;
-  font-size: 34rpx;
-  font-weight: $weight-heavy;
-  color: $text-1;
-  line-height: 1.3;
-  letter-spacing: -0.5rpx;
-}
-.sec-body { margin-top: $sp-3; }
-.para {
-  display: block;
-  font-size: 28rpx;
-  color: $text-2;
-  line-height: 1.85;
-  margin-bottom: $sp-3;
-}
-.para:last-child { margin-bottom: 0; }
-
-.item-list { margin-top: $sp-2; }
-.item {
-  display: flex;
-  align-items: flex-start;
-  margin-bottom: $sp-3;
-}
-.item-dot {
-  width: 10rpx;
-  height: 10rpx;
-  border-radius: 50%;
-  background: $ink;
-  flex-shrink: 0;
-  margin-top: 18rpx;
-  margin-right: $sp-3;
-}
-.item-text {
-  flex: 1;
-  font-size: 28rpx;
-  color: $text-2;
-  line-height: 1.85;
-}
-
-.footnote {
-  display: block;
-  margin-top: $sp-5;
-  font-size: 22rpx;
-  color: $text-3;
-  line-height: 1.7;
-}
-.safe-bottom { height: calc(#{$sp-7} + env(safe-area-inset-bottom)); }
 </style>

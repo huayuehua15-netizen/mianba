@@ -1,14 +1,29 @@
 <template>
-  <view class="page">
-    <!-- 自定义导航栏：图标 + 居中标题（避开微信胶囊） -->
-    <view class="nav" :style="navBarStyle">
-      <view class="nav-side nav-left" hover-class="hover-press" @click="goBack">
-        <image class="nav-back-icon" :src="ICONS['arrow-left']" mode="aspectFit" />
+  <view class="page" :style="pageStyle">
+    <!-- 自定义导航栏：改用全局 .pg-nav（v32 跨页一致性收口，样式在 App.vue） -->
+    <view class="pg-nav" :style="navBarStyle">
+      <view class="pg-nav-side pg-nav-left">
+        <view
+          class="pg-nav-back-tile"
+          :class="{ pressed: backPressed }"
+          hover-class="none"
+          @touchstart="backPressed = true"
+          @touchend="backPressed = false"
+          @touchcancel="backPressed = false"
+          @click="goBack"
+        >
+          <image class="pg-nav-back" :src="ICONS['arrow-left']" mode="aspectFit" />
+        </view>
       </view>
-      <view class="nav-center">
-        <text class="nav-title">帮助与反馈</text>
+      <view class="pg-nav-center">
+        <text class="pg-nav-title">帮助与反馈</text>
       </view>
-      <view class="nav-side nav-right"></view>
+      <view class="pg-nav-side pg-nav-right"></view>
+    </view>
+
+    <!-- 占位块：与 fixed 导航栏等高，避免正文被盖住 -->
+    <view class="pg-nav-hold" :style="navHoldStyle">
+      <view class="pg-nav-hold-inner"></view>
     </view>
 
     <view class="content">
@@ -144,72 +159,51 @@ const navBarStyle = computed(() => ({
   paddingTop: navMetrics.value.statusBar + 'px',
   paddingRight: navMetrics.value.capsuleGap + 'px'
 }))
+/* ===== v33 吸顶导航配套 =====
+ * backPressed：hover-class 在 fixed 元素上偶发不触发，改用 touch 事件自己控按压态。
+ * navHoldStyle：占位块只注入状态栏高度，内容高与底间距由 WXSS 的 rpx 承担。
+ * pageStyle：把状态栏高度写进 CSS 变量，供 .pg-nav-center 让标题在内容区居中。 */
+const backPressed = ref(false)
+const navHoldStyle = computed(() => ({
+  paddingTop: navMetrics.value.statusBar + 'px'
+}))
+const pageStyle = computed(() => ({
+  '--nav-pad-top': navMetrics.value.statusBar + 'px'
+}))
 </script>
 
 <style lang="scss" scoped>
 .page {
   min-height: 100vh;
-  background: #FFFFFF;
-  padding: 0 $page-padding $sp-6;
+  background: $bg-page;
+  padding: 0 $page-padding 0;
   box-sizing: border-box;
 }
 .page::before { display: none; }
 
-/* 导航栏 */
-.nav {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding-left: 0;
-  padding-bottom: 16rpx;
-  background: #FFFFFF;
-  box-sizing: border-box;
-  position: relative;
-}
-.nav-side {
-  /* v30：热区 64→88rpx（32pt→44pt，微信可点元素建议值）。
-     只放大热区，.nav-back-icon 仍是 44rpx —— 视觉零变化，纯可用性修复。 */
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  padding: 0 24rpx;
-  box-sizing: border-box;
-  height: 88rpx;
-}
-.nav-left { justify-content: flex-start; padding-left: 0; }
-.nav-right { width: 56rpx; flex-shrink: 0; }
-.nav-back-icon { width: 44rpx; height: 44rpx; display: block; }
-.nav-center {
-  position: absolute;
-  left: 0; right: 0; top: 0; bottom: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  pointer-events: none;
-}
-.nav-title {
-  font-size: 34rpx;
-  font-weight: 800;
-  color: #1A1A1A;
-  letter-spacing: -0.5rpx;
-}
+/* 导航栏样式已收敛到 App.vue 的 .pg-nav（v32）—— 本页不再重复定义 */
 
-.content { padding: 8rpx 0 calc(48rpx + env(safe-area-inset-bottom)); }
+/* v32：底部安全区改走 $safe-bottom-gap（原为字面量 48rpx + env()，
+   5 个设置类页面里这一页最窄、about 最宽，跳转时会差一截）。
+   留白统一放在 .content 的 padding-bottom，不再依赖页面 .page 的 padding。 */
+.content { padding: $sp-1 0 calc(#{$safe-bottom-gap} + env(safe-area-inset-bottom)); }
 
 /* 页头 */
-.page-head { padding: 16rpx 0 32rpx; }
+.page-head { padding: $sp-2 0 $sp-4; }
 .page-head-title {
   display: block;
-  font-size: 56rpx;
-  font-weight: 900;
-  color: #1A1A1A;
+  /* v32：56rpx/900/-2rpx 与 privacy / agreement 的 .doc-head-title 同值，
+     现改走全局 .doc-head-title 的同一组令牌，避免以后再各自漂移 */
+  font-size: $font-3xl;
+  font-weight: $weight-black;
+  color: $text-1;
   letter-spacing: -2rpx;
   line-height: 1.1;
 }
 .page-head-meta {
   display: block;
-  font-size: 24rpx;
-  color: #888888;
+  font-size: $font-sm;
+  color: $text-3;
   margin-top: 12rpx;
 }
 
@@ -219,14 +213,14 @@ const navBarStyle = computed(() => ({
   border: 1rpx solid $border-glass;
   border-radius: $radius-xl;
   overflow: hidden;
-  margin-bottom: 44rpx;
+  margin-bottom: $sp-6;
 }
 .qa-item {
   transition: opacity $motion-fast $ease-out, transform $motion-fast $ease-out, background-color $motion-fast $ease-out;
   display: flex;
   align-items: center;
   padding: 28rpx;
-  border-bottom: 1rpx solid #EBEBEB;
+  border-bottom: 1rpx solid $border-glass;
   background: transparent;
   width: 100%;
   margin: 0;
@@ -238,7 +232,9 @@ const navBarStyle = computed(() => ({
 .qa-item:first-child { border-radius: $radius-xl $radius-xl 0 0; }
 .qa-item:last-child { border-bottom: none; border-radius: 0 0 $radius-xl $radius-xl; }
 .qa-item::after { border: none; }
-/* 图标块：黑材质托座 + 白色图标，与全站深色点睛语言一致 */
+/* 图标块：黑材质托座 + 白色图标，与全站深色点睛语言一致。
+   v32：渐变与双内亮边改走 $ink-gradient / $ink-edge（同值），
+   此前是本页手抄的一份，与 help/about/profile 三处的黑材质同源却各写一遍。 */
 .qa-icon {
   width: 80rpx;
   height: 80rpx;
@@ -248,15 +244,13 @@ const navBarStyle = computed(() => ({
   justify-content: center;
   margin-right: 20rpx;
   flex-shrink: 0;
-  background: linear-gradient(180deg, #333333 0%, #161616 100%);
-  box-shadow:
-    inset 0 0 0 1rpx rgba(255, 255, 255, 0.13),
-    inset 0 2rpx 0 rgba(255, 255, 255, 0.28);
+  background: $ink-gradient;
+  box-shadow: $ink-edge;
 }
 .qa-icon-img { width: 38rpx; height: 38rpx; }
 .qa-info { flex: 1; display: flex; flex-direction: column; min-width: 0; }
-.qa-title { font-size: 30rpx; font-weight: 700; color: #1A1A1A; }
-.qa-desc { font-size: 22rpx; color: #888888; margin-top: 6rpx; }
+.qa-title { font-size: 30rpx; font-weight: $weight-bold; color: $text-1; }
+.qa-desc { font-size: 22rpx; color: $text-3; margin-top: 6rpx; }
 .qa-arrow { width: 15rpx; height: 15rpx; flex-shrink: 0; }
 
 .faq-group { margin-bottom: 28rpx; }
@@ -265,21 +259,21 @@ const navBarStyle = computed(() => ({
   display: flex;
   align-items: center;
   gap: 14rpx;
-  padding: 0 4rpx 16rpx;
+  padding: 0 4rpx $sp-2;
 }
 .group-index {
   @include mono-index;
 }
 .group-title-text {
-  font-size: 24rpx;
+  font-size: $font-sm;
   font-weight: $weight-bold;
-  color: #1A1A1A;
+  color: $text-1;
   letter-spacing: 1rpx;
 }
 .group-line {
   flex: 1;
   height: 1rpx;
-  background: #EBEBEB;
+  background: $border-glass;
 }
 .faq-list {
   background: $bg-card;
@@ -295,24 +289,24 @@ const navBarStyle = computed(() => ({
 .faq-item:first-child { border-radius: $radius-xl $radius-xl 0 0; }
 .faq-item:last-child { border-bottom: none; border-radius: 0 0 $radius-xl $radius-xl; }
 /* 展开项：整行底色微沉，状态变化可被余光感知 */
-.faq-item.is-open { background: #FAFAFA; }
+.faq-item.is-open { background: $bg-muted; }
 
 .faq-q { display: flex; align-items: center; }
 /* mono 序号：问题列表排成「目录」的质感来源。
    展开时序号变深——「这一条正开着」用最轻的手段提示 */
 .faq-q-index {
   font-family: $font-mono;
-  font-size: 20rpx;
+  font-size: $font-xs;
   font-weight: $weight-bold;
-  color: #C8C8C8;
-  margin-right: 16rpx;
+  color: $text-4;
+  margin-right: $sp-2;
   flex-shrink: 0;
   font-variant-numeric: tabular-nums;
   transition: color $motion-fast $ease-out;
 }
 .faq-item.is-open .faq-q-index { color: $ink; }
 .faq-q-text {
-  font-size: 28rpx;
+  font-size: $font-md;
   color: $ink;
   font-weight: $weight-medium;
   flex: 1;
@@ -336,16 +330,16 @@ const navBarStyle = computed(() => ({
   justify-content: center;
   flex-shrink: 0;
   box-sizing: border-box;
-  transition: background 0.24s $ease-out, border-color 0.24s $ease-out, box-shadow 0.24s $ease-out;
+  transition: background $motion-base $ease-out, border-color $motion-base $ease-out;
 }
 .faq-toggle-icon { width: 24rpx; height: 24rpx; display: block; }
+/* v32：展开态的黑材质改走 $ink-gradient + $ink-edge（同值，与 about/profile 同源；
+   原实现是 hand-copied 的 linear-gradient(180deg,...) + 双内亮边 + 落影 ——
+   全站 8+ 处拷贝已统一为斜向 155°，本页是漏网的一处）。 */
 .faq-toggle.on {
-  background: linear-gradient(180deg, #333333 0%, #161616 100%);
+  background: $ink-gradient;
   border-color: transparent;
-  box-shadow:
-    inset 0 0 0 1rpx rgba(255, 255, 255, 0.13),
-    inset 0 2rpx 0 rgba(255, 255, 255, 0.30),
-    0 3rpx 8rpx rgba(26, 26, 26, 0.20);
+  box-shadow: $ink-edge, 0 3rpx 8rpx rgba(26, 26, 26, 0.20);
 }
 
 /* 答案展开/收起：常驻 DOM，max-height 由内联 style 驱动（见模板注释）。
@@ -370,13 +364,19 @@ const navBarStyle = computed(() => ({
   margin-top: 20rpx;
   margin-left: 36rpx;
   padding-top: 20rpx;
-  border-top: 1rpx solid #EBEBEB;
+  border-top: 1rpx solid $border-glass;
 }
+/* v32：行高 1.8 → $reading-line(1.75)，与隐私政策/协议的正文同一档。
+   可读性区间是 1.6~1.75，1.8 偏松、密集答案会散架。
+   ⚠️ 字号**保持 26rpx 不动**：本页答案比法务页正文低一档是有意的层级差
+   （问题 28rpx → 答案 26rpx 退一档），且 .faq-a-wrap 的 maxHeight
+   是按最长答案 ~7 行 × 26rpx 估的 600rpx，加大会顶到上限。
+   只收敛行高，不改设计意图。 */
 .faq-a-text {
   display: block;
   font-size: 26rpx;
   color: $text-muted;
-  line-height: 1.8;
+  line-height: $reading-line;
 }
 
 </style>

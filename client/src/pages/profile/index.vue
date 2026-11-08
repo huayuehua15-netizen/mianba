@@ -116,7 +116,7 @@
           <text class="grade-badge-text">{{ gradeText }}</text>
         </view>
         <view class="grade-meta">
-          <text class="grade-meta-num">{{ avgScore }}<text class="grade-meta-unit">分</text></text>
+          <text class="grade-meta-num">{{ avgScoreAnim }}<text class="grade-meta-unit">分</text></text>
           <!-- 进度条 = 当前分位，stats 回来后滚到位，给一个「数据加载完成」的反馈 -->
           <view class="grade-bar">
             <view class="grade-bar-fill" :style="{ width: barPct + '%' }"></view>
@@ -126,17 +126,17 @@
 
       <view class="data-stats">
         <view class="stat-item">
-          <text class="stat-num">{{ statsLoadFailed ? '—' : (userStore.stats?.total_interviews || 0) }}</text>
+          <text class="stat-num">{{ statsLoadFailed ? '—' : interviewCountAnim }}</text>
           <text class="stat-label">场面试</text>
         </view>
         <view class="stat-divider"></view>
         <view class="stat-item">
-          <text class="stat-num">{{ statsLoadFailed ? '—' : practiceDuration.num }}</text>
+          <text class="stat-num">{{ statsLoadFailed ? '—' : practiceNumAnim }}</text>
           <text class="stat-label">{{ statsLoadFailed ? '未加载' : practiceDuration.label }}</text>
         </view>
         <view class="stat-divider"></view>
         <view class="stat-item">
-          <text class="stat-num">{{ statsLoadFailed ? '—' : (userStore.stats?.streak_days || 0) }}</text>
+          <text class="stat-num">{{ statsLoadFailed ? '—' : streakCountAnim }}</text>
           <text class="stat-label">连续天数</text>
         </view>
       </view>
@@ -146,7 +146,8 @@
          不再用 3×2 网格——网格把每枚勋章压得很小，且一屏看完没有探索欲。
          横滑展柜让勋章放大到能看清材质，右侧永远露出半枚，是「还能滑」的最强暗示。
          已解锁：黑材质底座 + 白色图标 + 扫光，与解锁仪式里的徽章同款，强调「已赚到」。
-         未解锁：浅灰底座 + 弱化图标，只降明度不做花哨处理。 -->
+         v32：未解锁由「浅灰底座 + 弱化图标」改为「虚线空位 + 可见进度轨」——
+         靠描边虚实与填充有无区分，完全不引入第二种颜色（见卡片内注释）。 -->
     <view class="section anim-in d4" v-if="userStore.isLoggedIn">
       <view class="section-head">
         <view class="section-title-wrap">
@@ -155,7 +156,7 @@
         </view>
         <text class="section-more">{{ unlockedCount }} / {{ allMedals.length }} 解锁</text>
       </view>
-      <text class="medal-hint">{{ nextMedalHint }}</text>
+      <text class="medal-hint" v-if="nextMedalHint">{{ nextMedalHint }}</text>
 
       <scroll-view scroll-x class="medal-scroll" :show-scrollbar="false">
         <view class="medal-track">
@@ -167,6 +168,15 @@
             :class="{ 'medal-locked': !m.unlocked }"
             @click="onMedalTap(m)"
           >
+            <!-- v32：锁定态由「浅灰底盘 + 灰图标」升级为「虚线轨道环 + 可见进度条」。
+                 改之前的两个问题：
+                   ① 未解锁底盘 $track(#F0F0F0) 与卡片底 #FAFAFA 只差 6 个色阶，
+                      真机上几乎融成一整块，看不出"这里本该有个徽章"；
+                   ② 已知进度只有一行 20rpx 的百分比小字，读完仍不知道离达成还有多远。
+                 现在：盘底换成 1rpx 虚线描边 —— 单色体系里唯一可靠的「未完成」语言，
+                 与已解锁的实心黑形成明确的「空 / 实」对照；进度另外用一条 4rpx 墨轨
+                 摆在卡底（纯 view，无 conic-gradient —— 小程序对它的支持不稳）。
+                 已解锁维持原样（黑材质半球 + 扫光），两侧对比反而更强。 -->
             <view class="medal-disc" :class="{ 'medal-disc-on': m.unlocked }">
               <view class="medal-shine" v-if="m.unlocked"></view>
               <image class="medal-img" :src="ICONS[m.unlocked ? `${m.icon}-white` : m.icon]" mode="aspectFit" />
@@ -174,8 +184,15 @@
             <text class="medal-name">{{ m.name }}</text>
             <!-- 锁定态不再只写「未解锁」：有进度的显示百分比，是看得见的目标 -->
             <text class="medal-desc" v-if="m.unlocked">{{ m.desc }}</text>
-            <text class="medal-desc medal-desc-progress" v-else-if="m.progress > 0">{{ Math.round(m.progress * 100) }}%</text>
-            <text class="medal-desc" v-else>未解锁</text>
+            <template v-else>
+              <text class="medal-desc medal-desc-progress" v-if="m.progress > 0">{{ m.progressPct }}%</text>
+              <text class="medal-desc" v-else>未解锁</text>
+              <!-- 进度轨：宽度已由 JS 预算成字符串（displayedMedals 里算好），
+                   模板不做任何运算 —— WXML 表达式能力有限，与全项目做法一致。 -->
+              <view class="medal-progress" v-if="m.progress > 0">
+                <view class="medal-progress-fill" :style="{ width: m.progressPct + '%' }"></view>
+              </view>
+            </template>
           </view>
         </view>
       </scroll-view>
@@ -279,6 +296,16 @@
       cancel-text="取消"
       @confirm="onLogoutConfirm"
     />
+
+    <!-- 登录弹窗（全站统一，含协议勾选）。
+         本页原有的「登录即代表你已阅读并同意」是长期告知；
+         弹窗里的勾选则是建档前的主动确认 —— 两者不冲突，也符合审核要求。 -->
+    <login-modal
+      v-model:visible="loginVisible"
+      :loading="loginLoading"
+      :wx-fingerprint="wxFingerprint"
+      @confirm="onLoginConfirm"
+    />
   </view>
 </template>
 
@@ -286,9 +313,11 @@
 import { ref, computed, onMounted, watch } from 'vue'
 import { onShow, onHide, onBackPress } from '@dcloudio/uni-app'
 import { useUserStore } from '@/store/modules/user'
+import { useCountUp } from '@/composables/useCountUp'
 import ConfirmSheet from '@/components/confirm-sheet/confirm-sheet.vue'
 import { ICONS } from '@/utils/svg-icons'
 import { MEDAL_DEFS, buildMedals } from '@/utils/medals'
+import LoginModal from '@/components/login-modal/login-modal.vue'
 import MedalCeremonyHost from '@/components/medal-ceremony-host/medal-ceremony-host.vue'
 import MedalDetail from '@/components/medal-detail/medal-detail.vue'
 
@@ -437,15 +466,68 @@ const gradeLine = computed(() => {
 /* 进度条从 0 滚到当前分位，给一个「数据加载完成」的反馈。
  * 初始 0，等 stats 回来后再设真值，过渡才有起点。 */
 const barPct = ref(0)
+let barTimer = null
 watch(avgNum, (v) => {
-  setTimeout(() => {
+  // 清旧定时器：快速来回切 tab 时 stats 会连续变化，不清会留下多个待执行的写入
+  if (barTimer) { clearTimeout(barTimer); barTimer = null }
+  barTimer = setTimeout(() => {
     barPct.value = v === null ? 0 : Math.min(100, Math.max(2, Math.round(v)))
+    barTimer = null
   }, 240)
 }, { immediate: true })
 
+/* ===== 数字滚动（v32）=====
+ * 改之前本页是三种数字形态并存：
+ *   · 平均分 46rpx 直接是静态值 —— 一进来就"拍"在那里；
+ *   · 三格统计（场次/时长/连续天数）同样是静态值；
+ *   · 而进度条却从 0 滚到位 —— 同一张卡里，条在动、数字不动，像是没配合上。
+ * 现在统一走 useCountUp，与统计页同一套刻度：时长 900ms / 30fps / 逐项错开 90ms。
+ *
+ * 为什么 fps=32：useCountUp 的注释里记着实测 —— 小程序每次 ref 写入都是一次 setData，
+ * 本页一次挂 4 个数字，60fps 会到 300+ 次/秒，低端安卓上卡片会肉眼可见地抽搐。
+ *
+ * 降级口径不变：statsLoadFailed 时模板直接显示「—」，不经过这两个 ref，
+ * 不会出现「— 在跳」的怪象；平均分为 null（无有效评分）时 target 传 '—'，
+ * useCountUp 对非数字原样透传。
+ */
+const avgScoreAnim = useCountUp(
+  computed(() => (avgNum.value === null ? '—' : avgNum.value)),
+  { duration: 900, decimals: 1, fps: 32, delay: 0 }
+)
+const interviewCountAnim = useCountUp(
+  computed(() => userStore.stats?.total_interviews || 0),
+  { duration: 900, fps: 32, delay: 90 }
+)
+const streakCountAnim = useCountUp(
+  computed(() => userStore.stats?.streak_days || 0),
+  { duration: 900, fps: 32, delay: 180 }
+)
+/* 练习时长：单位会在分钟/小时之间切，小数位跟着单位走（decimals 传函数）。
+ * 接在最后错开，本页 4 个数字共铺开 270ms。 */
+const practiceNumAnim = useCountUp(
+  computed(() => Number(practiceDuration.value.num) || 0),
+  {
+    duration: 900,
+    decimals: () => (practiceDuration.value.label === '小时' && String(practiceDuration.value.num).includes('.') ? 1 : 0),
+    fps: 32,
+    delay: 270
+  }
+)
+
 const unlockedCount = computed(() => allMedals.value.filter(m => m.unlocked).length)
 // v28 勋章扩到 11 枚，横滑展柜不截断——右侧永远露出半枚是「还能滑」的暗示。
-const displayedMedals = computed(() => allMedals.value)
+/* v32：额外预算 progressPct（0-100 整数）。
+ * 为什么不在模板里写 Math.round(m.progress * 100)：
+ *   ① WXML 表达式能力有限，且全项目模板的既定做法是「只取值、不运算」
+ *      （序号/宽度/日期一律在 JS 里算好，见 report 的 dimensionBars）；
+ *   ② 同一个值要在两处出现（百分比文字 + 进度轨宽度），
+ *      算一次分发两处，才不会出现「写 62% 却画 63% 宽」的漂移。 */
+const displayedMedals = computed(() =>
+  allMedals.value.map((m) => ({
+    ...m,
+    progressPct: Math.round((Number(m.progress) || 0) * 100)
+  }))
+)
 /* 下一枚目标：取第一枚未解锁的，给用户一个「再努力一下就到手」的抓手；
  * 全部解锁时换成祝贺文案，勋章墙不留死气。 */
 const nextMedalHint = computed(() => {
@@ -484,22 +566,43 @@ onBackPress(() => {
 
 const onAvatarError = () => { avatarError.value = true }
 
+/* 登录：走全站统一的 <login-modal>（含协议勾选）。
+   本页有两个入口（点 hero、点主按钮），共用同一个弹窗。 */
+const loginVisible = ref(false)
+const loginLoading = ref(false)
+/* 上次微信签发的 openid 指纹，用于弹窗展示"真实微信登录"凭证 */
+const wxFingerprint = ref('')
+try { wxFingerprint.value = uni.getStorageSync('wx_identity_fp') || '' } catch (e) {}
+
+const onLoginConfirm = async () => {
+  if (loginLoading.value) return
+  loginLoading.value = true
+  try {
+    const res = await userStore.wxLogin(true)
+    if (!res || !userStore.isLoggedIn) {
+      uni.showToast({ title: '登录未完成，请重试', icon: 'none' })
+      return
+    }
+    loginVisible.value = false
+    await userStore.fetchStats().catch(() => {})
+  } catch (e) {
+    const msg = e?.message || e?.errMsg || ''
+    uni.showToast({ title: msg && msg.length < 24 ? msg : '登录失败，请检查网络后重试', icon: 'none' })
+  } finally {
+    loginLoading.value = false
+  }
+}
+
 const onHeroTap = () => {
   if (userStore.isLoggedIn) return uni.navigateTo({ url: '/pages/profile-edit/index' })
-  uni.showLoading({ title: '登录中...', mask: true })
-  userStore.wxLogin(true).then(() => userStore.fetchStats()).catch(() => uni.showToast({ title: '登录失败', icon: 'none' })).finally(() => uni.hideLoading())
+  loginVisible.value = true
 }
 
 // 主按钮：文案随登录态切换（「登录」/「开始今日练习」），点击行为也必须跟着切换。
 // 旧实现无论登录与否都跳快速练习页，退出后点「登录」直接跳走，登录流程根本没触发。
 const onMainAction = () => {
   if (userStore.isLoggedIn) return uni.navigateTo({ url: '/pages/quick-practice/index' })
-  uni.showLoading({ title: '登录中...', mask: true })
-  // force=true：清除「已退出登录」标记，重新走微信登录
-  userStore.wxLogin(true)
-    .then(() => userStore.fetchStats())
-    .catch(() => uni.showToast({ title: '登录失败，请重试', icon: 'none' }))
-    .finally(() => uni.hideLoading())
+  loginVisible.value = true
 }
 const onEditTap = () => uni.navigateTo({ url: '/pages/profile-edit/index' })
 // 签名卡是入口而非编辑器：点击直接跳「编辑资料」页。
@@ -960,7 +1063,13 @@ page::before { display: none !important; }
   font-weight: $weight-medium;
   margin-left: 6rpx;
 }
-/* 进度条：当前分位在 0-100 的位置，数据回来后滚到位 */
+/* 进度条：当前分位在 0-100 的位置，数据回来后滚到位。
+ * v32 去掉 90deg 的灰→黑渐变，改实心墨色：
+ *   ① 与统计页 hero-meter-fill 对齐（那边早已明确「数据条转实色，
+ *      单色体系里渐变只留给黑材质卡，数据可视化不在豁免列」）；
+ *   ② 灰起点的渐变会让低分段的条看起来"没填满/发虚"，而它表达的正是真实分位，
+ *      视觉上不该自带一层衰减。
+ *   时长 0.9s 与 barPct 的 240ms 延迟配合：延迟是等页面入场完再动，不是白等。 */
 .grade-bar {
   height: 6rpx;
   border-radius: $radius-pill;
@@ -970,8 +1079,10 @@ page::before { display: none !important; }
 .grade-bar-fill {
   height: 100%;
   border-radius: $radius-pill;
-  background: linear-gradient(90deg, #C8C8C8 0%, #1A1A1A 100%);
-  transition: width 0.9s $ease-smooth;
+  background: $ink;
+  /* v32：0.9s → $motion-slow(0.36s)。与统计页刻度尺、报告页五维条同一条时长 ——
+     "数据生长"是全站同一类动效，不该每页各有一套速度。 */
+  transition: width $motion-slow $ease-smooth;
 }
 .data-stats {
   display: flex;
@@ -1065,19 +1176,27 @@ page::before { display: none !important; }
 }
 /* v23：模板已挂 hover-class="hover-press"，删掉这份 :active 避免双份按压叠加过压 */
 .medal-locked { background: #FAFAFA; }
-/* 徽章盘：未解锁是浅灰平面，已解锁是黑材质半球（渐变 + 受光面 + 落影） */
+/* 徽章盘：未解锁是「虚线空位」（白底 + 虚线描边），已解锁是黑材质半球（实心）。
+ * v32：未解锁底盘由 $track 纯填充改为「白底 + 1rpx 虚线描边」。
+ * 理由见模板注释：$track(#F0F0F0) 压在 #FAFAFA 卡面上只差 6 个色阶，
+ * 真机看不出边界 —— 那不是"克制"，是"没有"。
+ * 这里选白底而不是更浅的灰：锁定卡本身是 #FAFAFA，白盘嵌进去读作「一个空位」，
+ * 与已解锁的实心黑形成最干净的「空 / 实」对照，且仍是零彩色。 */
 .medal-disc {
   position: relative;
   width: 112rpx;
   height: 112rpx;
   border-radius: 50%;
-  background: $track;
+  background: $bg-card;
+  border: 1rpx dashed $ash;
+  box-sizing: border-box;
   display: flex;
   align-items: center;
   justify-content: center;
 }
 .medal-disc-on {
   background-image: $ink-gradient;
+  border: none;      /* 已解锁是实心实体，不该还留着"空位"的虚线圈 */
   box-shadow: $ink-edge, 0 10rpx 22rpx rgba(26, 26, 26, 0.24);
 }
 .medal-img { width: 52rpx; height: 52rpx; }
@@ -1114,8 +1233,40 @@ page::before { display: none !important; }
 }
 /* v29：锁定态描述原为 $text-4(#C8C8C8)，白底上仅 1.67:1、20rpx≈10px ——
    等于完全不可读，而"未解锁"的原因恰恰是用户最需要读到的那句话。
-   提到 $text-3(3.54:1)：仍读得出"次要"，但不再是装饰。 */
+   提到 $text-3(3.54:1)：仍读得出"次要"，但不再是装饰。
+   v32：带进度的百分比进一步提到 22rpx / $text-2 —— 它是"目标还差多少"的
+   唯一读数，与旁边那句"未解锁"不是同一个信息等级，不该同一号字同一种灰。 */
 .medal-locked .medal-desc { color: $text-3; }
+.medal-desc-progress {
+  font-size: 22rpx;
+  font-weight: $weight-bold;
+  color: $text-2;
+  font-variant-numeric: tabular-nums;
+}
+/* 进度轨：卡底一条 4rpx 墨轨，把「快到了」变成看得见的长度。
+ * 纯 view 实现（不用 conic-gradient / canvas / SVG）：
+ * 小程序端对 conic 支持不稳，而圆环方案的降级态会很难看；
+ * 一条横轨道在任何机型上都渲染一致，且与统计页的刻度尺同语言。 */
+.medal-progress {
+  width: 100%;
+  height: 4rpx;
+  margin-top: 2rpx;
+  border-radius: $radius-pill;
+  background: $track;
+  overflow: hidden;
+}
+.medal-progress-fill {
+  height: 100%;
+  border-radius: $radius-pill;
+  background: $ink;
+  /* 入场：从 0 长到真实进度（0.36s = $motion-slow，全站动效刻度上限，不自造长时长） */
+  transform-origin: left center;
+  animation: medalGrow 0.36s $ease-out both;
+}
+@keyframes medalGrow {
+  from { transform: scaleX(0); }
+  to   { transform: scaleX(1); }
+}
 
 /* ===== 主按钮 =====
  * 纯黑实底 + 顶部内亮边（受光面）+ 大落影，比一块扁平黑色多出「切削感」。 */
@@ -1248,6 +1399,10 @@ page::before { display: none !important; }
   letter-spacing: 2rpx;
 }
 
-/* 底部留白 + 安全区：全面屏底部不被 tabBar 压住 */
-.spacer-bottom { height: calc(40rpx + env(safe-area-inset-bottom)); }
+/* 底部留白 + 安全区：全面屏底部不被 tabBar 压住。
+ * v32：40rpx → $safe-bottom-gap(112rpx)。
+ * 「我的」是 tabBar 页里内容最靠下的一页（品牌落款之后紧接着就是空白），
+ * 40rpx 收尾在 iPhone 上会与 Home 条几乎贴住；改用基座刚收敛的统一刻度，
+ * 与 settings/help/about 等页的底部留白对齐，不再各页一套数字。 */
+.spacer-bottom { height: calc(#{$safe-bottom-gap} + env(safe-area-inset-bottom)); }
 </style>

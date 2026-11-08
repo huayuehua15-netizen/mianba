@@ -174,14 +174,32 @@ const t = (name, pass, detail) => results.push({ name, pass, detail })
     /176rpx/.test(q) && !/calc\(180rpx/.test(q), '已收口')
 }
 
-/* ---- 8d. v30 返回键热区 7 页统一 88rpx ---- */
+/* ---- 8d. 返回键热区统一 88rpx(44pt) ----
+ * v32 后 5 个设置类页面（help/about/agreement/privacy/settings）的导航栏
+ * 已从「每页各写一份 .nav-side」收口为全局 .pg-nav-side（定义在 app.wxss），
+ * 页面 wxss 里不再有 .nav-side。旧断言只扫页面 wxss 且只认 .nav-side，
+ * 于是收口后必然假红灯 —— 判据必须同时接受两种形态：
+ *   ① 页面自带 .nav-side{height:88rpx}（未迁移的 profile-edit / interview 等）
+ *   ② 全局 app.wxss 里 .pg-nav-side{height:88rpx}（已迁移的页面）
+ * 无论哪种，最终生效的热区都必须是 88rpx，这才是不该退化的事实。 */
 {
   const pages = ['help', 'about', 'agreement', 'privacy', 'profile-edit', 'settings', 'interview']
+  const appCss = read('app.wxss') || ''
+  const globalOk = /\.pg-nav-side\{[^}]*height:88rpx/.test(appCss)
   const bad = pages.filter((p) => {
     const c = read(`pages/${p}/index.wxss`) || ''
-    return !/\.nav-side\.data-v-[a-z0-9]+\{[^}]*height:88rpx/.test(c)
+    const pageSide = /\.nav-side\.data-v-[a-z0-9]+\{[^}]*height:88rpx/.test(c)
+    const pagePgNav = /\.pg-nav-side\{[^}]*height:88rpx/.test(c)
+    // 页面自己带了合格热区，或用了全局 .pg-nav-side 且全局定义合格 → 通过
+    if (pageSide || pagePgNav) return false
+    if (globalOk) {
+      // 确认该页确实引用了全局导航栏类（而不是碰巧没有 .nav-side）
+      const wxml = read(`pages/${p}/index.wxml`) || ''
+      if (/pg-nav-side/.test(wxml)) return false
+    }
+    return true
   })
-  t('7 个二级页返回键热区统一 88rpx(44pt)', bad.length === 0,
+  t('返回键热区统一 88rpx(44pt)（页面 .nav-side 或全局 .pg-nav-side）', bad.length === 0,
     bad.length ? `仍非 88rpx: ${bad.join(',')}` : '全部一致')
 }
 

@@ -59,7 +59,15 @@ const formatTime = (d) => formatDate(d)
 
 .position {
   font-family: $font-display;
-  font-size: 30rpx;
+  /* v32：30 → 32rpx，与历史页 .record-pos 对齐。
+     这两处是「同一张面试记录卡」在首页与历史页的两个实现（历史页那份是
+     页面内联的，未抽组件），文案结构完全相同：岗位名 + 元信息 + 右侧分数徽章。
+     此前只有岗位名字号差 2rpx（30 vs 32），从首页「最近面试」点「查看全部」
+     跳历史页时，同一条记录的标题会肉眼缩一档。逐字对照过两处：
+     字号、字重(700)、行高(1.3)、字距(-0.5rpx)、省略方式全部一致，
+     差异仅此一项，故只改这一条，不引入新的共用变量（两处仍各自持有一份样式，
+     历史页那份属 pages/* 归属他人，见 docs/ui-polish-system.md「归属他人」）。 */
+  font-size: 32rpx;
   font-weight: 700;
   color: $text-1;
   line-height: 1.3;
@@ -90,10 +98,12 @@ const formatTime = (d) => formatDate(d)
   font-variant-numeric: tabular-nums;
 }
 .grade-badge {
-  width: 38rpx;
-  height: 38rpx;
-  /* 圆角收进刻度（11 是野生值） */
-  border-radius: 12rpx;
+  width: $grade-badge-size;
+  height: $grade-badge-size;
+  /* 圆角收进刻度（11 是野生值）→ v32 抽为 $radius-badge：
+     index / history / history-detail / custom-questions 五处同值 12rpx，
+     抽成变量防止再漂。 */
+  border-radius: $radius-badge;
   background: $ink;
   display: flex;
   align-items: center;

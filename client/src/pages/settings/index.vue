@@ -6,16 +6,34 @@
        故写在页面里，用 style 绑定切换而非 v-if。 -->
   <page-meta :page-style="sheetLockStyle" />
 
-  <view class="page">
-    <!-- 自定义导航栏 -->
-    <view class="nav" :style="navBarStyle">
-      <view class="nav-side nav-left" hover-class="hover-press" @click="goBack">
-        <image class="nav-back-icon" :src="ICONS['arrow-left']" mode="aspectFit" />
+  <view class="page" :style="pageStyle">
+    <!-- 自定义导航栏：改用全局 .pg-nav（v32 跨页一致性收口）。
+         收敛前这 8 行 CSS 在本页与 about/help/privacy/agreement 各写一遍，
+         值互有出入（其中两页还漏了左右留白）。样式已移入 App.vue，
+         本页的 navBarStyle（状态栏高度 + 胶囊宽度）保持原样、仍由 :style 注入。 -->
+    <view class="pg-nav" :style="navBarStyle">
+      <view class="pg-nav-side pg-nav-left">
+        <view
+          class="pg-nav-back-tile"
+          :class="{ pressed: backPressed }"
+          hover-class="none"
+          @touchstart="backPressed = true"
+          @touchend="backPressed = false"
+          @touchcancel="backPressed = false"
+          @click="goBack"
+        >
+          <image class="pg-nav-back" :src="ICONS['arrow-left']" mode="aspectFit" />
+        </view>
       </view>
-      <view class="nav-center">
-        <text class="nav-title">设置</text>
+      <view class="pg-nav-center">
+        <text class="pg-nav-title">设置</text>
       </view>
-      <view class="nav-side nav-right"></view>
+      <view class="pg-nav-side pg-nav-right"></view>
+    </view>
+
+    <!-- 占位块：与 fixed 导航栏等高，避免正文被盖住 -->
+    <view class="pg-nav-hold" :style="navHoldStyle">
+      <view class="pg-nav-hold-inner"></view>
     </view>
 
     <view class="content">
@@ -229,7 +247,6 @@
           <image class="logout-icon" :src="ICONS['log-out']" mode="aspectFit" />
           <text class="logout-text">退出登录</text>
         </view>
-        <view class="footer-space"></view>
       </template>
     </view>
 
@@ -241,6 +258,8 @@
       :items="accountItems"
       check-label="我已了解：账号删除后无法找回"
       confirm-text="确认注销"
+      :busy="deletingAccount"
+      loading-text="正在注销…"
       @confirm="onAccountDeleteConfirm"
     />
 
@@ -252,6 +271,8 @@
       :items="clearItems"
       check-label="我已了解：数据删除后无法恢复"
       confirm-text="确认清空"
+      :busy="clearingData"
+      loading-text="删除中…"
       @confirm="onClearMyDataConfirm"
     />
 
@@ -534,11 +555,21 @@ const clearItems = [
 ]
 const onClearMyData = () => { clearSheetVisible.value = true }
 
+/* v32：请求期间的反馈从原生 uni.showLoading 换成 confirm-sheet 自带的 busy 态。
+ * 为什么换：
+ *   ① 原生 showLoading 是居中小胶囊，浮在一个自己刚打开的底部抽屉之上 ——
+ *      同一个动作出现两层弹层，层级关系读不出来；
+ *   ② 它会盖住抽屉，而抽屉的「确认清空」键正是用户刚点的那个位置，
+ *      视觉上等于「按钮被抢走又还回来」；
+ *   ③ 本项目的加载语言是 loading-overlay（IP + 三点），原生小胶囊是第三套。
+ * 换成 busy 之后：确认键原地变成「删除中… + 旋转点」，卡片不动、层级不乱。 */
+const clearingData = ref(false)
+
 const onClearMyDataConfirm = async () => {
+  if (clearingData.value) return      // 与 confirm-sheet 的 busy 拦截构成双保险
+  clearingData.value = true
   try {
-    uni.showLoading({ title: '删除中...', mask: true })
     await clearMyData()
-    uni.hideLoading()
     clearSheetVisible.value = false
     /* P3 修复（2026-10-11，实测确认）：服务端在清空数据后会 `$inc: { tokenVersion: 1 }`，
        让该用户**全部历史 token 立即失效**（隐私设计，见 userController.js:557-560）。
@@ -560,8 +591,9 @@ const onClearMyDataConfirm = async () => {
       uni.showToast({ title: '数据已清除，请重新登录', icon: 'none' })
     }
   } catch (e) {
-    uni.hideLoading()
     uni.showToast({ title: e.message || '操作失败', icon: 'none' })
+  } finally {
+    clearingData.value = false
   }
 }
 
@@ -583,15 +615,14 @@ const onAccountDeleteConfirm = async () => {
   if (deletingAccount.value) return
   deletingAccount.value = true
   try {
-    uni.showLoading({ title: '正在注销…', mask: true })
+    // v32：不在这里 uni.showLoading —— confirm-sheet 的 busy 态已在确认键上
+    // 给出「正在注销… + 旋转点」，再叠一个原生胶囊就是第三层弹层（同清空数据处的说明）
     await deleteAccount()
-    uni.hideLoading()
     accountSheetVisible.value = false
     userStore.accountDeleted()
     uni.showToast({ title: '账号已注销', icon: 'none' })
     setTimeout(() => uni.reLaunch({ url: '/pages/index/index' }), 600)
   } catch (e) {
-    uni.hideLoading()
     uni.showToast({ title: e.message || '注销失败，请稍后重试', icon: 'none' })
   } finally {
     deletingAccount.value = false
@@ -672,91 +703,70 @@ onMounted(() => {
    面试页的注释早写明这条规则，这里与它对齐。
    注意：onShow 里若需要重测（旋转屏/分屏）仍可再调一次，本函数可复用。 */
 initNavMetrics()
+
+/* ===== v33 吸顶导航配套 =====
+ * backPressed：hover-class 在 fixed 元素上偶发不触发，改用 touch 事件自己控按压态。
+ * navHoldStyle：占位块只注入状态栏高度，内容高与底间距由 WXSS 的 rpx 承担。
+ * pageStyle：把状态栏高度写进 CSS 变量，供 .pg-nav-center 让标题在内容区居中。 */
+const backPressed = ref(false)
+const navHoldStyle = computed(() => ({
+  paddingTop: navMetrics.value.statusBar + 'px'
+}))
+const pageStyle = computed(() => ({
+  '--nav-pad-top': navMetrics.value.statusBar + 'px'
+}))
 </script>
 
 <style lang="scss" scoped>
 .page {
   min-height: 100vh;
-  background: #FFFFFF;
-  padding: 0 48rpx calc(48rpx + env(safe-area-inset-bottom));
+  background: $bg-page;
+  padding: 0 $page-padding calc(#{$safe-bottom-gap} + env(safe-area-inset-bottom));
   box-sizing: border-box;
 }
 .page::before { display: none; }
 
-/* 导航栏 */
-.nav {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding-left: 0;
-  padding-bottom: 16rpx;
-  background: #FFFFFF;
-  box-sizing: border-box;
-  position: relative;
-}
-.nav-side {
-  /* v30：热区 64→88rpx（32pt→44pt，微信可点元素建议值）。
-     只放大热区，.nav-back-icon 仍是 44rpx —— 视觉零变化，纯可用性修复。 */
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  padding: 0 24rpx;
-  box-sizing: border-box;
-  height: 88rpx;
-}
-.nav-left { justify-content: flex-start; padding-left: 0; }
-.nav-right { width: 56rpx; flex-shrink: 0; }
-.nav-back-icon { width: 44rpx; height: 44rpx; display: block; }
-.nav-center {
-  position: absolute;
-  left: 0; right: 0; top: 0; bottom: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  pointer-events: none;
-}
-.nav-title {
-  font-size: 34rpx;
-  font-weight: 800;
-  color: #1A1A1A;
-  letter-spacing: -0.5rpx;
-}
+/* 导航栏样式已收敛到 App.vue 的 .pg-nav（v32）——
+   本页不再重复定义，见模板顶部注释。 */
 
-.content { padding: 8rpx 0 48rpx; }
+/* v32：底部留白**只在 .page 上给一次**（$safe-bottom-gap + env()）。
+   原先三处叠加：.page 48+safe、.content 48、.footer-space 48 = 144rpx，
+   是 5 个设置类页面里最宽的一个。现统一 112rpx，故 .content 不再补底部内边距。 */
+.content { padding: $sp-1 0 0; }
 
 /* 加载骨架 */
 .skeleton-wrap { padding-top: 8rpx; }
-.sk-group { margin-bottom: 40rpx; }
-.sk-title { width: 160rpx; height: 22rpx; background: #EBEBEB; border-radius: $radius-xs; margin: 0 0 16rpx; }
+.sk-group { margin-bottom: $sp-5; }
+.sk-title { width: 160rpx; height: 22rpx; background: $bg-fill-strong; border-radius: $radius-xs; margin: 0 0 $sp-2; }
 .sk-card { background: $bg-card; border: 1rpx solid $border-glass;
-  border-radius: $radius-xl; padding: 8rpx $sp-4; }
+  border-radius: $radius-xl; padding: $sp-1 $sp-4; }
 .sk-row { height: 40rpx; background: $bg-fill; border-radius: $radius-xs; margin: 20rpx 0; }
 
 /* ===== 分组：编辑式眉标 =====
    分组标题不用「纯灰小字」，而是编号 + 名称 + 一条通栏细线，
    像「刊物栏目目录」——设置项再多也是一份被排过版的目录。 */
-.menu-group { margin-bottom: 40rpx; }
+.menu-group { margin-bottom: $sp-5; }
 .group-title {
   display: flex;
   align-items: center;
   gap: 14rpx;
-  padding: 0 4rpx 16rpx;
+  padding: 0 4rpx $sp-2;
 }
 /* 编号：mono 字体 + 极浅黑，是高级排版物目录页的标志（v29 收进全站 @mixin mono-index） */
 .group-index {
   @include mono-index;
 }
 .group-title-text {
-  font-size: 24rpx;
+  font-size: $font-sm;
   font-weight: $weight-bold;
-  color: #1A1A1A;
+  color: $text-1;
   letter-spacing: 1rpx;
 }
 /* 标题右侧的延伸线：把标题和卡片串成一条目视线 */
 .group-line {
   flex: 1;
   height: 1rpx;
-  background: #EBEBEB;
+  background: $border-glass;
 }
 
 .menu-list {
@@ -770,7 +780,7 @@ initNavMetrics()
   display: flex;
   align-items: center;
   padding: 28rpx;
-  border-bottom: 1rpx solid #EBEBEB;
+  border-bottom: 1rpx solid $border-glass;
 }
 .menu-item:last-child { border-bottom: none; }
 /* v31：删掉 .menu-item:active —— 微信小程序 WXSS **不支持 :active 伪类**，
@@ -786,7 +796,7 @@ initNavMetrics()
   width: 64rpx;
   height: 64rpx;
   border-radius: $radius-md;
-  background: #F5F5F5;
+  background: $bg-fill;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -798,15 +808,17 @@ initNavMetrics()
   height: 32rpx;
 }
 .menu-text-wrap { flex: 1; display: flex; flex-direction: column; min-width: 0; }
-.menu-text { font-size: 28rpx; color: #1A1A1A; font-weight: 500; }
-.menu-text.danger { color: #1A1A1A; font-weight: 700; }
-.menu-desc { font-size: 22rpx; color: #888888; margin-top: 6rpx; line-height: 1.4; }
-.menu-extra-text { font-size: 24rpx; color: #888888; flex-shrink: 0; }
+.menu-text { font-size: $font-md; color: $text-1; font-weight: $weight-medium; }
+.menu-text.danger { color: $text-1; font-weight: $weight-bold; }
+.menu-desc { font-size: 22rpx; color: $text-3; margin-top: 6rpx; line-height: 1.4; }
+.menu-extra-text { font-size: $font-sm; color: $text-3; flex-shrink: 0; }
 .menu-arrow { width: 15rpx; height: 15rpx; flex-shrink: 0; }
 
-/* 危险项：图标块染一层极浅暖灰底 + 红色图标，是「请留意」的克制暗示。
-   不用红色文字或红边框——太重会显得像误触警告。 */
-.danger-item .row-icon { background: #FBEFEE; }
+/* 危险项：图标块染一层极浅暖灰底，是「请留意」的克制暗示。
+   不用红色文字或红边框——太重会显得像误触警告。
+   v32：底色改走 $danger-soft（同值 #FBEFEE），与 confirm-sheet 的
+   危险语义同源；此前是裸字面量，另三处 danger-soft 走变量。 */
+.danger-item .row-icon { background: $danger-soft; }
 .danger-item .row-icon-img { filter: none; }
 
 /* 字号选择 */
@@ -818,22 +830,22 @@ initNavMetrics()
   align-items: center;
   padding: 22rpx 0;
   border-radius: $radius-md;
-  background: #FFFFFF;
-  border: 1rpx solid #EBEBEB;
+  background: $bg-card;
+  border: 1rpx solid $border-glass;
 }
-.font-option.active { background: #1A1A1A; border-color: #1A1A1A; }
+.font-option.active { background: $ink; border-color: $ink; }
 .font-option.active .font-option-text,
 .font-option.active .font-option-label { color: #FFFFFF; }
-.font-option-text { color: #1A1A1A; font-weight: 600; line-height: 1.2; }
+.font-option-text { color: $text-1; font-weight: $weight-semibold; line-height: 1.2; }
 .sample-small { font-size: 26rpx; }
-.sample-medium { font-size: 32rpx; }
-.sample-large { font-size: 40rpx; }
-.font-option-label { font-size: 22rpx; color: #888888; margin-top: 6rpx; }
+.sample-medium { font-size: $font-lg; }
+.sample-large { font-size: $font-xl; }
+.font-option-label { font-size: 22rpx; color: $text-3; margin-top: 6rpx; }
 
 /* 退出登录卡片 */
 .logout-card {
   transition: opacity $motion-fast $ease-out, transform $motion-fast $ease-out, background-color $motion-fast $ease-out;
-  margin-top: 32rpx;
+  margin-top: $sp-4;
   height: 96rpx;
   border-radius: $radius-xl;
   background: $bg-card;
@@ -841,15 +853,17 @@ initNavMetrics()
   align-items: center;
   justify-content: center;
   gap: 16rpx;
-  border: 1rpx solid #EBEBEB;
+  border: 1rpx solid $border-glass;
 }
 /* v31：同 .menu-item —— :active 在小程序不生效，已改挂 hover-class="hover-press" */
 .logout-icon { width: 36rpx; height: 36rpx; }
 .logout-text {
-  font-size: 28rpx;
-  color: #1A1A1A;
-  font-weight: 500;
+  font-size: $font-md;
+  color: $text-1;
+  font-weight: $weight-medium;
 }
 
-.footer-space { height: 48rpx; }
+/* v32：页脚留白交给 .page 的 padding-bottom（含 $safe-bottom-gap + env()），
+   原先这里再叠一个 48rpx 的 .footer-space，等于底部安全区算了两次。 */
+
 </style>

@@ -126,8 +126,12 @@ const request = (options) => {
             ? res.data.message
             : ''
           if (isGatewayError) {
+            /* 优先用服务端文案：QUOTA_CHECK_UNAVAILABLE / TTS 过载降级等
+               503 都带了具体的「请稍后再试」原因，笼统的「服务暂时不可用」
+               会把可操作的提示覆盖掉（历史问题：报告生成中的真实原因被吞）。
+               没有 message 时才回落到通用网关文案。 */
             uni.showToast({
-              title: '服务暂时不可用，请稍后重试',
+              title: serverMsg || '服务暂时不可用，请稍后重试',
               icon: 'none',
               duration: 2500
             })
@@ -154,6 +158,7 @@ const request = (options) => {
           }
           reject(Object.assign({}, res.data, {
             statusCode: res.statusCode,
+            // 与上面的 toast 同源：服务端有文案就透传，别用通用文案覆盖掉
             message: serverMsg || (res.statusCode >= 500 ? '服务暂时不可用，请稍后重试' : '请求失败，请重试')
           }))
         }

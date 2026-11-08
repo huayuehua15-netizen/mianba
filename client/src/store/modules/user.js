@@ -10,6 +10,33 @@ let loginPromise = null
 const LOGGED_OUT_KEY = 'mianba_logged_out'
 const isLoggedOutMarked = () => uni.getStorageSync(LOGGED_OUT_KEY) === '1'
 
+/* 「已授权建立账号」标记（2026-11-07 合规改造）
+ * ------------------------------------------------------------------
+ * 背景：旧实现在 App.vue onLaunch 里直接 wxLogin() —— 用户一打开小程序、
+ *   什么都没点，uni.login() 就拿到 code，后端 code2session 换 openid 并建档、
+ *   签发 JWT。等价于「未征得同意先建立用户身份标识」，是微信隐私规范与
+ *   代码审核重点看的项；用户侧也表现为「点登录只是转个圈就好了」，
+ *   因为账号其实早就建好了。
+ *
+ * 规则：
+ *   · 未写过本标记 → wxLogin(false) 一律不发起登录（返回 null），只展示登录入口；
+ *   · 用户显式点「微信一键登录」→ wxLogin(true)，登录成功后写入本标记；
+ *   · 之后 token 过期/401 自愈仍可静默重登（用户已授权过，无需再问一次）；
+ *   · logout() 清除本标记，回到「需要显式授权」状态。
+ *
+ * 为什么不用「token 是否存在」代替：token 会过期/被清，用它判断会把
+ *   老用户的每次冷启动都变成重新授权；本标记是账号级、跨会话持久的。 */
+const ACCOUNT_AUTHORIZED_KEY = 'mianba_account_authorized'
+export const isAccountAuthorized = () => {
+  try { return uni.getStorageSync(ACCOUNT_AUTHORIZED_KEY) === '1' } catch (e) { return false }
+}
+const markAccountAuthorized = () => {
+  try { uni.setStorageSync(ACCOUNT_AUTHORIZED_KEY, '1') } catch (e) { /* 存储异常忽略 */ }
+}
+const clearAccountAuthorized = () => {
+  try { uni.removeStorageSync(ACCOUNT_AUTHORIZED_KEY) } catch (e) { /* 忽略 */ }
+}
+
 // 账号级本地数据：换账号/退出/注销时必须清理，
 // 否则新账号会看到上一账号的面试进度、勋章已读标记与自定义题目
 const ACCOUNT_KEYS = ['interview_progress', 'medalSeen', 'current_custom_questions', 'custom_questions', 'lastTtsVoice', 'quick_position']
@@ -42,11 +69,14 @@ export const useUserStore = defineStore('user', {
     },
 
     // 微信登录（真机/开发者工具：wx.login 拿 code → 后端换 openid → 拿 JWT）
-    // force=true 表示「用户显式操作登录」：清除退出标记，重新走登录流程
+    // force=true 表示「用户显式点击了登录入口」：这是唯一允许首次建档的路径
     async wxLogin(force = false) {
       if (this.token) return { token: this.token, user: this.userInfo }
       if (loginPromise) return loginPromise
 
+      /* 未授权过的新用户：未经用户主动触发，绝不发起 wx.login / 建档。
+         force=true 是各页「微信一键登录」按钮传入的，代表用户已明确同意。 */
+      if (!force && !isAccountAuthorized()) return null
       // 用户手动退出后：未显式操作前，不再无感自动登录（force 由登录按钮/取消退出跳转触发）
       if (!force && isLoggedOutMarked()) return null
 
@@ -90,7 +120,16 @@ export const useUserStore = defineStore('user', {
             this.userInfo = res.user
             uni.setStorageSync('token', res.token)
             uni.setStorageSync('userInfo', res.user)
+            /* 微信身份指纹（v6）：后端把 openid 脱敏成 "ornl****Ti38" 下发，
+               用于登录弹窗展示「上次登录凭证」，让用户确信走的是微信官方接口
+               而不是前端 mock。只存脱敏串，不存完整 openid。
+               首次登录/老版本后端没有该字段时忽略即可。 */
+            try {
+              const fp = res.wx_identity && res.wx_identity.fingerprint
+              if (fp) uni.setStorageSync('wx_identity_fp', fp)
+            } catch (e) { /* 存储异常不影响登录 */ }
             uni.removeStorageSync(LOGGED_OUT_KEY) // 登录成功即清除「已退出」标记
+            markAccountAuthorized()               // 此后 401 可静默重登（用户已授权过）
             return res
           } catch (err) {
             lastErr = err
@@ -185,13 +224,18 @@ export const useUserStore = defineStore('user', {
       purgeAccountKeys()
       // 标记退出：本次会话内（App 未冷启动）不再无感自动登录，除非用户显式登录
       uni.setStorageSync(LOGGED_OUT_KEY, '1')
+      /* 退出即回到「需要用户重新显式授权」状态：下次冷启动不再静默建档，
+         必须再点一次「微信一键登录」。这是隐私合规的关键一环。 */
+      clearAccountAuthorized()
     },
 
-    // 注销账号成功后调用：清登录态与账号级本地数据，但不写「已退出」标记——
-    // 服务端账号已删除，下次冷启动会以新账号自动登录（openid 相同、数据全新）
+    // 注销账号成功后调用：清登录态与账号级本地数据。
+    // 账号已不存在 → 授权标记一并清除，下次要重新点「微信一键登录」建档
+    //（旧注释写「下次冷启动自动登录」是静默登录时代的语义，现已不适用）。
     accountDeleted() {
       this.clearSession()
       purgeAccountKeys()
+      clearAccountAuthorized()
     }
   }
 })

@@ -1,14 +1,29 @@
 <template>
-  <view class="page">
-    <!-- 导航栏 -->
-    <view class="nav" :style="navBarStyle">
-      <view class="nav-side nav-left" hover-class="hover-press" @click="goBack">
-        <image class="nav-back-icon" :src="ICONS['arrow-left']" mode="aspectFit" />
+  <view class="page" :style="pageStyle">
+    <!-- 导航栏：改用全局 .pg-nav（v32 跨页一致性收口，样式在 App.vue） -->
+    <view class="pg-nav" :style="navBarStyle">
+      <view class="pg-nav-side pg-nav-left">
+        <view
+          class="pg-nav-back-tile"
+          :class="{ pressed: backPressed }"
+          hover-class="none"
+          @touchstart="backPressed = true"
+          @touchend="backPressed = false"
+          @touchcancel="backPressed = false"
+          @click="goBack"
+        >
+          <image class="pg-nav-back" :src="ICONS['arrow-left']" mode="aspectFit" />
+        </view>
       </view>
-      <view class="nav-center">
-        <text class="nav-title">关于小程序</text>
+      <view class="pg-nav-center">
+        <text class="pg-nav-title">关于小程序</text>
       </view>
-      <view class="nav-side nav-right"></view>
+      <view class="pg-nav-side pg-nav-right"></view>
+    </view>
+
+    <!-- 占位块：与 fixed 导航栏等高，避免正文被盖住 -->
+    <view class="pg-nav-hold" :style="navHoldStyle">
+      <view class="pg-nav-hold-inner"></view>
     </view>
 
     <view class="content">
@@ -123,57 +138,33 @@ const navBarStyle = computed(() => ({
   paddingTop: navMetrics.value.statusBar + 'px',
   paddingRight: navMetrics.value.capsuleGap + 'px'
 }))
+/* ===== v33 吸顶导航配套 =====
+ * backPressed：hover-class 在 fixed 元素上偶发不触发，改用 touch 事件自己控按压态。
+ * navHoldStyle：占位块只注入状态栏高度，内容高与底间距由 WXSS 的 rpx 承担。
+ * pageStyle：把状态栏高度写进 CSS 变量，供 .pg-nav-center 让标题在内容区居中。 */
+const backPressed = ref(false)
+const navHoldStyle = computed(() => ({
+  paddingTop: navMetrics.value.statusBar + 'px'
+}))
+const pageStyle = computed(() => ({
+  '--nav-pad-top': navMetrics.value.statusBar + 'px'
+}))
 </script>
 
 <style lang="scss" scoped>
 .page {
   min-height: 100vh;
-  background: #FFFFFF;
-  padding: 0 48rpx calc(48rpx + env(safe-area-inset-bottom));
+  background: $bg-page;
+  padding: 0 $page-padding calc(#{$safe-bottom-gap} + env(safe-area-inset-bottom));
   box-sizing: border-box;
 }
 .page::before { display: none; }
 
-/* 导航栏 */
-.nav {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding-left: 0;
-  padding-bottom: 16rpx;
-  background: #FFFFFF;
-  box-sizing: border-box;
-  position: relative;
-}
-.nav-side {
-  /* v30：热区 64→88rpx（32pt→44pt，微信可点元素建议值）。
-     只放大热区，.nav-back-icon 仍是 44rpx —— 视觉零变化，纯可用性修复。 */
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  padding: 0 24rpx;
-  box-sizing: border-box;
-  height: 88rpx;
-}
-.nav-left { justify-content: flex-start; padding-left: 0; }
-.nav-right { width: 56rpx; flex-shrink: 0; }
-.nav-back-icon { width: 44rpx; height: 44rpx; display: block; }
-.nav-center {
-  position: absolute;
-  left: 0; right: 0; top: 0; bottom: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  pointer-events: none;
-}
-.nav-title {
-  font-size: 34rpx;
-  font-weight: 800;
-  color: #1A1A1A;
-  letter-spacing: -0.5rpx;
-}
+/* 导航栏样式已收敛到 App.vue 的 .pg-nav（v32）—— 本页不再重复定义 */
 
-.content { padding: 8rpx 0 48rpx; }
+/* v32：底部留白只在 .page 上给一次（$safe-bottom-gap + env()），
+   .content 不再叠一层 48rpx —— 原先两处相加实际是 160rpx。 */
+.content { padding: $sp-1 0 0; }
 
 /* 品牌区：深色封面卡。满底圆角 + 受光内亮边 + 落影，与「我的」页 Hero 同材质。
    这里是关于页唯一的深色块，徽标与名字落在其上，第一眼就是品牌。 */
@@ -183,8 +174,8 @@ const navBarStyle = computed(() => ({
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: 56rpx 32rpx 48rpx;
-  margin-bottom: 32rpx;
+  padding: 56rpx 32rpx $sp-6;
+  margin-bottom: $sp-4;
   border-radius: $radius-xl;
   background: linear-gradient(180deg, #333333 0%, #161616 100%);
   box-shadow:
@@ -209,24 +200,24 @@ const navBarStyle = computed(() => ({
   z-index: 1;
 }
 .brand-name {
-  font-size: 56rpx;
-  font-weight: 900;
+  font-size: $font-3xl;
+  font-weight: $weight-black;
   color: #FFFFFF;
   letter-spacing: -2rpx;
   line-height: 1.1;
   position: relative;
   z-index: 1;
 }
-.brand-slogan { font-size: 24rpx; color: rgba(255, 255, 255, 0.55); margin-top: 14rpx; position: relative; z-index: 1; }
+.brand-slogan { font-size: $font-sm; color: rgba(255, 255, 255, 0.55); margin-top: 14rpx; position: relative; z-index: 1; }
 .brand-version { display: flex; align-items: center; gap: 12rpx; margin-top: 26rpx; position: relative; z-index: 1; }
 .version-text { font-size: 22rpx; color: rgba(255, 255, 255, 0.5); }
 .version-tag {
   font-size: 22rpx;
-  color: #1A1A1A;
+  color: $text-1;
   background: #FFFFFF;
   padding: 4rpx 14rpx;
   border-radius: $radius-pill;
-  font-weight: 600;
+  font-weight: $weight-semibold;
 }
 
 /* 内容卡 */
@@ -248,37 +239,44 @@ const navBarStyle = computed(() => ({
   @include mono-index;
 }
 .about-title {
-  font-size: 32rpx;
-  font-weight: 800;
-  color: #1A1A1A;
+  font-size: $font-lg;
+  font-weight: $weight-heavy;
+  color: $text-1;
   letter-spacing: -1rpx;
   line-height: 1.2;
 }
-.about-text { font-size: 28rpx; color: #1A1A1A; line-height: 1.75; }
+/* v32：行高 1.75 改走 $reading-line（原为字面量 1.75，值不变），
+   与隐私政策/用户协议页的长文共用同一个令牌 —— 这三页是用户唯一
+   会连续读大段文字的页面，行高必须一处改、三页同时生效。 */
+.about-text {
+  font-size: $font-md;
+  color: $text-1;
+  line-height: $reading-line;
+}
 
 /* 评分维度：圆点 + 条形 + 数字，把权重从「干列表」变成「数据图」 */
 .dim-list { margin-top: 4rpx; }
-.dim-row { display: flex; align-items: center; padding: 16rpx 0; }
-.dim-dot { width: 16rpx; height: 16rpx; border-radius: 50%; margin-right: 16rpx; flex-shrink: 0; }
-.dim-name { font-size: 28rpx; color: #1A1A1A; width: 144rpx; flex-shrink: 0; }
+.dim-row { display: flex; align-items: center; padding: $sp-2 0; }
+.dim-dot { width: 16rpx; height: 16rpx; border-radius: 50%; margin-right: $sp-2; flex-shrink: 0; }
+.dim-name { font-size: $font-md; color: $text-1; width: 144rpx; flex-shrink: 0; }
 .dim-bar {
   flex: 1;
   height: 8rpx;
   border-radius: $radius-pill;
-  background: #EBEBEB;
+  background: $hint;
   overflow: hidden;
   margin: 0 20rpx;
 }
 .dim-bar-fill {
   height: 100%;
   border-radius: $radius-pill;
-  background: #1A1A1A;
+  background: $ink;
   transition: width 0.8s $ease-smooth;
 }
-.dim-weight { font-size: 26rpx; color: #888888; font-variant-numeric: tabular-nums; font-weight: 600; width: 64rpx; text-align: right; }
+.dim-weight { font-size: 26rpx; color: $text-3; font-variant-numeric: tabular-nums; font-weight: $weight-semibold; width: 64rpx; text-align: right; }
 
 /* 页脚 */
-.footer-info { display: flex; flex-direction: column; align-items: center; padding: 40rpx 0 16rpx; }
-.footer-text { font-size: 20rpx; color: #C8C8C8; line-height: 2; }
+.footer-info { display: flex; flex-direction: column; align-items: center; padding: $sp-5 0 $sp-2; }
+.footer-text { font-size: $font-xs; color: $text-4; line-height: 2; }
 
 </style>

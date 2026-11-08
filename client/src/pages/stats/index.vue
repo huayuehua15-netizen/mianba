@@ -9,12 +9,19 @@
   <view class="page">
     <view class="status-bar" :style="{ height: statusBar + 'px' }"></view>
 
+    <!-- v32：页头由「居中 34rpx 小标题」改成与历史页同款的编辑式左对齐大标题。
+         改之前从一个 tab 切到另一个 tab，标题会**换位置 + 换字号**：
+           历史页：左对齐 44rpx / 800 / -1rpx（下面是「共 N 场」副行）
+           统计页：居中 34rpx，左右各留一个空占位块
+         同级的两个 tab 页标题语言不同，切页时眼睛要重新找一遍标题。
+         现在统一成左对齐 44rpx（$font-display）＋ 一行 meta 副标题；
+         右上角的微信胶囊本来就在右侧，左对齐标题天然不与之冲突，
+         原先夹在两侧的居中占位块也随之删除（它们唯一的作用是把标题挤到中间）。
+         ⚠️ 副标题必须读**原始 stats**，不能读 interviewCount（那是滚动中的动画值），
+         否则标题行会跟着数字从 0 一路改十几次。 -->
     <view class="nav">
-      <view class="nav-side nav-left"></view>
-      <view class="nav-center">
-        <text class="nav-title">数据</text>
-      </view>
-      <view class="nav-side nav-right"></view>
+      <text class="nav-title">数据</text>
+      <text class="nav-sub" v-if="navSubText">{{ navSubText }}</text>
     </view>
 
     <!-- 未登录（主动退出过）：登录引导，而不是全 0 假数据 -->
@@ -25,8 +32,40 @@
 
     <template v-else>
     <!-- 加载中（v24 上移到所有内容之前）：原先这行在页面最末尾、三个 section 之下，
-         首屏根本看不到，而那时三个 section 会各自渲染「没数据」的空态。 -->
-    <view v-if="!stats && !loadError" class="loading">加载中...</view>
+         首屏根本看不到，而那时三个 section 会各自渲染「没数据」的空态。
+         v32：由一行「加载中...」换成按真实版面排的骨架屏。
+         为什么值得改：本页首屏是「巨号 112rpx 平均分 + 四格指标带 + 三张卡」，
+         数据一到整页从一行小字**瞬间长高近两屏**，滚动位置与视觉焦点全部重排 ——
+         用户感觉是「页面闪了一下」。骨架屏先把版面撑起来，数据到达时是**填空**而不是重排。
+         用 App.vue 的全局 .skeleton（带扫光），不自造灰块：全站只有一套加载语言。
+         骨架高度刻意贴近真值（巨号 112rpx → 96rpx 块），切换时跳跃最小。 -->
+    <view v-if="!stats && !loadError" class="sk-page sk-wrap">
+      <!-- 平均分主角区 -->
+      <view class="sk-hero">
+        <view class="skeleton sk-line sk-eyebrow"></view>
+        <view class="sk-hero-row">
+          <view class="skeleton sk-line sk-label"></view>
+          <view class="skeleton sk-pill"></view>
+        </view>
+        <view class="skeleton sk-hero-num"></view>
+        <view class="skeleton sk-meter"></view>
+      </view>
+      <!-- 四格指标带 -->
+      <view class="sk-strip">
+        <view v-for="i in 4" :key="'skc-' + i" class="sk-strip-cell">
+          <view class="skeleton sk-line sk-strip-num"></view>
+          <view class="skeleton sk-line sk-strip-label"></view>
+        </view>
+      </view>
+      <!-- 三张区块卡：卡头一行 + 内容块 -->
+      <view v-for="i in 3" :key="'skb-' + i" class="sk-block">
+        <view class="sk-block-head">
+          <view class="skeleton sk-line sk-block-no"></view>
+          <view class="skeleton sk-line sk-block-title"></view>
+        </view>
+        <view class="skeleton sk-card"></view>
+      </view>
+    </view>
     <!-- 数据总览：平均分是这页的主角，用编辑式栏目承载段位刻度尺；
          其余指标是配角，退成一条细分隔带，主次一眼可分。 -->
     <view class="overview" v-if="stats">
@@ -132,6 +171,11 @@
         <view v-else class="radar-empty">
           <text class="radar-empty-title">还没有有效评分</text>
           <text class="radar-empty-desc">完成一场面试（至少作答一道正式题目）后，这里会生成你的五维能力图</text>
+          <!-- v32：空态补出口。
+               原来只有一句「完成一场面试…」，读完就断在这里 —— 用户认同了文案，
+               却还得自己想「那要去哪做」。空态的标准职责是「说明 + 下一步动作」，
+               只做前一半等于把用户丢在原地。CTA 走全局按钮语言（黑实底）。 -->
+          <view class="empty-cta" hover-class="hover-press-strong" @click="goPractice">去练一场</view>
         </view>
         <!-- 样本量脚注：贴在卡片内、与图表同属一块，读作「图表注释」。
              原先挂在卡片外右对齐，像一行飘着的孤字（2026-10-08 真机反馈）。 -->
@@ -155,7 +199,12 @@
              不传 height → 按实测宽度等比（高度随机型自适应，见 echart.vue 说明），
              小屏不会变窄高条、大屏不会变扁宽条。 -->
         <echart v-if="trendOption" :option="trendOption" />
-        <view v-else class="empty">{{ trendEmptyText }}</view>
+        <view v-else class="empty">
+          <text class="empty-text">{{ trendEmptyText }}</text>
+          <!-- v32：趋势空态同样补出口 —— 文案自己就在说「多完成几次面试」，
+               那就把那个动作直接放在它下面，而不是让用户自己去找入口。 -->
+          <view class="empty-cta" hover-class="hover-press-strong" @click="goPractice">去练一场</view>
+        </view>
       </view>
     </view>
 
@@ -168,7 +217,18 @@
       </view>
       <view class="card">
         <calendar-heatmap :data="heatmapData" :weeks="12" dark @select-day="openDayDetail" />
-        <view v-if="!hasHeatmapData" class="empty-sub">还没有练习记录，完成一场面试就会在这里落墨</view>
+        <!-- v32：空态判据从「有没有热力数据」改成「窗口内有几格有墨」。
+             改之前这里只判 hasHeatmapData（stats.heatmap 非空）——
+             而后端在「近 90 天没有练习」时会**回退成全部历史**（heatmap_range=全部记录）。
+             此时数据非空，但 12 周网格只覆盖最近 82 天，
+             于是所有日期都落在窗口之外：日历是一片空白，
+             而空态文案又因为 hasHeatmapData 为 true 不显示 ——
+             用户看到一张全空的日历 + 标题写着「全部记录」，没有任何解释。
+             现在按窗口内实际有墨的天数判断，并把两种情况分文案说清。 -->
+        <view v-if="!heatmapVisibleDays" class="empty-sub">
+          <text class="empty-sub-text">{{ heatmapEmptyText }}</text>
+          <view class="empty-cta" hover-class="hover-press-strong" @click="goPractice">去练一场</view>
+        </view>
       </view>
     </view>
 
@@ -197,6 +257,14 @@
       <text class="refresh-fail-text">刷新失败，显示的是上次数据 · 点击重试</text>
     </view>
     </template>
+
+    <!-- 登录弹窗（全站统一，含协议勾选） -->
+    <login-modal
+      v-model:visible="loginVisible"
+      :loading="loginLoading"
+      :wx-fingerprint="wxFingerprint"
+      @confirm="onLoginConfirm"
+    />
   </view>
 </template>
 
@@ -210,8 +278,11 @@ import CalendarHeatmap from '@/components/calendar-heatmap/calendar-heatmap.vue'
 import DayDetailSheet from '@/components/day-detail-sheet/day-detail-sheet.vue'
 import Echart from '@/components/echart/echart.vue'
 import { getLineOption } from '@/utils/charts'
+import LoginModal from '@/components/login-modal/login-modal.vue'
 
 const userStore = useUserStore()
+/* 页面存活标记（见 onUnmounted）：登录/加载的 await 续体在卸载后不得再写状态 */
+let destroyed = false
 const stats = ref(null)
 const loadError = ref(false)
 // 未登录（主动退出过）态：显示登录引导而不是全 0 假数据
@@ -256,14 +327,49 @@ const loadData = async (force = false) => {
   } catch (e) { loadError.value = true }
 }
 
-// 登录引导：显式登录（force 清「已退出」标记）后重新加载
+/* 登录引导：走全站统一的 <login-modal>（含协议勾选），不再用原生 showModal */
+const loginVisible = ref(false)
+const loginLoading = ref(false)
+/* 上次微信签发的 openid 指纹，用于弹窗展示"真实微信登录"凭证 */
+const wxFingerprint = ref('')
+try { wxFingerprint.value = uni.getStorageSync('wx_identity_fp') || '' } catch (e) {}
 const onLogin = () => {
   if (userStore.isLoggedIn) { loadData(); return }
-  uni.showLoading({ title: '登录中...', mask: true })
-  userStore.wxLogin(true)
-    .then(() => loadData())
-    .catch(() => uni.showToast({ title: '登录失败，请重试', icon: 'none' }))
-    .finally(() => uni.hideLoading())
+  loginVisible.value = true
+}
+const onLoginConfirm = async () => {
+  if (loginLoading.value) return
+  loginLoading.value = true
+  try {
+    const res = await userStore.wxLogin(true)
+    // 等待期间页面可能已卸载：不再写 ref、不再弹提示
+    if (destroyed) return
+    if (!res || !userStore.isLoggedIn) {
+      uni.showToast({ title: '登录未完成，请重试', icon: 'none' })
+      return
+    }
+    loginVisible.value = false
+    await loadData(true)
+  } catch (e) {
+    if (destroyed) return
+    const msg = e?.message || e?.errMsg || ''
+    uni.showToast({ title: msg && msg.length < 24 ? msg : '登录失败，请检查网络后重试', icon: 'none' })
+  } finally {
+    loginLoading.value = false
+  }
+}
+
+/* v32：三处空态的出口都指向「快速练习」。
+ * 为什么是 quick-practice 而不是首页/配置页：本页三处空态的文案都是
+ * 「完成一场面试…」，用户此刻最想做的事是**立刻做一道**，不是再选一遍岗位配置。
+ * 快速练习正是「一题即开始」的最短路径；想认真配一场的用户，从空态旁边
+ * 也依然能走 tabBar 回首页 —— 这里只保证「想马上练」的人一步到位。
+ * 失败必须给反馈：路由被拒时静默停在原地看着像按钮坏了。 */
+const goPractice = () => {
+  uni.navigateTo({
+    url: '/pages/quick-practice/index',
+    fail: () => uni.showToast({ title: '打开失败，请重试', icon: 'none' })
+  })
 }
 
 const radarData = computed(() => {
@@ -289,8 +395,19 @@ const radarSampleText = computed(() => {
 const trendOption = computed(() => {
   const trend = stats.value?.recent_trend
   if (!trend || trend.length === 0) return null
-  const xData = trend.map((t) => t.date)
-  const yData = trend.map((t) => t.score)
+  /* 后端 recent_trend[].score 为 null 表示「这天有面试但没评出分」，
+     不是 0 分。若直接交给图表，echart 的 Number(null) || 0 会把这些点
+     画到 0 刻度，趋势线俯冲到 0 —— 与「平均分 82.3·A 级」自相矛盾
+     （后端 userController 注释里明确点名要避免的）。
+     这里只保留有效分数点：折线只连真实成绩，空缺日自然断开，
+     不引入任何新的图表几何分支（smoothPathD 的钳制逻辑保持不变）。 */
+  const valid = trend.filter((t) => {
+    const s = Number(t?.score)
+    return Number.isFinite(s) && s > 0
+  })
+  if (valid.length === 0) return null
+  const xData = valid.map((t) => t.date)
+  const yData = valid.map((t) => Number(t.score))
   return getLineOption(xData, yData)
 })
 // 空态分两种：从没面过（真没数据）/ 面过但都在 30 天前（数据过期）。
@@ -307,6 +424,41 @@ const heatmapData = computed(() => {
   return map
 })
 const hasHeatmapData = computed(() => Object.keys(heatmapData.value).length > 0)
+
+/* v32：日历网格实际覆盖的日期窗口内，有几天落了墨。
+ * 为什么不能直接用 hasHeatmapData：它判的是「后端返回的 heatmap 非空」，
+ * 而后端在近 90 天无记录时会回退成「全部历史」（heatmap_range='全部记录'）。
+ * 接着 calendar-heatmap 只画 12 周（最近 82 天，见组件 weekStarts 的算法）——
+ * 一份三个月前的数据落在窗口之外，网格里一格都不亮，
+ * 但 hasHeatmapData 仍是 true，于是空态不显示：一张全空的日历 + 一句
+ * 标题「练习日历 · 全部记录」，用户读不出任何原因。
+ *
+ * 窗口算法必须与 calendar-heatmap 的 weekStarts **逐字一致**
+ * （周一为列首、最后一列包含今天、共 12 列 × 7 行），否则判据与网格会错位。
+ * 未来日期不计（网格不画未来格，那些天也不可能有记录）。 */
+const HEATMAP_WEEKS = 12
+const heatmapWindowStart = (() => {
+  const today = new Date()
+  today.setHours(0, 0, 0, 0)
+  const dow = (today.getDay() + 6) % 7   // 0=周一
+  const monday = new Date(today)
+  monday.setDate(today.getDate() - dow - (HEATMAP_WEEKS - 1) * 7)
+  return monday
+})()
+const heatmapVisibleDays = computed(() => {
+  const start = heatmapWindowStart.getTime()
+  const end = Date.now() + 86400000   // 含今天
+  return Object.keys(heatmapData.value).filter((d) => {
+    const t = new Date(d + 'T00:00:00').getTime()
+    return Number.isFinite(t) && t >= start && t <= end
+  }).length
+})
+const heatmapEmptyText = computed(() => {
+  // 有历史记录但都在这 12 周之外：说清"数据还在、只是不在这张图里"，
+  // 而不是误报"从没练过"（那与上面的场次/平均分直接打架）。
+  if (hasHeatmapData.value) return `这 ${HEATMAP_WEEKS} 周内没有练习记录，更早的记录不计入这张日历`
+  return '还没有练习记录，完成一场面试就会在这里落墨'
+})
 // 同 trendRangeLabel：后端回退全部历史时标「全部记录」，标题与数据必须一致
 const heatmapRangeLabel = computed(() => stats.value?.heatmap_range || '近90天')
 
@@ -387,6 +539,7 @@ const onSelectSession = (s) => {
 }
 
 onUnmounted(() => {
+  destroyed = true
   if (sheetHideTimer) clearTimeout(sheetHideTimer)
 })
 
@@ -417,6 +570,21 @@ const gradeText = computed(() => {
   return 'D'
 })
 const isSGrade = computed(() => avgScore.value !== null && avgScore.value >= 90)
+
+/* 页头副标题（v32）：读**原始 stats**，不读滚动中的动画值
+ * （interviewCount 是从 0 滚上去的，若挂到标题上，标题会被改写十几次）。
+ * 内容取「场次 + 平均分」，与下方主角区同一口径，只是更小一级 ——
+ * 它回答的是用户切进这一页最先想知道的那件事：我一共练了多少、整体什么水平。
+ * 必须定义在 avgScore 之后（组合式 API 里 computed 引用后声明的常量
+ * 会在 setup 求值时抛 ReferenceError）。 */
+const navSubText = computed(() => {
+  const s = stats.value
+  if (!s) return ''
+  const n = Number(s.total_interviews) || 0
+  if (!n) return '还没有练习记录'
+  const avg = avgScore.value
+  return avg === null ? `累计 ${n} 场 · 暂无有效评分` : `累计 ${n} 场 · 平均 ${avg} 分`
+})
 
 /* 「距 A 级还差 2.5 分」：有目标感的文案，比孤零零一个数字有动力
  *
@@ -518,20 +686,36 @@ const practiceNum = useCountUp(computed(() => practiceInfo.value.value), {
 
 /* 进度条从 0 滚到当前分位，给一个「数据加载完成」的反馈。
    初始 0，等 stats 回来后再设真值，过渡才有起点；
-   用 watch 而不是 onMounted——onMounted 时 stats 往往还没请求回来。 */
+   用 watch 而不是 onMounted——onMounted 时 stats 往往还没请求回来。
+   ⚠️ v32 修 BUG：必须 immediate。
+   典型路径：App.vue 的 onLaunch 已经 fetchStats() 过，用户随后点「统计」tab
+   → 本页首次挂载时 stats 里**已经有值**，avgScore 从 setup 那一刻就不为 null。
+   没有 immediate 的话这个 watch 永远不触发 → barPct 停在 0 →
+   「平均分 82.3 · A 级」的徽章亮着，下面刻度尺的游标却钉在最左边的 D 位、
+   墨色填充一分为零。数字与仪表互相矛盾，是这页最伤可信度的一种错。
+   （同级页 profile 的同一段逻辑本来就带 immediate，是这里漏了。） */
 const barPct = ref(0)
+let barTimer = null
 watch(avgScore, (v) => {
-  setTimeout(() => {
+  if (barTimer) { clearTimeout(barTimer); barTimer = null }
+  barTimer = setTimeout(() => {
     barPct.value = v === null ? 0 : Math.min(100, Math.max(3, v))
+    barTimer = null
   }, 240)
-})
+}, { immediate: true })
 </script>
 
 <style lang="scss" scoped>
 .page {
   min-height: 100vh;
   background: #FFFFFF;
-  padding: 0 48rpx 48rpx;
+  /* v32：底部补安全区，并改用全站统一的 $safe-bottom-gap（112rpx）。
+     本页与 history 同属 tabBar 页，tabBar 会占掉底部安全区；
+     但「练习日历」是本页最后一个区块，在 iPhone 上滚到底时
+     图例与 Home 指示条之间只剩 48rpx —— 与上面各区块 44rpx 的节奏读不出「结束了」。
+     用基座变量而不是再写一个 48rpx：底部留白是跨页一致项，
+     散落的字面量正是这类"逐页漂移"的来源。 */
+  padding: 0 48rpx calc(#{$safe-bottom-gap} + env(safe-area-inset-bottom));
   box-sizing: border-box;
 }
 .page::before { display: none; }
@@ -539,22 +723,29 @@ watch(avgScore, (v) => {
 
 .nav {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  height: 88rpx;
-  position: relative;
+  flex-direction: column;
+  justify-content: flex-end;
+  height: 96rpx;
+  padding: 0 4rpx;
+  margin-bottom: 8rpx;
 }
-.nav-side { flex-shrink: 0; width: 80rpx; height: 64rpx; }
-.nav-center {
-  position: absolute; left: 0; right: 0; top: 0; bottom: 0;
-  display: flex; align-items: center; justify-content: center;
-  pointer-events: none;
-}
+/* v32：与 history 页同一条配方（44rpx / 800 / -1rpx / $font-display）。
+ * 两页是同级 tab，标题必须同号同位置，否则切页时标题会"跳一下"。 */
 .nav-title {
-  font-size: 34rpx;
+  font-family: $font-display;
+  font-size: 44rpx;
   font-weight: 800;
   color: #1A1A1A;
-  letter-spacing: -0.5rpx;
+  letter-spacing: -1rpx;
+  line-height: 1.15;
+}
+/* 副标题：与 history 的 .nav-sub 同款（22rpx / #888 / 500 / 6rpx 上距） */
+.nav-sub {
+  font-size: 22rpx;
+  color: #888888;
+  font-weight: 500;
+  margin-top: 6rpx;
+  letter-spacing: 0;
 }
 
 /* ===== 数据总览 ===== */
@@ -690,8 +881,12 @@ watch(avgScore, (v) => {
   border-radius: 2rpx;
   /* 数据条转实色（单色体系里渐变只留给黑材质卡，数据可视化不在豁免列） */
   background: $ink;
-  /* 宽度由 JS 从 0 推到目标，这里负责滚过去 */
-  transition: width 0.9s $ease-out;
+  /* 宽度由 JS 从 0 推到目标，这里负责滚过去。
+   * v32：0.9s → 0.36s（$motion-slow，全站动效刻度上限）。
+   * 0.9s 属于「自造长时长」：它让游标比别处所有动效都慢一倍以上，
+   * 且与报告页五维条（0.36s）不同步 —— 同一类"数据生长"在两个页面手感不同。
+   * 统一 0.36s 后，两个页面的条是同一种速度，读起来才像同一套设计。 */
+  transition: width $motion-slow $ease-out;
 }
 .hero-meter-tick {
   position: absolute;
@@ -712,7 +907,9 @@ watch(avgScore, (v) => {
   background: #FFFFFF;
   /* 存在感改由加粗墨描边承担（原 4rpx+重落影在白底上发浮，违反"白底小元素无落影"） */
   border: 5rpx solid $ink;
-  transition: left 0.9s $ease-out;
+  /* 与 .hero-meter-fill 同一条时长（$motion-slow）：游标与墨段必须同步移动，
+     否则会出现"条已经到了、珠子还在路上"的错位感。 */
+  transition: left $motion-slow $ease-out;
 }
 .hero-meter-scale {
   position: relative;
@@ -827,21 +1024,103 @@ watch(avgScore, (v) => {
  * 卡片本身零特殊样式，视觉全在 calendar-heatmap 组件内部。 */
 
 .empty {
-  height: 300rpx;
+  min-height: 300rpx;
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
+  gap: 28rpx;
   color: #888888;
   font-size: 24rpx;
+  padding: 24rpx 0;
+}
+.empty-text { text-align: center; line-height: 1.6; }
+/* v32 空态出口：全局按钮语言（黑实底 / 88rpx / $radius-btn）。
+ * 三处空态共用同一个类，保证「去练一场」在全页长得完全一样 ——
+ * 空态里的 CTA 如果每处各写一套，用户会以为是三个不同的东西。 */
+.empty-cta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 88rpx;
+  padding: 0 $sp-7;
+  border-radius: $radius-btn;
+  background: $ink;
+  color: #FFFFFF;
+  font-size: 28rpx;
+  font-weight: $weight-bold;
+  transition: opacity $motion-fast $ease-out, transform $motion-fast $ease-out;
 }
 .empty-sub {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 24rpx;
   text-align: center;
   padding: 24rpx;
   font-size: 22rpx;
   color: #888888;
 }
+.empty-sub-text { line-height: 1.6; }
 
 .loading { text-align: center; padding: 100rpx; color: $text-3; }
+
+/* ===== 首屏骨架屏（v32）=====
+ * 版面照抄真值：主角区（眉栏 / 标签+徽章 / 巨号数字 / 刻度尺）→ 四格指标带 → 三张区块卡。
+ * 尺寸取真值附近（巨号 112rpx 的数字给 96rpx 的块，给上下留一点呼吸），
+ * 目的是让「骨架 → 真内容」的跳跃尽量小，而不是画一个差不多的灰块。
+ * 扫光动画来自 App.vue 的 .skeleton::after，这里只负责排版，不重复定义质感。
+ * sk-wrap 由 App.vue 提供（pointer-events:none，骨架不可点）。 */
+.sk-page { padding-top: 8rpx; }
+.sk-line { border-radius: $radius-xs; }
+.sk-eyebrow { width: 140rpx; height: 20rpx; margin: 0 auto 40rpx; }
+.sk-hero-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 18rpx;
+}
+.sk-label { width: 96rpx; height: 24rpx; }
+.sk-pill { width: 92rpx; height: 52rpx; border-radius: $radius-pill; }
+.sk-hero-num { width: 320rpx; height: 96rpx; border-radius: $radius-sm; margin-bottom: 24rpx; }
+.sk-meter { width: 100%; height: 8rpx; border-radius: $radius-pill; margin-bottom: 32rpx; }
+
+/* 四格指标带：外壳与真指标带同款（描边卡 + 内部分隔线由格子自身承担） */
+.sk-strip {
+  display: flex;
+  border: 1rpx solid $border-glass;
+  border-radius: $radius-xl;
+  padding: 8rpx 0;
+  margin-bottom: 40rpx;
+}
+.sk-strip-cell {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12rpx;
+  padding: 16rpx 4rpx;
+}
+.sk-strip-cell + .sk-strip-cell { border-left: 1rpx solid $border-glass; }
+.sk-strip-num { width: 64rpx; height: 36rpx; }
+.sk-strip-label { width: 80rpx; height: 18rpx; }
+
+/* 三张区块卡 */
+.sk-block { margin-bottom: 44rpx; }
+.sk-block-head {
+  display: flex;
+  align-items: center;
+  gap: 14rpx;
+  margin-bottom: 20rpx;
+}
+.sk-block-no { width: 34rpx; height: 20rpx; }
+.sk-block-title { width: 180rpx; height: 30rpx; }
+.sk-card {
+  width: 100%;
+  height: 300rpx;
+  border-radius: $radius-xl;
+  border: 1rpx solid $border-glass;
+}
 .error-block {
   display: flex;
   flex-direction: column;

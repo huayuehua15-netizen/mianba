@@ -2,16 +2,17 @@
   <view class="voice-root">
     <view
       class="voice-btn"
-      :class="{ recording: isRecording, recognizing: isRecognizing, disabled }"
-      hover-class="hover-press"
+      :class="{ recording: isRecording, recognizing: isRecognizing, disabled, 'will-cancel': willCancel }"
+      :hover-class="holdable ? 'hover-press' : 'none'"
       @touchstart="onTouchStart"
+      @touchmove="onTouchMove"
       @touchend="onTouchEnd"
       @touchcancel="onTouchCancel"
     >
       <!-- 光晕：静态 radial-gradient 承担「发光」（不需要 blur），只有 transform/opacity 在动。
            录音时整体缩放挂钩真实音量（amplitude），拿不到音量数据时退化为纯呼吸，观感仍成立。 -->
       <view
-        v-if="isRecording || isRecognizing"
+        v-if="(isRecording || isRecognizing) && !willCancel"
         class="wave-halo"
         :style="haloStyle"
       ></view>
@@ -31,8 +32,9 @@
       <text class="text">{{ statusText }}</text>
 
       <!-- 录音时长 + 60s 进度发丝（scaleX 生长，不触发 layout）。
-           旧实现只有文字倒计时，用户看不出「离上限还有多久」。 -->
-      <template v-if="isRecording && recordSeconds > 0">
+           旧实现只有文字倒计时，用户看不出「离上限还有多久」。
+           v32：will-cancel 时隐藏 —— 松手就要丢弃了，再显示"还剩几秒"是噪音。 -->
+      <template v-if="isRecording && recordSeconds > 0 && !willCancel">
         <text class="wave-timer">{{ recordTimeText }}</text>
         <view class="wave-track">
           <view class="wave-track-fill" :style="{ transform: `scaleX(${recordProgress})` }"></view>
@@ -119,9 +121,62 @@ const startRecordTicker = () => {
   }, 1000)
 }
 
+/* ===== 按压反馈只给「空闲态」（v32）=====
+ * 症状：这颗键是**按住说话**的，而 hover-class="hover-press" 是「手指按下期间一直生效」。
+ *   于是用户按住的整段录音（2~10 秒）里，按钮始终处于 opacity 0.72 + scale 0.975 ——
+ *   恰好是「正在收音」这个最该被看清的时刻，它却一直是半透明的。
+ *   真机上表现为：按下瞬间键变灰，录音期间也是灰的，松手才恢复正常黑。
+ *   这既削弱了"录音中"的状态辨识（黑键本该是强调），也让整颗键看起来"没启用"。
+ *
+ * 修法：仅在**空闲态**挂 hover-press。录音/识别/禁用时都不挂 ——
+ *   这三个状态本身已有明确的视觉（黑键 / 白柱 / 灰化），不需要再叠按压反馈。
+ *   hover-class 用动态绑定（项目内已有先例：quick-practice 的 submit-btn、
+ *   calendar-heatmap 的 hm-slot 都是三元表达式）。 */
+const holdable = computed(() => !isRecording.value && !isRecognizing.value && !props.disabled)
+
+/* ===== 上滑取消（v32）=====
+ * 微信语音输入的既定手势：按住说话时手指上移一定距离 = 取消本次录音。
+ * 此前本组件**没有这个手势** —— onTouchCancel 只由框架在"触摸被系统打断"
+ * （来电、手势被父容器抢走）时派发，用户主动上滑不会有任何反应，
+ * 松手照样上传识别。用户在上滑后松手，得到的是"我不想发却发出去了"的结果。
+ *
+ * 实现要点（刻意复用既有取消通路，不新建状态）：
+ *   · 只记录 touchmove 的纵向位移，超过阈值 CANCEL_DY 就点亮 willCancel（纯展示）；
+ *   · 松手时若 willCancel 为真，直接调用**既有的** onTouchCancel() ——
+ *     它已经完整实现了取消语义（cancelled=true → handleStop 丢弃录音、不发 /asr），
+ *     以及 stopRecordTicker / resetAmplitude / emit('end') / recorder.stop()。
+ *     因此这里没有新增任何录音状态机分支，只是补上了"谁来触发它"。
+ *   · 阈值 60px（≈ 一个拇指的滑移距离）：太小会在轻微抖动时误取消，
+ *     太大则手滑不够干。iOS 微信语音的实测手感就在这一档。
+ *
+ * ⚠️ 为什么不在 touchmove 里做 setData：willCancel 只在**布尔翻转时**赋值，
+ *    一次手势最多 2 次更新（进/出取消区），不构成每帧 setData。 */
+const CANCEL_DY = 60
+const willCancel = ref(false)
+let touchStartY = 0
+
+const onTouchMove = (e) => {
+  if (!isRecording.value) return
+  const t = (e && e.touches && e.touches[0]) || (e && e.changedTouches && e.changedTouches[0])
+  if (!t) return
+  // 首次 move 才记起点：touchstart 的坐标在授权弹窗路径下可能已失效，用 move 的初值更稳
+  if (!touchStartY) touchStartY = t.clientY
+  const dy = touchStartY - t.clientY
+  const next = dy > CANCEL_DY
+  if (next !== willCancel.value) willCancel.value = next
+}
+
+const resetCancelGesture = () => {
+  willCancel.value = false
+  touchStartY = 0
+}
+
 const statusText = computed(() => {
   if (isRecognizing.value) return '识别中…'
   if (isRecording.value) {
+    // v32：手指已进入取消区 —— 文案立刻改成「松开取消」，
+    // 用户在这一刻需要知道的是"现在松手会怎样"，而不是还剩几秒
+    if (willCancel.value) return '松开取消'
     const remaining = 60 - recordSeconds.value
     if (remaining <= 10) return `${remaining} 秒后自动结束`
     return '松开结束'
@@ -428,6 +483,8 @@ const onTouchStart = async () => {
     emit('error', { errMsg: '上一段还在识别中，请稍候' })
     return
   }
+  // v32：每次手势开局都清掉上一轮的上滑取消残留（避免上次的意图被算到这次头上）
+  resetCancelGesture()
   /* 本次手势取号：授权是异步的，期间用户可能已经松手甚至又按了一次。
      只有「当前有效手势」才允许启动录音器 —— 过期手势整个放弃，不再 start()。 */
   const token = ++runToken
@@ -476,6 +533,16 @@ const onTouchStart = async () => {
 }
 
 const onTouchEnd = () => {
+  /* v32：上滑进入取消区后松手 = 取消本次录音。
+     直接转给既有的 onTouchCancel（它已完整实现取消语义），不新建分支 ——
+     这样"来电打断"与"用户主动上滑"两条取消路径共用同一段收尾代码，
+     将来改取消行为只需改一处。 */
+  if (willCancel.value) {
+    resetCancelGesture()
+    onTouchCancel()
+    return
+  }
+  resetCancelGesture()
   /* 先摘掉「按着」状态，再决定要不要 stop。
      注意顺序：pressed=false 之后若录音器还没真正开录，onStart 回调会看到
      pressed=false 并立刻补一次 stop —— 这条路径专门兜「松手早于 start」，
@@ -488,6 +555,7 @@ const onTouchEnd = () => {
 }
 
 const onTouchCancel = () => {
+  resetCancelGesture()
   pressed = false
   if (!isRecording.value) return
   cancelled = true
@@ -618,6 +686,46 @@ defineExpose({ isRecording })
 }
 .voice-btn.disabled {
   opacity: 0.4;
+}
+
+/* ===== 上滑取消态（v32）=====
+ * 三个录音状态必须**一眼可分**，此前只有两个（空闲白键 / 录音黑键）：
+ *   ① 按住说话   白键 + 墨柱
+ *   ② 松开结束   黑键 + 白柱 + 行波 + 光晕 + 时长/进度
+ *   ③ 松开取消   黑键 + 白柱，但**去波去晕**，整键转描边态 + 文案变「松开取消」
+ *
+ * 为什么取消态要"减"而不是"加"：录音态的信息量（波、晕、读数、进度）已经很高，
+ * 再叠一个红色/加粗之类的强调只会让三种状态更糊。取消是一种"撤回"语义，
+ * 视觉上就该是**收**：把"正在收音"的活跃信号全部拿掉，只留一个确定的外形，
+ * 配合文案改变，用户立刻知道"现在松手就作废"。
+ *
+ * 单色纪律：不加任何颜色（危险色仅 $danger，但这里不是错误 —— 取消是
+ * 用户的正常意图，用红色会读成"出错了"）。改用**虚线描边**这一几何信号：
+ * 虚线在单色体系里明确表示"未定/可撤回"，且不引入新色值。 */
+.voice-btn.will-cancel {
+  /* 白键态 + 虚线灰描边：形态上退回到"未开始"，与录音中的实心黑键形成明确反差 */
+  background: #FFFFFF;
+  background-image: none;
+  color: $text-2;
+  border: 2rpx dashed $border-strong;
+  transform: none;
+  box-shadow: none;
+}
+/* 取消态下柱体回到墨色（黑底白柱的前提消失了） */
+.voice-btn.will-cancel .wave-bar {
+  background: linear-gradient(to bottom,
+    rgba(26, 26, 26, 0.22) 0%,
+    rgba(26, 26, 26, 0.72) 28%,
+    #1A1A1A 50%,
+    rgba(26, 26, 26, 0.72) 72%,
+    rgba(26, 26, 26, 0.22) 100%);
+  /* 停掉行波：取消态应是"静的"，还在流动会读成"仍在收音" */
+  animation: none;
+  transform: scaleY(0.62);
+}
+.voice-btn.will-cancel .text {
+  color: $text-2;
+  font-weight: $weight-bold;
 }
 
 /* ===== 声波动效 v2（2026-10-08 升级）=====
@@ -785,7 +893,12 @@ defineExpose({ isRecording })
     rgba(255, 255, 255, 0.58) 100%);
   border-radius: inherit;
   transform-origin: left;
-  /* 不写 transition：进度本来就是每秒一格，加过渡反而多出一层合成动画 */
+  /* v32：补齐过渡 —— 此前注释写"进度本来每秒一格、加过渡反而多一层合成动画"，
+     于是没有任何过渡。但每秒一格的**跳变**在有行波的黑键上很扎眼：
+     它是一根明确指示"还能说多久"的刻度，跳着走读作"卡了"。
+     这里只 transition transform（合成层属性，不触发布局重排），
+     时长取 $motion-fast(0.16s) < 1s 间隔，不会与下一次更新打架。 */
+  transition: transform $motion-fast $ease-out;
 }
 
 /* 空闲呼吸：3.2s，振幅克制（.72↔1）

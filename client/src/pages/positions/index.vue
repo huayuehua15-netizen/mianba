@@ -265,7 +265,11 @@ onUnmounted(() => { if (inputTimer) clearTimeout(inputTimer) })
 }
 .page-head-meta {
   display: block;
-  font-family: $font-mono;
+  /* ⚠️ 不用 $font-mono：这行是「共 78 个岗位 · 题库 2078 道」的中英混排。
+     等宽字体对英文数字合适，但中文字形是"凑"进等宽网格的 —— 笔画粗细不匀、
+     字面偏小，在 22rpx 上明显发虚（登录弹窗里"安全验证"踩过同一个坑）。
+     这类混排一律走无衬线体；纯数字（分数/场次/编号）才继续用 mono。 */
+  font-family: $font-sans;
   font-size: 22rpx;
   font-weight: $weight-medium;
   /* 归位灰阶（#A6A6A6 是板外私色） */
