@@ -9,10 +9,13 @@ const scoreReportPrompt = require('../prompts/scoreReport')
 const rescoreRoundsPrompt = require('../prompts/rescoreRounds')
 const { AIServiceError } = require('../utils/errors')
 
-// 主模型客户端
+/* 唯一的模型客户端（v35：取消主备双通道）。
+   历史包袱：曾经是「主=微信网关 / 备=DeepSeek 官方」。
+   主通道 token plan 到期后恒失败、备通道又欠费，两条链路同时断——
+   而 callChat 只会抛错、由各业务自己的兜底接管，界面看不出异常，
+   于是出现了「模型根本没被调用，用户却拿到 60 分」这类静默故障。
+   现在只保留 DeepSeek 官方通道，失败就明确失败，不再有"看起来成功了"的中间态。 */
 let mainClient = null
-// 备选模型客户端
-let backupClient = null
 
 /* 大模型调用超时（毫秒）。无超时会导致：AI 服务无响应时接口无限挂起，
    违反开发文档 §3.1（AI 提问响应 ≤3s）与 §3.4（可用性降级）要求。
@@ -22,7 +25,7 @@ let backupClient = null
    ⚠️ 2026-10-12 改为「默认值 + 可按调用覆盖」：
    实测上游延迟波动极大（同一 prompt 1.7s ~ 17.9s）。对**首题**这种
    "内容本就可预期、用户正在全屏 loading 干等"的调用，60s 上限过宽 ——
-   万一上游抖动，用户会在 loading 页等到 60s（主模型失败再切备选则是 120s）。
+   万一上游抖动，用户会在 loading 页等到 60s。
    允许调用方传更短的 timeoutMs（见 generateFirstQuestion），超时后走它自己的
    兜底开场题，用户几乎无感。其余调用（流式答题、报告生成）仍用默认 60s ——
    那些场景内容不可预期，等久一点也好过拿到兜底文案。 */
@@ -36,74 +39,54 @@ const initClients = () => {
       timeout: AI_TIMEOUT_MS
     })
   }
-  if (!backupClient && config.ai.backup.apiKey) {
-    backupClient = new OpenAI({
-      apiKey: config.ai.backup.apiKey,
-      baseURL: config.ai.backup.baseUrl,
-      timeout: AI_TIMEOUT_MS
-    })
-  }
 }
 
 /**
- * 调用大模型，支持自动重试和备选模型切换
+ * 调用大模型（v35：单通道，不再有备选模型切换）
+ *
+ * 失败语义必须是**明确失败**：抛 AIServiceError 由调用方决定怎么兜底。
+ * 不做「主备静默切换」——上一版正是因为它，主通道过期很久都没人发现。
  */
 const callChat = async (messages, options = {}) => {
   initClients()
   const { temperature = 0.7, maxTokens = 2000, stream = false, onChunk } = options
-  /* 单次调用可覆盖超时（见 AI_TIMEOUT_MS 上方说明）。
-     兜底再乘 2：主模型 + 备选模型各等一次，总时长不应超过 timeoutMs 的两倍预算，
-     否则"缩短超时"就失去意义。 */
+  /* 单次调用可覆盖超时（见 AI_TIMEOUT_MS 上方说明）。 */
   const perCallTimeout = Number(options.timeoutMs) > 0 ? Number(options.timeoutMs) : AI_TIMEOUT_MS
 
   // 未配置 API key：立即抛错，由调用方走兜底流程（不等待网络超时）
   if (!config.ai.apiKey) {
-    logger.warn('AI 调用被跳过，走兜底流程: AI_API_KEY 未配置')
+    logger.error('【AI 未配置】AI_API_KEY 为空，本次请求未调用模型，将走业务兜底')
     throw new AIServiceError('AI_API_KEY 未配置，请检查服务端环境变量')
   }
 
-  const tryCall = async (client, model) => {
-    return client.chat.completions.create({
-      model,
+  let response
+  try {
+    response = await mainClient.chat.completions.create({
+      model: config.ai.model,
       messages,
       temperature,
       max_tokens: maxTokens,
       stream,
       timeout: perCallTimeout
     })
-  }
-
-  try {
-    const response = await tryCall(mainClient, config.ai.model)
-    if (stream) {
-      // 流式处理
-      for await (const chunk of response) {
-        const content = chunk.choices[0]?.delta?.content || ''
-        if (content && onChunk) onChunk(content)
-      }
-      return null
-    }
-    return response.choices[0].message.content
   } catch (err) {
-    logger.warn(`主模型调用失败，尝试备选模型: ${err.message}`)
-    if (backupClient) {
-      try {
-        const response = await tryCall(backupClient, config.ai.backup.model)
-        if (stream) {
-          for await (const chunk of response) {
-            const content = chunk.choices[0]?.delta?.content || ''
-            if (content && onChunk) onChunk(content)
-          }
-          return null
-        }
-        return response.choices[0].message.content
-      } catch (err2) {
-        logger.error(`备选模型也调用失败: ${err2.message}`)
-        throw new AIServiceError('AI服务暂时不可用，请稍后重试', err2)
-      }
-    }
+    /* ⚠️ 这一行必须是 error 级别、且带模型名与 baseURL 的关键片段。
+       上一版这里只 warn「主模型调用失败，尝试备选模型」，随后静默切到备选，
+       于是「主通道已过期」这件事在日志里看起来只是普通重试，长期没人发现，
+       最终表现为用户拿到的全是兜底文案。现在单通道，失败即是失败。 */
+    logger.error(`【AI 调用失败】model=${config.ai.model} base=${config.ai.baseUrl} err=${err.message}`)
     throw new AIServiceError('AI服务暂时不可用，请稍后重试', err)
   }
+
+  if (stream) {
+    // 流式处理
+    for await (const chunk of response) {
+      const content = chunk.choices[0]?.delta?.content || ''
+      if (content && onChunk) onChunk(content)
+    }
+    return null
+  }
+  return response.choices[0].message.content
 }
 
 /**
@@ -396,48 +379,78 @@ const rescoreRounds = async (params) => {
  * 单题快速点评
  */
 const quickReview = async (question, answer, position_name = '') => {
-  const prompt = `你是一位专业的面试教练。请对以下面试回答进行点评和打分。
+  /* v35 提示词重写：补上**评分档位**与**硬性下限**。
+   *
+   * 旧提示词只写「"score": 0-100的总分」，没有任何锚点与反例约束。
+   * 实测后果：用户对一道 HR 题只回答「确实」两个字，模型给出了 60 分
+   * （并附一句"表达完整"式的客套点评）—— 不是模型蠢，是**没告诉它什么叫低分**。
+   * 无约束时给出"看起来安全的中间值"是模型的合理行为。
+   *
+   * 另外旧代码在兜底时**伪造** score: 60 与 strengths: ['表达完整，有回应问题']，
+   * 那对「确实」这种回答是纯粹的假话。已在下方改为 score: null + fallback 标记，
+   * 让前端能如实显示「本次未能评分」，而不是假装打过分。 */
+  const prompt = `你是一位严格、专业的面试教练。请对以下面试回答进行点评和打分。
 
 问题：${question}
 ${position_name ? `目标岗位：${position_name}` : ''}
 候选人回答：${answer}
 
-请按以下JSON格式输出：
+【评分标准（满分 100）】
+- 0-20 分：答非所问，或内容过于简略（少于 20 字、只有词语 / 附和 / 敷衍），完全没有展开
+- 21-40 分：点到了方向但缺乏实质内容，没有具体做法、例子或理由
+- 41-60 分：基本回答问题，有框架但空泛，缺少具体细节支撑
+- 61-80 分：结构清晰、有具体做法或例子，表达基本到位
+- 81-100 分：结构严谨、有量化结果或深度洞察，体现真实经验
+
+【硬性要求】
+1. 若候选人回答少于 20 个字，或没有针对问题作答，分数**不得高于 20 分**
+2. 分数必须与点评一致：给出低分时，不要使用"表达完整""回答到位"这类正面措辞
+3. strengths 只在确实存在优点时才写；若回答过短或答非所问，strengths 返回空数组
+4. 点评要具体指出问题，不要使用放之四海而皆准的套话
+
+请严格按以下 JSON 格式输出，不要有其他文字：
 {
-  "score": 0-100的总分,
-  "comment": "整体点评（100字以内）",
+  "score": 0-100 的整数,
+  "comment": "整体点评（100 字以内，与分数一致）",
   "strengths": ["优点1", "优点2"],
   "suggestions": ["改进建议1", "改进建议2"]
 }`
+
+  /* 兜底对象：AI 不可用时返回。
+     ⚠️ score 为 null（不是 0、也不是 60）：0 会被读成"答得极差"，
+     60 会被读成"勉强及格"，两者都是在没有评分依据时对用户撒谎。
+     fallback: true 让前端能显示「本次系统繁忙，未能评分」。 */
+  const fallbackResult = {
+    score: null,
+    comment: '本次未能完成 AI 点评（服务暂时不可用），请稍后重新点评。',
+    strengths: [],
+    suggestions: [],
+    fallback: true
+  }
 
   let content
   try {
     content = await callChat([{ role: 'user', content: prompt }], { temperature: 0.5 })
   } catch (e) {
-    logger.warn(`快速点评 AI 调用失败，使用兜底: ${e.message}`)
-    return {
-      score: 60,
-      comment: '回答已收到。建议补充具体案例与量化结果，让论述更有说服力。',
-      strengths: ['表达完整，有回应问题'],
-      suggestions: ['使用 STAR 结构重述一遍', '补充一个可量化的结果数据'],
-      fallback: true
-    }
+    logger.error(`【快速点评失败】AI 调用失败，返回未评分状态: ${e.message}`)
+    return fallbackResult
   }
   try {
     const result = await parseAIJson(content, '请严格按照JSON格式输出，字段包括score, comment, strengths, suggestions。')
-    result.score = Math.max(0, Math.min(100, Math.round(Number(result.score) || 60)))
+    /* 分数解析：不再用 `|| 60` 兜底。
+       旧写法 `Number(result.score) || 60` 会把「模型返回 null / 空串 / 非数字」
+       静默变成 60 分——又一条"看起来打过分"的假象。
+       现在：解析不出有效数字就置 null，并标记 fallback，交由前端如实展示。 */
+    const raw = Number(result.score)
+    const valid = Number.isFinite(raw)
+    result.score = valid ? Math.max(0, Math.min(100, Math.round(raw))) : null
+    if (!valid) result.fallback = true
     result.strengths = Array.isArray(result.strengths) ? result.strengths : []
     result.suggestions = Array.isArray(result.suggestions) ? result.suggestions : []
     return result
   } catch (e) {
-    logger.warn(`快速点评解析失败，使用兜底: ${e.message}`)
-    return {
-      score: 60,
-      comment: '回答已收到。建议补充具体案例与量化结果，让论述更有说服力。',
-      strengths: ['表达完整，有回应问题'],
-      suggestions: ['使用 STAR 结构重述一遍', '补充一个可量化的结果数据'],
-      fallback: true
-    }
+    logger.error(`【快速点评失败】AI 返回解析失败，返回未评分状态: ${e.message}`)
+    return fallbackResult
   }
 }
 

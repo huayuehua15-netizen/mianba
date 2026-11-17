@@ -62,10 +62,13 @@ for (const file of walk(SRC)) {
 
   const shortSide = (cls) => {
     const esc = cls.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-    const re = new RegExp(`\\.${esc}(?![-\\w])[^{]*\\{([^}]*)\\}`, 'g')
+    /* v35 修复（第十四批）：捕获类名与 { 之间的选择器残段，若含伪元素/伪类
+       （::before / :after 等）则跳过 —— 装饰块的尺寸不是点击目标的尺寸 */
+    const re = new RegExp(`\\.${esc}(?![-\\w])([^{]*)\\{([^}]*)\\}`, 'g')
     let m
     while ((m = re.exec(css))) {
-      const blk = m[1]
+      if (/::/.test(m[1]) || /:(before|after)\b/i.test(m[1])) continue
+      const blk = m[2]
       const n = (r) => { const x = blk.match(r); return x ? Number(x[1]) : null }
       const w = n(/width:\s*(\d+)rpx/)
       const h = n(/height:\s*(\d+)rpx/)

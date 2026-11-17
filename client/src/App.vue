@@ -101,18 +101,23 @@ onHide(() => {
 
 <style lang="scss">
 /* ============================================================================
- * 全局基础 —— 单色极简 v22（对标：小鸡专注）
- * 层次只靠两件事：1rpx hairline 描边 / 浅填充底。禁用重阴影与彩色阴影。
+ * 全局基础 —— 纸本朱砂 v34（Paper & Vermilion）
+ * ============================================================================
+ * 层次只用两件事：1rpx 发丝线（$rule）+ 底色差（纸面/卡片/凹槽）。
+ * 禁用重阴影与彩色阴影；深色实体统一走 $ink-gradient 一套配方。
+ *
+ * ⚠️ 本文件被 17 个页面 + 14 个组件依赖。修改既有类名/结构属于回归风险，
+ *    本轮（v34）保留**全部既有类名**，只改值，不删类。
  * ========================================================================== */
 
 /* 全局统一缓动变量：让按压反馈的进入与回弹同速，避免"跳变" */
 page {
   position: relative;
-  background-color: $bg-page;         /* 纯白：不可改暖色，否则过度滚动区域露色 */
+  background-color: $paper;        /* 米白纸面：全站唯一底色，勿改纯白 */
   color: $text-1;
   font-family: $font-sans;
   font-size: 28rpx;
-  line-height: 1.55;
+  line-height: 1.56;
   -webkit-font-smoothing: antialiased;
   -webkit-tap-highlight-color: transparent;
   --status-bar-height: 44px;
@@ -129,11 +134,14 @@ view, text { -webkit-user-select: none; user-select: none; }
 .serif { font-family: $font-display; font-weight: $weight-heavy; }
 .mono  { font-family: $font-mono; font-variant-numeric: tabular-nums; }
 
-/* ===== 展示级字阶（参考 APP：粗体 + 轻微负字距，收紧才显精致） ===== */
-.display-xl { font-size: 88rpx;  font-weight: $weight-heavy; letter-spacing: -2rpx;   line-height: 1.05; color: $text-1; }
-.display-lg { font-size: 64rpx;  font-weight: $weight-heavy; letter-spacing: -1.5rpx; line-height: 1.08; color: $text-1; }
-.display-md { font-size: 48rpx;  font-weight: $weight-bold;  letter-spacing: -1rpx;   line-height: 1.18; color: $text-1; }
-.display-sm { font-size: 36rpx;  font-weight: $weight-bold;  letter-spacing: -0.5rpx; line-height: 1.25; color: $text-1; }
+/* ===== 展示级字阶 =====
+ * 纸本风：粗体 + 轻微负字距（收紧才显精致）。
+ * v34 相比 v33 收小一档（88→80 / 64→56）：米白底上过大的字会显得空。
+ */
+.display-xl { font-size: 80rpx;  font-weight: $weight-heavy; letter-spacing: -2rpx;   line-height: 1.06; color: $text-1; }
+.display-lg { font-size: 56rpx;  font-weight: $weight-heavy; letter-spacing: -1.6rpx; line-height: 1.1;  color: $text-1; }
+.display-md { font-size: 46rpx;  font-weight: $weight-bold;  letter-spacing: -1rpx;   line-height: 1.18; color: $text-1; }
+.display-sm { font-size: 36rpx;  font-weight: $weight-bold;  letter-spacing: -0.6rpx; line-height: 1.26; color: $text-1; }
 
 /* ===== 页面骨架 ===== */
 .page-shell {
@@ -155,11 +163,11 @@ view, text { -webkit-user-select: none; user-select: none; }
 }
 .page-head-title {
   font-family: $font-display;
-  font-size: 64rpx;
+  font-size: 60rpx;
   font-weight: $weight-heavy;
   color: $text-1;
   line-height: 1.08;
-  letter-spacing: -1.5rpx;
+  letter-spacing: -1.8rpx;
 }
 .page-head-meta {
   font-size: 26rpx;
@@ -170,7 +178,7 @@ view, text { -webkit-user-select: none; user-select: none; }
 /* ===== 区块标题 ===== */
 .sec-title {
   font-family: $font-display;
-  font-size: 44rpx;
+  font-size: 40rpx;
   font-weight: $weight-heavy;
   color: $text-1;
   line-height: 1.2;
@@ -179,7 +187,7 @@ view, text { -webkit-user-select: none; user-select: none; }
 }
 .section-title { /* 旧名兼容 */
   font-family: $font-display;
-  font-size: 44rpx;
+  font-size: 40rpx;
   font-weight: $weight-heavy;
   color: $text-1;
   line-height: 1.2;
@@ -199,13 +207,13 @@ view, text { -webkit-user-select: none; user-select: none; }
 /* ===== 面板 / 卡片 =====
  * 两种层次手段，同一张页面里只选一种，不要混用：
  *   .glass-panel / .card  → 白底 + 1rpx hairline（有边界感的"容器"）
- *   .card-flat            → 浅填充无描边（更柔和的"分组"）
+ *   .card-flat            → 凹槽填充无描边（更柔和的"分组"）
  */
 .glass-panel {
   position: relative;
-  background: $bg-card;
-  border: 1rpx solid $border-glass;
-  border-radius: $radius-xl;
+  background: $paper-card;
+  border: 1rpx solid $rule;
+  border-radius: $radius-lg;
 }
 
 .card {
@@ -220,30 +228,37 @@ view, text { -webkit-user-select: none; user-select: none; }
   margin-bottom: $sp-4;
 }
 
-/* 浅填充卡：无描边，参考 APP 的"轻分组" */
+/* 凹槽卡：无描边，靠底色差（纸本风的"内凹"） */
 .card-flat {
-  background: $bg-muted;
-  border-radius: $radius-xl;
+  background: $paper-sunken;
+  border-radius: $radius-lg;
   padding: $card-padding;
   margin-bottom: $sp-4;
 }
 
 /* 底部固定栏 */
 .glass {
-  background: #FFFFFF;
-  border-top: 1rpx solid $border-glass;
+  background: $paper;
+  border-top: 1rpx solid $rule;
   border-radius: 0;
 }
 
 /* 底部抽屉 */
 .sheet {
-  background: $bg-card;
+  background: $paper;
   border-radius: $radius-2xl $radius-2xl 0 0;
   box-shadow: $shadow-sheet;
   padding-bottom: env(safe-area-inset-bottom);
 }
 
-/* 图标底座（参考 APP 的小方块图标容器） */
+/* 图标底座（纸本：接近方形的浅槽，不是圆形）
+ *
+ * v35 修正（用户实测反馈「图标和背景不搭配」）：
+ * 旧实现只有 background: $paper-sunken(#F2EEE7)，而页面底是 $paper(#FAF8F4)、
+ * 卡片底是纯白 —— 三个明度挤在极窄区间，**底块几乎看不出边界**，
+ * 读起来不像"容器"，像图标背后一块没擦干净的印子。
+ * 现在补一根 1rpx 发丝描边（$rule-strong），用「线」而不是「面」来界定边界：
+ * 既能看清容器，又不会像重填充那样把一行导航压出层级。 */
 .icon-tile {
   display: flex;
   align-items: center;
@@ -251,12 +266,14 @@ view, text { -webkit-user-select: none; user-select: none; }
   width: 72rpx;
   height: 72rpx;
   border-radius: $radius-md;
-  background: $bg-fill;
+  background: $paper-sunken;
+  border: 1rpx solid $rule-strong;
   flex-shrink: 0;
 }
-.icon-tile.lg { width: 96rpx; height: 96rpx; border-radius: $radius-lg; }
-.icon-tile.ink { background: $ink; }
-.icon-tile .tile-icon { width: 40rpx; height: 40rpx; }
+.icon-tile.lg { width: 92rpx; height: 92rpx; border-radius: $radius-lg; }
+/* 墨底变体：不需要描边（深色面上描边会显脏） */
+.icon-tile.ink { background: $ink; border-color: transparent; }
+.icon-tile .tile-icon { width: 38rpx; height: 38rpx; }
 
 /* ===== 信息图数据卡 ===== */
 .stat-card {
@@ -267,13 +284,9 @@ view, text { -webkit-user-select: none; user-select: none; }
   align-items: flex-start;
 }
 .stat-card-num {
-  font-family: $font-display;
-  font-size: 64rpx;
+  @include readout(60rpx);
   font-weight: $weight-heavy;
   color: $text-1;
-  line-height: 1;
-  font-variant-numeric: tabular-nums;
-  letter-spacing: -2rpx;
 }
 .stat-card-num.accent { color: $accent; }
 .stat-card-num.gold { color: $warning; }
@@ -285,53 +298,51 @@ view, text { -webkit-user-select: none; user-select: none; }
 }
 
 /* ===== 按钮 =====
- * 参考 APP：主按钮纯黑实底方圆形，字重 700，无阴影、无字距（中文加字距会显松散）。
+ * 纸本风：主按钮墨色方圆（20rpx），字重 700，无阴影、无字距。
  */
 .btn {
   display: flex;
   align-items: center;
   justify-content: center;
-  height: 104rpx;
+  height: 100rpx;
   border-radius: $radius-btn;
-  font-size: 32rpx;
+  font-size: 31rpx;
   font-weight: $weight-bold;
-  letter-spacing: 0;
+  letter-spacing: 0.5rpx;
   transition: opacity $motion-fast $ease-out, transform $motion-fast $ease-out, background-color $motion-fast $ease-out;
 }
 
-/* 主按钮：纯黑实底 */
+/* 主按钮：墨色实底 */
 .btn-primary {
   background: $ink;
   color: #FFFFFF;
   box-shadow: none;
 }
-/* 禁用态（v24 对比度修复）：原 $bg-fill-strong(#EBEBEB) 底 + $text-4(#C8C8C8) 字
-   = 1.4:1，读作「界面坏了」而不是「还没选岗位」。改用浅填充底 + $text-3，
-   既保留「明显不可点」的灰，又让按钮上的字真正可读（灰底 3.5:1）。 */
+/* 禁用态：凹槽底 + 辅助灰字（3.5:1，读作"还没准备好"而非"界面坏了"） */
 .btn-primary.disabled {
-  background: $bg-fill-strong;
+  background: #E8E2D8;
   color: $text-3;
   box-shadow: none;
   transform: none;
 }
 
-/* 次要按钮：浅填充，无描边（参考 APP 的次级操作） */
+/* 次要按钮：凹槽填充，无描边 */
 .btn-secondary {
-  background: $bg-fill;
+  background: $paper-sunken;
   color: $ink;
 }
 
-/* 描边按钮：白底 + hairline（参考 APP 的"左滑取消"类弱操作） */
+/* 描边按钮：透明底 + hairline */
 .btn-outline {
   background: transparent;
   color: $text-2;
-  border: 1rpx solid $border-glass;
-  letter-spacing: 0;
+  border: 1rpx solid $rule-strong;
+  letter-spacing: 0.5rpx;
 }
 
 .btn-soft {
-  background: $accent-soft;
-  color: $accent;
+  background: $verm-soft;
+  color: $verm;
 }
 
 .btn-accent {
@@ -340,8 +351,8 @@ view, text { -webkit-user-select: none; user-select: none; }
   box-shadow: none;
 }
 
-.btn-sm { height: 80rpx; font-size: 28rpx; border-radius: $radius-btn; }
-.btn-lg { height: 112rpx; font-size: 34rpx; }
+.btn-sm { height: 76rpx; font-size: 27rpx; border-radius: $radius-btn; }
+.btn-lg { height: 108rpx; font-size: 33rpx; }
 
 .btn-ghost {
   background: transparent;
@@ -352,11 +363,7 @@ view, text { -webkit-user-select: none; user-select: none; }
   padding: $sp-2 0;
 }
 
-/* ===== 按压反馈（全站唯一实现，页面不得再各自覆写） =====
- * 进入有过渡；配合基础类上的 transition，回弹同速 → 手感一致不生硬。
- * v23：参数收敛到 $press-* 变量（此前散见 8 组野生值）。
- * v29：补 .hover-press-strong 给大体量元素（hero 卡、大卡）。
- */
+/* ===== 按压反馈（全站唯一实现，页面不得再各自覆写） ===== */
 .hover-press {
   opacity: $press-opacity;
   transform: scale($press-scale);
@@ -364,24 +371,13 @@ view, text { -webkit-user-select: none; user-select: none; }
 }
 
 /* 大体量元素的按压：同一语义、更浅的幅度。
- * 0.72 对一张 88rpx 的小行是「明确按下去」，对一张占半屏的 hero 卡却像「界面卡了一下」——
- * 元素越大，同样的比例缩放读起来越重。两套值让首页 hero、报告页 hero、
- * 我的页 hero 的手感对齐，这是「跨页一致」最容易被忽略的一环。
- *
- * v31 补投影反馈：原设计里 hero 白胶囊按下时「投影收近」，那条声明写在
- * `.hero-cta:active` 里 —— 而小程序不支持 :active 伪类，它从未真正生效。
- * 删掉 :active 后若不补，等于静默丢掉一个原本想要的质感。
+ * 0.72 对一张 88rpx 的小行是「明确按下去」，对一张占半屏的 hero 卡却像「界面卡了一下」。
  *
  * ⚠️ 必须用「同元素双类」写法（`.hero-cta.hover-press-strong`）：
  * 小程序的 hover-class 是把类加到**目标元素自身**，不是它的祖先。
- * 所以 `.hover-press-strong .hero-cta`（后代选择器）永远匹配不到 ——
- * 两者是同一个节点，不存在祖先关系。这里踩过一次坑，勿改回后代写法。
- *
- * 对照：`.hover-press .start-btn-arrow`（interview-config）能生效，
- * 是因为那里 .start-btn-arrow 确实是带 hover 类的 .start-btn 的子节点。
- * 只动 box-shadow 这个静态属性，不引入重绘动画。 */
+ */
 .hero-cta.hover-press-strong {
-  box-shadow: inset 0 1rpx 0 rgba(0, 0, 0, 0.06);
+  box-shadow: inset 0 1rpx 0 rgba(23, 19, 14, 0.06);
 }
 .hover-press-strong {
   opacity: $press-opacity-strong;
@@ -389,39 +385,38 @@ view, text { -webkit-user-select: none; user-select: none; }
   transition: opacity $motion-base $ease-out, transform $motion-base $ease-out;
 }
 
-/* v31 同理补回「我的」页主 CTA 的按压投影（原写在 .main-btn:active，从未生效）。
-   同样是同元素双类 —— 见上方说明。 */
 .main-btn.hover-press-strong {
   box-shadow: inset 0 1rpx 0 rgba(255, 255, 255, 0.10);
 }
 
-/* ===== 重试 / 错误按钮（全站统一） =====
- * 此前 history / history-detail / stats / positions 四处拷贝 50rpx 野生圆角、无按压态。
- * 四页现已统一引用本类（配合 hover-class="hover-press"）。
- */
+/* ===== 重试 / 错误按钮（全站统一） ===== */
 .btn-retry {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  height: 88rpx;
+  height: 84rpx;
   padding: 0 $sp-7;
   border-radius: $radius-btn;
   background: $ink;
   color: #FFFFFF;
   font-size: 28rpx;
   font-weight: $weight-bold;
+  letter-spacing: 0.5rpx;
   transition: opacity $motion-fast $ease-out, transform $motion-fast $ease-out;
 }
 
-/* ===== 选择芯片 ===== */
+/* ===== 选择芯片 =====
+ * chip 是唯一保留胶囊的元素（"可切换的多选项"本身就是胶囊语义）。
+ * 选中态 = 墨底白字（纸本不用朱砂做选中，朱砂留给"盖章"）。
+ */
 .chip {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  height: 68rpx;
+  height: 64rpx;
   padding: 0 $sp-4;
   border-radius: $radius-pill;
-  background: $bg-fill;
+  background: $paper-sunken;
   color: $text-2;
   font-size: 26rpx;
   font-weight: $weight-medium;
@@ -440,16 +435,17 @@ view, text { -webkit-user-select: none; user-select: none; }
   padding: $sp-4 0;
   min-height: 104rpx;
   box-sizing: border-box;
-  border-bottom: 1rpx solid $border-glass;
+  border-bottom: 1rpx solid $rule;
   transition: opacity $motion-fast $ease-out;
 }
 .list-row:last-child { border-bottom: none; }
 .list-row-main { flex: 1; min-width: 0; }
 .list-row-title {
-  font-size: 32rpx;
+  font-size: 31rpx;
   font-weight: $weight-semibold;
   color: $text-1;
   line-height: 1.35;
+  letter-spacing: -0.3rpx;
 }
 .list-row-meta {
   font-size: 24rpx;
@@ -458,12 +454,10 @@ view, text { -webkit-user-select: none; user-select: none; }
   line-height: 1.4;
 }
 .list-row-value {
-  font-family: $font-display;
-  font-size: 32rpx;
+  @include readout(32rpx);
   font-weight: $weight-bold;
   color: $text-1;
   margin-left: $sp-3;
-  font-variant-numeric: tabular-nums;
 }
 .list-row-arrow {
   font-size: 34rpx;
@@ -473,20 +467,21 @@ view, text { -webkit-user-select: none; user-select: none; }
   font-weight: $weight-regular;
 }
 
-/* ===== 输入框（浅填充无描边，参考 APP 做法） ===== */
+/* ===== 输入框（凹槽填充无描边；v35 补压印 —— 只有底色没有 inset，"凹"是假的） ===== */
 .input-field {
   background: $input-bg;
   border-radius: $radius-md;
+  box-shadow: $emboss-2;
   height: 104rpx;
   padding: 0 $sp-4;
   font-size: 30rpx;
   color: $text-1;
 }
 
-/* ===== 巨数字 ===== */
-.num-hero { font-family: $font-display; font-size: 120rpx; font-weight: $weight-heavy; color: $text-1; line-height: 1;   font-variant-numeric: tabular-nums; letter-spacing: -4rpx; }
-.num-xl   { font-family: $font-display; font-size: 88rpx;  font-weight: $weight-heavy; color: $text-1; line-height: 1.05; font-variant-numeric: tabular-nums; letter-spacing: -2rpx; }
-.num-lg   { font-family: $font-display; font-size: 56rpx;  font-weight: $weight-heavy; color: $text-1; line-height: 1.1;  font-variant-numeric: tabular-nums; }
+/* ===== 巨数字（全部等宽：这是本设计系统最硬的规则） ===== */
+.num-hero { @include readout(112rpx); font-weight: $weight-heavy; color: $text-1; letter-spacing: -4rpx; }
+.num-xl   { @include readout(84rpx);  font-weight: $weight-heavy; color: $text-1; }
+.num-lg   { @include readout(54rpx);  font-weight: $weight-heavy; color: $text-1; }
 .num-label { font-size: 22rpx; color: $text-3; margin-top: 12rpx; }
 
 /* ===== 文本省略 ===== */
@@ -498,25 +493,35 @@ view, text { -webkit-user-select: none; user-select: none; }
   overflow: hidden;
 }
 
-/* ===== 标签徽章（默认走胶囊，与 chip 同语言） ===== */
+/* ===== 标签徽章（纸本：小方圆角，不是胶囊） ===== */
 .tag {
   display: inline-flex;
   align-items: center;
-  padding: 6rpx 20rpx;
-  border-radius: $radius-pill;
-  font-size: 22rpx;
+  padding: 4rpx 12rpx;
+  border-radius: $radius-xs;
+  font-size: 21rpx;
   line-height: 1.5;
   font-weight: $weight-medium;
+  letter-spacing: 0.3rpx;
 }
-.tag-default { background: $bg-fill; color: $text-3; }
+.tag-default { background: $paper-sunken; color: $text-3; }
 .tag-ink { background: $ink; color: #FFFFFF; }
 .tag-primary { background: $accent-soft; color: $accent; }
 .tag-success { background: $success-soft; color: $success-deep; }
 .tag-warning { background: $warning-soft; color: $warning-deep; }
-.tag-danger { background: $danger-soft; color: $danger-deep; }
+.tag-danger { background: $verm-soft; color: $verm; }
 .tag-accent { background: $accent-soft; color: $accent; }
+/* 朱砂描边标签：用于「校招 / 社招」这类"印章属性" */
+.tag-verm {
+  background: transparent;
+  border: 1rpx solid $verm-line;
+  color: $verm;
+  font-family: $font-mono;
+  font-size: 20rpx;
+  letter-spacing: 0.6rpx;
+}
 
-/* ===== 状态小圆点（单色阶，不再引入蓝色） ===== */
+/* ===== 状态小圆点 ===== */
 .status-dot {
   display: inline-flex;
   align-items: center;
@@ -526,15 +531,15 @@ view, text { -webkit-user-select: none; user-select: none; }
 }
 .status-dot::before {
   content: '';
-  width: 12rpx;
-  height: 12rpx;
+  width: 10rpx;
+  height: 10rpx;
   border-radius: 50%;
   background: $text-4;
 }
 .status-dot.completed { color: $text-2; }
 .status-dot.completed::before { background: $ink; }
-.status-dot.in_progress { color: $text-2; }
-.status-dot.in_progress::before { background: $mauve; }
+.status-dot.in_progress { color: $verm; }
+.status-dot.in_progress::before { background: $verm; }
 .status-dot.interrupted { color: $text-3; }
 .status-dot.interrupted::before { background: $text-4; }
 
@@ -542,24 +547,22 @@ view, text { -webkit-user-select: none; user-select: none; }
 .pill-badge {
   display: inline-flex;
   align-items: center;
-  padding: 6rpx 20rpx;
+  padding: 4rpx 14rpx;
   border-radius: $radius-pill;
-  font-size: 22rpx;
+  font-size: 21rpx;
   line-height: 1.5;
   font-weight: $weight-medium;
 }
 .pill-badge.ink { background: $ink; color: #FFFFFF; }
-.pill-badge.accent { background: $accent-soft; color: $accent; }
-.pill-badge.muted { background: $bg-fill; color: $text-3; }
+.pill-badge.accent { background: $verm-soft; color: $verm; }
+.pill-badge.muted { background: $paper-sunken; color: $text-3; }
 
-/* ===== 入场动效（位移克制到 12rpx，参考 APP 不会大位移"飘入"） ===== */
+/* ===== 入场动效（位移克制到 12rpx） ===== */
 @keyframes fadeUp {
   from { opacity: 0; transform: translateY(12rpx); }
   to   { opacity: 1; transform: none; }
 }
-/* 纯淡入：遮罩/浮层不该有位移（v23，此前遮罩错用 fadeUp）。
- * 定义在全局 app.wxss，页面/组件可直接 animation: fadeIn 引用
- * （实现：report 海报遮罩、loading-overlay 白屏） */
+/* 纯淡入：遮罩/浮层不该有位移 */
 @keyframes fadeIn {
   from { opacity: 0; }
   to   { opacity: 1; }
@@ -580,14 +583,12 @@ view, text { -webkit-user-select: none; user-select: none; }
   40% { transform: scale(1); opacity: 1; }
 }
 
-/* 骨架屏（中性灰，不带紫调）
-   v31：此前 .skeleton 只有静态灰块且**全项目零使用**，页面加载期一律白屏。
-   现补扫光动画 —— 静态灰块会显得"卡住"，缓慢扫过的高光才读作"在加载"。
+/* 骨架屏（纸本：凹槽底 + 慢扫光）
    实现要点：扫光走伪元素 + translateX（合成层），
    不要用 background-position 做动画 —— 那会每帧触发重绘。 */
 .skeleton {
-  background: $bg-fill;
-  border-radius: $radius-sm;
+  background: $paper-sunken;
+  border-radius: $radius-xs;
   position: relative;
   overflow: hidden;
 }
@@ -600,7 +601,7 @@ view, text { -webkit-user-select: none; user-select: none; }
   bottom: 0;
   background: linear-gradient(90deg,
     rgba(255, 255, 255, 0) 0%,
-    rgba(255, 255, 255, 0.75) 50%,
+    rgba(255, 253, 250, 0.85) 50%,
     rgba(255, 255, 255, 0) 100%);
   transform: translateX(-100%);
   animation: skShimmer 1.4s ease-in-out infinite;
@@ -623,47 +624,42 @@ view, text { -webkit-user-select: none; user-select: none; }
 
 /* 分隔线 */
 .subtle-border {
-  border-top: 1rpx solid $border-glass;
+  border-top: 1rpx solid $rule;
   padding-top: $sp-3;
   margin-top: $sp-3;
 }
 
 /* 顶部圆角分隔条 */
 .top-curve {
-  border-top-left-radius: $radius-xl;
-  border-top-right-radius: $radius-xl;
+  border-top-left-radius: $radius-lg;
+  border-top-right-radius: $radius-lg;
 }
 
 /* ===== segmented ===== */
 .seg-bar {
   display: flex;
-  background: $bg-fill;
-  border-radius: $radius-pill;
-  padding: 6rpx;
+  background: $paper-sunken;
+  border-radius: $radius-md;
+  padding: 5rpx;
 }
 .seg-item {
   flex: 1;
   text-align: center;
-  padding: 14rpx 0;
+  padding: 13rpx 0;
   font-size: 26rpx;
   color: $text-2;
-  border-radius: $radius-pill;
+  border-radius: $radius-sm;
   transition: background-color $motion-fast $ease-out, color $motion-fast $ease-out;
 }
 .seg-item.active {
-  background: $ink;
-  color: #FFFFFF;
+  background: $paper-card;
+  color: $ink;
   font-weight: $weight-semibold;
+  box-shadow: 0 1rpx 3rpx rgba(23, 19, 14, 0.08);
 }
 
 /* ============================================================================
- * v32 跨页一致性收口 —— 以下全部为【新增类】，不修改上方任何既有规则
- * ============================================================================
- * 缘起：settings / about / help / privacy / agreement 这 5 个页面
- * 各自把「自定义导航栏」的 7 条 CSS 写了 5 遍，且有两页漏了左右留白。
- * 差别逐条列在 docs/ui-polish-system.md。这里只补「确实缺失的通用类」，
- * 不改动 .page-shell / .container / .card / .btn / .hover-press 等既有类 ——
- * 它们被全站 17 个页面依赖，任何改动都是回归风险。
+ * 以下为跨页共享配方（v32 起逐步收口，v34 全部改为纸本语言）
  * ========================================================================== */
 
 /* ===== 自定义导航栏（设置类页面共用）=====
@@ -676,28 +672,11 @@ view, text { -webkit-user-select: none; user-select: none; }
  *     <view class="pg-nav-side pg-nav-right"></view>
  *   </view>
  *
- * 两个必须知道的约束：
- *   ① paddingTop / paddingRight 由页面通过 :style 注入（状态栏高度 + 微信胶囊宽度），
- *      必须是**模块级同步测量**，不能放 onMounted —— 否则首帧用兜底值、挂载后跳一下。
- *      5 个页面都已经这么做了，这里只是把样式收敛过来。
- *   ② 左右留白由宿主页面的 .page 提供（$page-padding）。导航栏自身不写左右 padding，
- *      否则会与页面留白叠加成两倍缩进。
- */
-/* v33（2026-11-08）：导航栏改为**吸顶固定**。
- * 起因（用户反馈）：协议 / 隐私这类长文档页往下滚，返回键跟着内容滚走了，
- *   滚到中段想返回必须先滚回顶部 —— 导航栏本来就该常驻。
- *
  * 三个必须配套的点，缺一个就会出问题：
  *   ① position: fixed + z-index：脱离文档流、盖在内容之上；
  *   ② 页面必须有**等高占位块**（.pg-nav-hold），否则内容会钻到导航栏下面；
- *   ③ 背景必须是**实色**（$bg-page 白），不能透明 —— 否则滚动时文字从
- *      导航栏底下透出来（就是俗称的"穿透"）。这里再补一条 1rpx 底边线，
- *      滚动时内容与导航栏的分界才清楚。
- *
- * ⚠️ 为什么占位块高度要用 CSS 变量算：导航栏高度 = 状态栏(动态 px) +
- *    内容高($nav-side-h) + 下间距($nav-gap-bottom)。状态栏高度由页面通过
- *    :style 注入 paddingTop，占位块则读同一个值 —— 所以占位块也必须由
- *    页面注入 style（见各页 .pg-nav-hold 的 :style 绑定）。 */
+ *   ③ 背景必须是**实色**（$paper），不能透明 —— 否则滚动时文字透出来。
+ */
 .pg-nav {
   position: fixed;
   top: 0;
@@ -709,19 +688,16 @@ view, text { -webkit-user-select: none; user-select: none; }
   justify-content: space-between;
   padding-left: 0;
   padding-bottom: $nav-gap-bottom;
-  background: $bg-page;
+  background: $paper;
   box-sizing: border-box;
-  /* 滚动到内容下方时的分界：极浅的一条线，不用阴影（与全站"层次只靠描边"一致） */
   border-bottom: 1rpx solid transparent;
   transition: border-color $motion-fast $ease-out;
 }
-/* 内容滚上来后由页面给 .is-stuck 加一条分隔线（可选增强，见各页 onPageScroll） */
 .pg-nav.is-stuck {
-  border-bottom-color: $border-glass;
+  border-bottom-color: $rule;
 }
 
-/* 占位块：与导航栏等高，把内容顶下来。高度由页面 :style 注入
-   （paddingTop 相同 + 内容高 + 底间距）。 */
+/* 占位块：与导航栏等高，把内容顶下来。 */
 .pg-nav-hold {
   width: 100%;
   flex-shrink: 0;
@@ -732,8 +708,7 @@ view, text { -webkit-user-select: none; user-select: none; }
 }
 
 .pg-nav-side {
-  /* 热区 $nav-side-h(88rpx = 44pt)：微信可点元素建议值。
-     只放大热区，.pg-nav-back 仍是 44rpx —— 视觉零变化，纯可用性。 */
+  /* 热区 $nav-side-h(88rpx = 44pt)：微信可点元素建议值。 */
   flex-shrink: 0;
   display: flex;
   align-items: center;
@@ -744,20 +719,20 @@ view, text { -webkit-user-select: none; user-select: none; }
 .pg-nav-left { justify-content: flex-start; padding-left: $page-padding; }
 .pg-nav-right { width: $nav-hold-w; flex-shrink: 0; }
 
-/* 返回键：箭头套一个 64rpx 圆形浅底，成为明确的「按钮」而不是悬空图标。
-   收敛前是 44rpx 裸箭头直接贴左缘，视觉上像个飘着的小标记。 */
+/* 返回键：箭头套一个 64rpx 底座，成为明确的「按钮」而不是悬空图标。
+   v34：底座由圆形改为圆角方形（纸本语言），背景改为发丝描边。 */
 .pg-nav-back-tile {
   width: $nav-back-tile;
   height: $nav-back-tile;
-  border-radius: 50%;
-  background: $bg-fill;
+  border-radius: $radius-sm;
+  background: $paper-sunken;
+  border: 1rpx solid $rule;
   display: flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
   transition: background-color $motion-fast $ease-out, opacity $motion-fast $ease-out, transform $motion-fast $ease-out;
 }
-/* 按下态：浅底加深一档（$bg-fill → $bg-fill-strong），与全站按压语言一致 */
 .pg-nav-back-tile.pressed { background: $bg-fill-strong; }
 .pg-nav-back { width: $nav-back-size; height: $nav-back-size; display: block; }
 .pg-nav-center {
@@ -767,10 +742,6 @@ view, text { -webkit-user-select: none; user-select: none; }
   align-items: center;
   justify-content: center;
   pointer-events: none;
-  /* 标题要居中于「状态栏以下的内容区」，而不是含状态栏的整块 ——
-     否则标题会整体上移半个状态栏高度。
-     页面把状态栏高度写进 --nav-pad-top（与 .pg-nav 的 paddingTop 同源），
-     这里用它把上下留白对齐，标题就被压回内容区中央。 */
   padding-top: var(--nav-pad-top, 0px);
   padding-bottom: $nav-gap-bottom;
   box-sizing: border-box;
@@ -779,22 +750,14 @@ view, text { -webkit-user-select: none; user-select: none; }
   font-size: $nav-title-size;
   font-weight: $weight-heavy;
   color: $text-1;
-  letter-spacing: -0.5rpx;
+  letter-spacing: -0.4rpx;
 }
 
-/* ===== 页面底部安全区 =====
- * 放在滚动内容的最末尾，替代各页自己写的 .safe-bottom 占位。
- * 收敛前 5 页实测 64 / 112 / 124 / 144rpx 四档漂移（见 $safe-bottom-gap 注释）。 */
+/* ===== 页面底部安全区 ===== */
 .page-safe-bottom { height: calc(#{$safe-bottom-gap} + env(safe-area-inset-bottom)); }
 
 /* ===== 长文档排版（隐私政策 / 用户协议共用）=====
- * 这两页原本是同一份 CSS 的两份拷贝（约 95 行逐字相同，仅注释措辞有别）。
- * 抄两份的代价不是"文件大"，而是**改一处忘一处**：行高一改，
- * 从协议页跳到隐私页会看到同一个正文字号却松紧不同。
- * 收敛后两页只保留自己的 .page 与隐私页独有的 .contact-card。
- *
- * 行高 $reading-line(1.75)：中文长文 1.6~1.75 是可读性区间，
- * 收敛前 1.8 / 1.85 偏松、密集段落会散架。
+ * 行高 $reading-line(1.78)：中文长文可读性区间。
  */
 .doc-head { padding: $sp-3 0 $sp-5; }
 .doc-head-title {
@@ -802,7 +765,7 @@ view, text { -webkit-user-select: none; user-select: none; }
   font-size: $font-3xl;
   font-weight: $weight-black;
   color: $text-1;
-  line-height: 1.1;
+  line-height: 1.12;
   letter-spacing: -2rpx;
 }
 .doc-head-meta {
@@ -812,31 +775,30 @@ view, text { -webkit-user-select: none; user-select: none; }
   color: $text-3;
 }
 
-/* 引言：与正文之间用一条 hairline 分开，不再靠加大字号建立层级 */
+/* 引言：与正文之间用一条 hairline 分开 */
 .doc-lead {
   display: block;
   font-size: $font-md;
   color: $text-2;
   line-height: $reading-line;
   padding-bottom: $sp-6;
-  border-bottom: 1rpx solid $border-glass;
+  border-bottom: 1rpx solid $rule;
 }
 
 .doc-section { padding: $sp-6 0 0; }
-/* 节号：mono 数字序号，极浅，只作目录索引不抢视线 */
+/* 节号：朱砂等宽序号（本设计系统的"盖章"位） */
 .doc-num {
   display: block;
-  font-size: $font-xs;
+  font-family: $font-mono;
+  font-size: 22rpx;
   font-weight: $weight-bold;
-  color: $text-4;
-  font-variant-numeric: tabular-nums;
+  color: $verm;
   letter-spacing: 1rpx;
+  font-variant-numeric: tabular-nums;
 }
 .doc-title {
   display: block;
-  margin-top: 6rpx;
-  /* 34rpx 是原值（不是 $font-lg 32rpx 也不是 $nav-title-size —— 巧合同值，
-     但语义不同，不借导航栏的令牌，避免将来改导航栏字号时误伤长文标题） */
+  margin-top: 8rpx;
   font-size: 34rpx;
   font-weight: $weight-heavy;
   color: $text-1;
@@ -861,8 +823,8 @@ view, text { -webkit-user-select: none; user-select: none; }
   margin-bottom: $reading-gap;
 }
 .doc-dot {
-  width: 10rpx;
-  height: 10rpx;
+  width: 8rpx;
+  height: 8rpx;
   border-radius: 50%;
   background: $ink;
   flex-shrink: 0;

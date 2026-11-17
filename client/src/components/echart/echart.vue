@@ -36,14 +36,14 @@
 import { ref, computed, onMounted, onUnmounted, getCurrentInstance } from 'vue'
 
 /* 与 uni.scss 单色板对齐：改动此处须同步 uni.scss 的 $ink / $border-glass / $mauve */
-const INK = '#1A1A1A'
-const GRID = '#EBEBEB'
-const GRID_SOFT = 'rgba(0,0,0,0.04)'
-const AREA_FILL_TOP = 'rgba(26,26,26,0.16)'
-const AREA_FILL_BOTTOM = 'rgba(26,26,26,0)'
-const RADIAL_FILL_IN = 'rgba(26,26,26,0.17)'
-const RADIAL_FILL_OUT = 'rgba(26,26,26,0.04)'
-const TEXT_3 = '#888888'
+const INK = '#14110D'
+const GRID = '#E6DFD4'
+const GRID_SOFT = 'rgba(23,19,14,0.05)'
+const AREA_FILL_TOP = 'rgba(23,19,14,0.14)'
+const AREA_FILL_BOTTOM = 'rgba(23,19,14,0)'
+const RADIAL_FILL_IN = 'rgba(23,19,14,0.15)'
+const RADIAL_FILL_OUT = 'rgba(23,19,14,0.035)'
+const TEXT_3 = '#8A8075'
 
 const props = defineProps({
   option: { type: Object, required: true },
@@ -139,13 +139,25 @@ const smoothPathD = (pts, clampY) => {
 
 const polyPathD = (pts) => 'M' + pts.map((p) => `${fx(p.x)} ${fx(p.y)}`).join('L') + 'Z'
 
-const dotEls = (p) =>
-  `<circle cx="${fx(p.x)}" cy="${fx(p.y)}" r="4.5" fill="${INK}"/>` +
+const dotEls = (p, ink = INK) =>
+  `<circle cx="${fx(p.x)}" cy="${fx(p.y)}" r="4.5" fill="${ink}"/>` +
   `<circle cx="${fx(p.x)}" cy="${fx(p.y)}" r="1.8" fill="#FFFFFF"/>`
 
 // ---------- 雷达图 ----------
 const buildRadar = (w, h, option) => {
   const radar = option.radar || {}
+  /* ===== v35 新增：可选的等级色（全部缺省 = 现有单色行为，逐字节等价）=====
+   * 为什么要开这几个口子：雷达多边形是拿 SVG 拼成 data-URL 交给 <image> 渲染的，
+   * 页面 CSS **穿不透**它 —— 报告页想把多边形染成等级色、把网格调淡，
+   * 着色只能发生在拼 SVG 的这一刻。
+   * ⚠️ 只作为"可选覆盖"存在：
+   *    · 字段不存在 → 用文件顶部那几个常量，输出与改动前**完全一致**；
+   *    · 统计页调用方不传这些字段，因此它看起来不会有任何变化。
+   *    · 不新增 props、不改 score-radar 的既有 props 语义。 */
+  const stroke = radar.strokeColor || INK
+  const fillIn = radar.fillIn || RADIAL_FILL_IN
+  const fillOut = radar.fillOut || RADIAL_FILL_OUT
+  const gridSoft = radar.gridSoft || GRID_SOFT
   const indicator = radar.indicator || []
   const series = option.series || []
   const data = series[0]?.data?.[0]?.value || []
@@ -209,11 +221,12 @@ const buildRadar = (w, h, option) => {
   }
 
   // 分层网格：内层虚线（更轻）+ 最外层实线（界定图形边界），精密仪表的刻度感
+  // v35：内层网格色可被 radar.gridSoft 覆盖（报告页调更淡，让数据形状跳出来）
   for (let k = split; k >= 1; k--) {
     const r = (radius * k) / split
     const d = polyPathD(indicator.map((_, i) => pointAt(i, r)))
     const dash = k === split ? '' : ' stroke-dasharray="3 4"'
-    const strokeColor = k === split ? GRID : GRID_SOFT
+    const strokeColor = k === split ? GRID : gridSoft
     els.push(`<path d="${d}" fill="none" stroke="${strokeColor}" stroke-width="1"${dash}/>`)
   }
 
@@ -247,19 +260,28 @@ const buildRadar = (w, h, option) => {
     els.push(
       `<defs><radialGradient id="rg-${uid}" gradientUnits="userSpaceOnUse"` +
       ` cx="${fx(cx)}" cy="${fx(cy)}" r="${fx(radius)}">` +
-      `<stop offset="0" stop-color="${RADIAL_FILL_IN}"/>` +
-      `<stop offset="1" stop-color="${RADIAL_FILL_OUT}"/>` +
+      `<stop offset="0" stop-color="${fillIn}"/>` +
+      `<stop offset="1" stop-color="${fillOut}"/>` +
       `</radialGradient></defs>`
     )
     els.push(`<path d="${d}" fill="url(#rg-${uid})"/>`)
 
-    // 同色多层描边 = 柔和光晕（宽度递减 / 透明度递增，纯黑叠加仍是黑白）
-    els.push(`<path d="${d}" fill="none" stroke="rgba(26,26,26,0.06)" stroke-width="6" stroke-linejoin="round"/>`)
-    els.push(`<path d="${d}" fill="none" stroke="rgba(26,26,26,0.12)" stroke-width="3.5" stroke-linejoin="round"/>`)
-    els.push(`<path d="${d}" fill="none" stroke="${INK}" stroke-width="2" stroke-linejoin="round"/>`)
+    /* 同色多层描边 = 柔和光晕（宽度递减 / 透明度递增，纯黑叠加仍是黑白）
+     * v35：传了 radar.strokeColor 时，三层光晕改为**由该色推导**的低透明度版本，
+     * 这样等级色多边形的边缘仍然是柔和的（硬贴一个纯色描边会显得很"贴纸"）。
+     * 未传时走原来那三条固定值，输出与改动前逐字节一致。 */
+    if (radar.strokeColor) {
+      els.push(`<path d="${d}" fill="none" stroke="${stroke}" stroke-opacity="0.10" stroke-width="6" stroke-linejoin="round"/>`)
+      els.push(`<path d="${d}" fill="none" stroke="${stroke}" stroke-opacity="0.20" stroke-width="3.5" stroke-linejoin="round"/>`)
+      els.push(`<path d="${d}" fill="none" stroke="${stroke}" stroke-width="2" stroke-linejoin="round"/>`)
+    } else {
+      els.push(`<path d="${d}" fill="none" stroke="rgba(23,19,14,0.06)" stroke-width="6" stroke-linejoin="round"/>`)
+      els.push(`<path d="${d}" fill="none" stroke="rgba(23,19,14,0.12)" stroke-width="3.5" stroke-linejoin="round"/>`)
+      els.push(`<path d="${d}" fill="none" stroke="${INK}" stroke-width="2" stroke-linejoin="round"/>`)
+    }
 
     // 顶点：白心黑环，像精密仪表上的节点
-    polyPts.forEach((p) => { els.push(dotEls(p)) })
+    polyPts.forEach((p) => { els.push(dotEls(p, stroke)) })
   }
 
   // 维度标签（WXML 文字：center + middle 对齐，与旧 canvas textAlign/baseline 等价）
@@ -288,6 +310,13 @@ const buildLine = (w, h, option) => {
   const labels = []
   const els = []
   if (!xData.length || !yData.length) return { els, labels }
+
+  /* v35：只有 1 个数据点时画不出「趋势」。
+     旧实现仍会画出完整的空网格 + 一个孤点（且该点被贴在左缘），
+     读起来像「图表坏了」而不是「数据还不够」—— 用户实测反馈正是如此。
+     这里直接不产图，把「为什么没有图」的解释权交给调用方：
+     统计页会用自己的空态文案说明（见 stats 页 trendEmptyText）。 */
+  if (xData.length < 2) return { els, labels }
 
   const pad = { left: 42, right: 22, top: 18, bottom: 30 }
   const plotW = w - pad.left - pad.right
@@ -331,14 +360,23 @@ const buildLine = (w, h, option) => {
 
   // 同色多层描边 = 柔和光晕：宽度 7/4/2，透明度 0.05/0.10/1，三层叠完仍是纯黑
   if (n >= 2) {
-    els.push(`<path d="${lineD}" fill="none" stroke="rgba(26,26,26,0.05)" stroke-width="7" stroke-linejoin="round" stroke-linecap="round"/>`)
-    els.push(`<path d="${lineD}" fill="none" stroke="rgba(26,26,26,0.10)" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>`)
+    els.push(`<path d="${lineD}" fill="none" stroke="rgba(23,19,14,0.05)" stroke-width="7" stroke-linejoin="round" stroke-linecap="round"/>`)
+    els.push(`<path d="${lineD}" fill="none" stroke="rgba(23,19,14,0.10)" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>`)
   }
   els.push(`<path d="${lineD}" fill="none" stroke="${INK}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`)
 
-  // 数据节点：白心黑环（外黑内白），替代实心黑点，精密节点质感
+  // 数据节点：白心黑环（外黑内白），替代实心黑点，精密节点质感。
+  // v34：**最后一个节点用朱砂**——趋势图上"我现在在哪"是唯一值得被标记的点，
+  // 这正是本设计系统里朱砂的语义（被标定/被盖章的那一个）。
   if (n <= 15) {
-    pts.forEach((p) => { els.push(dotEls(p)) })
+    pts.forEach((p, i) => {
+      if (i === pts.length - 1 && n >= 2) {
+        els.push(`<circle cx="${fx(p.x)}" cy="${fx(p.y)}" r="5" fill="#BE3A2B"/>`)
+        els.push(`<circle cx="${fx(p.x)}" cy="${fx(p.y)}" r="1.9" fill="#FFFFFF"/>`)
+      } else {
+        els.push(dotEls(p))
+      }
+    })
   }
 
   /* x 轴标签（真机 bug 修复，2026-10-08）：

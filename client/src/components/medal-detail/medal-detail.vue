@@ -164,7 +164,7 @@ const progressPct = computed(() => Math.round((medal.value.progress || 0) * 100)
 const ringDataUri = computed(() => {
   const C = 2 * Math.PI * 52
   const offset = (C * (1 - (medal.value.progress || 0))).toFixed(1)
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120"><circle cx="60" cy="60" r="52" fill="none" stroke="#1A1A1A" stroke-width="5" stroke-linecap="round" stroke-dasharray="${C.toFixed(1)}" stroke-dashoffset="${offset}" transform="rotate(-90 60 60)"/></svg>`
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120"><circle cx="60" cy="60" r="52" fill="none" stroke="#14110D" stroke-width="5" stroke-linecap="round" stroke-dasharray="${C.toFixed(1)}" stroke-dashoffset="${offset}" transform="rotate(-90 60 60)"/></svg>`
   // encodeURIComponent 后再转义引号，data-URI 在 CSS url() 里才不会断
   const encoded = encodeURIComponent(svg).replace(/'/g, '%27').replace(/"/g, '%22')
   return `url("data:image/svg+xml,${encoded}")`
@@ -232,7 +232,8 @@ const progressHint = computed(() => {
 .md-handle {
   width: 64rpx;
   height: 8rpx;
-  border-radius: $radius-pill;
+  /* v35：把手不占胶囊名额；8rpx 高 + 10rpx 圆角渲染仍为全圆，视觉零变化 */
+  border-radius: $radius-sm;
   background: $track;
   margin: 0 auto 32rpx;
   flex-shrink: 0;
@@ -274,7 +275,7 @@ const progressHint = computed(() => {
   width: 152rpx;
   height: 152rpx;
   border-radius: 50%;
-  background: linear-gradient(180deg, #333333 0%, #161616 100%);
+  background: linear-gradient(180deg, #2A251E 0%, #100D09 100%);
   box-shadow:
     inset 0 0 0 1rpx rgba(255, 255, 255, 0.14),
     inset 0 3rpx 0 rgba(255, 255, 255, 0.32),

@@ -1,16 +1,13 @@
 <template>
   <!-- 弹层期间锁掉页面滚动（v25 滚动穿透修复 · 真机实测同类问题）。
-       设置页是长列表，弹层打开后在面板上滑动最容易带动背景 ——
-       真机实测勋章详情抽屉就有此问题，这里同源处理。
+       设置页是长列表，弹层打开后在面板上滑动最容易带动背景。
        ⚠️ page-meta 必须是页面内第一个节点、且不能被 wx:if/wx:for 动态增删，
        故写在页面里，用 style 绑定切换而非 v-if。 -->
   <page-meta :page-style="sheetLockStyle" />
 
   <view class="page" :style="pageStyle">
-    <!-- 自定义导航栏：改用全局 .pg-nav（v32 跨页一致性收口）。
-         收敛前这 8 行 CSS 在本页与 about/help/privacy/agreement 各写一遍，
-         值互有出入（其中两页还漏了左右留白）。样式已移入 App.vue，
-         本页的 navBarStyle（状态栏高度 + 胶囊宽度）保持原样、仍由 :style 注入。 -->
+    <!-- 自定义导航栏：全局 .pg-nav（样式在 App.vue）。
+         navBarStyle（状态栏高度 + 胶囊宽度）仍由 :style 注入。 -->
     <view class="pg-nav" :style="navBarStyle">
       <view class="pg-nav-side pg-nav-left">
         <view
@@ -37,7 +34,15 @@
     </view>
 
     <view class="content">
-      <!-- 加载骨架 -->
+      <!-- 刊头：等宽英文眉标 + 版本读数（书刊版权页式的两条对位），
+           与首页 AI MOCK INTERVIEW / 历史页 INTERVIEW LOG 是同一套跨页语言。
+           这里不放中文大标题 —— 导航栏已经有「设置」，再放一遍是重复。 -->
+      <view class="masthead">
+        <text class="mast-kicker">SETTINGS</text>
+        <text class="mast-ver">v{{ version }}</text>
+      </view>
+
+      <!-- 加载骨架：沿用真实版式（分组线 + 行线），数据到达时是填空而不是重排 -->
       <view v-if="loading" class="skeleton-wrap">
         <view class="sk-group" v-for="n in 3" :key="n">
           <view class="sk-title"></view>
@@ -62,12 +67,12 @@
                 <view class="menu-text-wrap">
                   <text class="menu-text">对话字号</text>
                   <!-- 说清生效范围（用户真机反馈「调大了没反应」）：
-                       本设置**只作用于面试页的题目与回答气泡**，其他页面字号固定。
-                       原文案「影响面试页题目与回答的文字大小」方向对但不够醒目，
-                       用户容易理解成全局字号 —— 在当前设置页看不到变化就以为坏了。 -->
+                       本设置只作用于面试页的题目与回答气泡，其他页面字号固定。 -->
                   <text class="menu-desc">仅作用于「面试进行中」页的题目与回答文字，其他页面字号固定</text>
                 </view>
               </view>
+              <!-- 字号三档：凹槽轨道 + 抽出的白卡（与 App.vue 的 .seg-bar 同一语言），
+                   选中项不用墨底反白 —— 纸本里"抽出一张纸"比"整块变黑"更轻。 -->
               <view class="font-options">
                 <view
                   v-for="opt in fontOptions"
@@ -242,7 +247,7 @@
           </view>
         </view>
 
-        <!-- 退出登录 -->
+        <!-- 退出登录：凹槽底方圆角（可逆操作，不用朱砂也不用描边） -->
         <view hover-class="hover-press" class="logout-card" @click="onLogout" v-if="userStore.isLoggedIn">
           <image class="logout-icon" :src="ICONS['log-out']" mode="aspectFit" />
           <text class="logout-text">退出登录</text>
@@ -309,7 +314,7 @@ import { ICONS } from '@/utils/svg-icons'
 
 const userStore = useUserStore()
 const version = '1.0.0'
-const accentColor = '#1A1A1A'
+const accentColor = '#17130E'
 
 const loading = ref(true)
 const voiceBroadcast = ref(true)
@@ -718,152 +723,239 @@ const pageStyle = computed(() => ({
 </script>
 
 <style lang="scss" scoped>
+/* ============================================================================
+ * 设置 · 纸本目录（v34）
+ * ============================================================================
+ * 版面意图：这不是"一堆开关"，而是一份**被排过版的目录**。
+ *   · 刊头一行等宽眉标（SETTINGS / v1.0.0），像版权页的版次
+ *   · 每个分组：朱砂序号（01）→ 大标题 → 向右延伸的发丝线，收成一条目视线
+ *   · 分组的条目**不用卡片包裹**：通栏发丝线分隔，行与行之间只有纸面本身
+ *   · 控件（开关 / 字号档位）收敛到凹槽底 + 方圆角，选中态是"抽出一张白卡"
+ *
+ * 为什么不上卡片：一个分组 3-6 行，套白卡会变成 5 张"设置卡"，
+ * 与首页/历史页的账本语言打架；而目录本来就不该有边框。
+ * ========================================================================== */
 .page {
   min-height: 100vh;
-  background: $bg-page;
+  background: $paper;
+  /* v35 纸张纹理（与首页同配方）：极淡斜向条纹，把纯色底"做旧"一点 */
+  background-image: repeating-linear-gradient(
+    92deg,
+    rgba(23, 19, 14, 0.014) 0rpx,
+    rgba(23, 19, 14, 0.014) 1rpx,
+    transparent 1rpx,
+    transparent 4rpx
+  );
   padding: 0 $page-padding calc(#{$safe-bottom-gap} + env(safe-area-inset-bottom));
   box-sizing: border-box;
 }
-.page::before { display: none; }
 
-/* 导航栏样式已收敛到 App.vue 的 .pg-nav（v32）——
-   本页不再重复定义，见模板顶部注释。 */
-
-/* v32：底部留白**只在 .page 上给一次**（$safe-bottom-gap + env()）。
-   原先三处叠加：.page 48+safe、.content 48、.footer-space 48 = 144rpx，
-   是 5 个设置类页面里最宽的一个。现统一 112rpx，故 .content 不再补底部内边距。 */
+/* v32：底部留白只在 .page 上给一次（$safe-bottom-gap + env()），
+   .content 不再补底部内边距，避免安全区算两次。 */
 .content { padding: $sp-1 0 0; }
 
-/* 加载骨架 */
-.skeleton-wrap { padding-top: 8rpx; }
-.sk-group { margin-bottom: $sp-5; }
-.sk-title { width: 160rpx; height: 22rpx; background: $bg-fill-strong; border-radius: $radius-xs; margin: 0 0 $sp-2; }
-.sk-card { background: $bg-card; border: 1rpx solid $border-glass;
-  border-radius: $radius-xl; padding: $sp-1 $sp-4; }
-.sk-row { height: 40rpx; background: $bg-fill; border-radius: $radius-xs; margin: 20rpx 0; }
+/* ===== 刊头 =====
+ * 两行对位：左侧等宽英文眉标（朱砂），右侧版本读数（墨）。
+ * 与其他页的眉标同语言：首页 AI MOCK INTERVIEW / 历史页 INTERVIEW LOG。 */
+.masthead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  padding: $sp-2 0 $sp-3;
+  border-bottom: 1rpx solid $rule;
+  margin-bottom: $sp-5;
+}
+.mast-kicker {
+  font-family: $font-mono;
+  font-size: 19rpx;
+  font-weight: $weight-bold;
+  color: $verm;
+  letter-spacing: 2.8rpx;
+}
+.mast-ver {
+  font-family: $font-mono;
+  font-size: 19rpx;
+  font-weight: $weight-regular;
+  color: $text-4;
+  letter-spacing: 0.8rpx;
+  font-variant-numeric: tabular-nums;
+}
 
-/* ===== 分组：编辑式眉标 =====
-   分组标题不用「纯灰小字」，而是编号 + 名称 + 一条通栏细线，
-   像「刊物栏目目录」——设置项再多也是一份被排过版的目录。 */
-.menu-group { margin-bottom: $sp-5; }
+/* ===== 加载骨架 =====
+ * 骨架的行高照抄真实构成（分组标题 34rpx + 两行 104rpx），
+ * 数据到达时是填空而不是整页重排。 */
+.skeleton-wrap { padding-top: 4rpx; }
+.sk-group { margin-bottom: $sp-6; }
+.sk-title { width: 190rpx; height: 24rpx; background: $paper-sunken; border-radius: $radius-xs; margin: 0 0 $sp-3; }
+.sk-card { border-top: 1rpx solid $rule; }
+.sk-row { height: 76rpx; background: $paper-sunken; border-radius: $radius-xs; margin: 14rpx 0; }
+.sk-row + .sk-row { margin-top: 28rpx; }
+
+/* ===== 分组：编目式眉标 =====
+ * 序号（朱砂等宽）+ 标题（@include sec-heading）+ 延伸线。
+ * 三种元素共用一条基线，读起来是"目录的一项"，不是"分区标题"。 */
+.menu-group { margin-bottom: $sp-6; }
+.menu-group:last-of-type { margin-bottom: $sp-4; }
 .group-title {
   display: flex;
-  align-items: center;
+  align-items: baseline;
   gap: 14rpx;
-  padding: 0 4rpx $sp-2;
+  padding: 0 4rpx $sp-3;
 }
-/* 编号：mono 字体 + 极浅黑，是高级排版物目录页的标志（v29 收进全站 @mixin mono-index） */
+/* 朱砂等宽两位序号：本设计系统的"盖章"位之一（与报告页 .sec-no 同源） */
 .group-index {
   @include mono-index;
 }
 .group-title-text {
-  font-size: $font-sm;
-  font-weight: $weight-bold;
-  color: $text-1;
-  letter-spacing: 1rpx;
+  @include sec-heading;
+  flex-shrink: 0;
 }
-/* 标题右侧的延伸线：把标题和卡片串成一条目视线 */
+/* 标题右侧延伸发丝线：把标题和条目串成一条目视线 */
 .group-line {
   flex: 1;
   height: 1rpx;
-  background: $border-glass;
+  background: $rule;
+  transform: translateY(-6rpx);
 }
 
+/* ===== 条目：通栏发丝线，不套卡片 =====
+ * 行高与 App.vue 的 .list-row 同刻度（min-height 104rpx / padding 32rpx 0），
+ * 但左右留 4rpx —— 与分组标题的缩进对齐，目录才齐整。 */
 .menu-list {
-  background: $bg-card;
-  border: 1rpx solid $border-glass;
-  border-radius: $radius-xl;
-  overflow: hidden;
+  border-top: 1rpx solid $rule;
 }
 .menu-item {
-  transition: opacity $motion-fast $ease-out, transform $motion-fast $ease-out, background-color $motion-fast $ease-out;
   display: flex;
   align-items: center;
-  padding: 28rpx;
-  border-bottom: 1rpx solid $border-glass;
+  min-height: 104rpx;
+  padding: $sp-4 4rpx;
+  box-sizing: border-box;
+  border-bottom: 1rpx solid $rule;
+  transition: opacity $motion-fast $ease-out, transform $motion-fast $ease-out;
 }
 .menu-item:last-child { border-bottom: none; }
-/* v31：删掉 .menu-item:active —— 微信小程序 WXSS **不支持 :active 伪类**，
-   这条规则真机永不匹配，15 个菜单项此前是"零按压反馈"。
-   已全部改挂 hover-class="hover-press"（hover-press 自带 opacity+scale 与 transition），
-   底色变化由 .hover-press 的 opacity 自然带出，视觉等价。 */
+/* v31：删掉 .menu-item:active —— 微信小程序 WXSS 不支持 :active 伪类，
+   按压统一走模板上的 hover-class="hover-press"（全局类，App.vue 定义）。 */
 .menu-item.column { flex-direction: column; align-items: stretch; }
 
 .row-lead { display: flex; align-items: center; }
-/* 图标块：浅灰圆角托座，线性图标坐进去。
-   原来裸图标直接排在文字前，大小 40rpx 显得飘，没有「被收纳」的安定感。 */
+
+/* 图标列：固定 48rpx 宽，保证所有行的文字左缘落在同一条竖线上。
+   ⚠️ 不再给每个图标垫浅色方块 —— 六行六个灰块会把"目录"读成"卡片墙"，
+   墨色线性图标本身就是纸上的小批注。 */
 .row-icon {
-  width: 64rpx;
-  height: 64rpx;
-  border-radius: $radius-md;
-  background: $bg-fill;
+  width: 48rpx;
+  height: 48rpx;
   display: flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  margin-right: 20rpx;
+  margin-right: 22rpx;
 }
 .row-icon-img {
-  width: 32rpx;
-  height: 32rpx;
+  width: 34rpx;
+  height: 34rpx;
 }
+
 .menu-text-wrap { flex: 1; display: flex; flex-direction: column; min-width: 0; }
-.menu-text { font-size: $font-md; color: $text-1; font-weight: $weight-medium; }
-.menu-text.danger { color: $text-1; font-weight: $weight-bold; }
-.menu-desc { font-size: 22rpx; color: $text-3; margin-top: 6rpx; line-height: 1.4; }
-.menu-extra-text { font-size: $font-sm; color: $text-3; flex-shrink: 0; }
-.menu-arrow { width: 15rpx; height: 15rpx; flex-shrink: 0; }
+.menu-text {
+  font-size: 30rpx;
+  font-weight: $weight-semibold;
+  color: $text-1;
+  line-height: 1.35;
+  letter-spacing: -0.3rpx;
+}
+/* 危险项：文字仍是墨（红字标题在纸本里读作"报错"），
+   只在图标下垫一枚极浅朱砂方章 —— 克制的一眼识别位。 */
+.menu-text.danger { color: $text-1; }
+.danger-item .row-icon {
+  background: $verm-soft;
+  border-radius: $radius-xs;
+  height: 52rpx;
+}
+.menu-desc {
+  font-size: 23rpx;
+  color: $text-3;
+  margin-top: 8rpx;
+  line-height: 1.45;
+}
+/* 右侧值（仅本人 / 已登录 / 检查中…）：等宽读数，与左侧文字区分层级 */
+.menu-extra-text {
+  font-family: $font-mono;
+  font-size: 23rpx;
+  color: $text-3;
+  flex-shrink: 0;
+  margin-left: $sp-3;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0;
+}
+.menu-arrow { width: 15rpx; height: 15rpx; flex-shrink: 0; margin-left: 12rpx; }
 
-/* 危险项：图标块染一层极浅暖灰底，是「请留意」的克制暗示。
-   不用红色文字或红边框——太重会显得像误触警告。
-   v32：底色改走 $danger-soft（同值 #FBEFEE），与 confirm-sheet 的
-   危险语义同源；此前是裸字面量，另三处 danger-soft 走变量。 */
-.danger-item .row-icon { background: $danger-soft; }
-.danger-item .row-icon-img { filter: none; }
-
-/* 字号选择 */
-.font-options { display: flex; gap: 16rpx; margin-top: 20rpx; }
+/* ===== 字号档位 =====
+ * 凹槽轨道（$paper-sunken）+ 三档方圆角（$radius-sm）。
+ * 选中项不是"整块变黑"，而是**从轨道里抽出一张白卡**：
+ * 纸本语言里，纸的抬起靠底色差，不靠颜色反转。 */
+.font-options {
+  display: flex;
+  gap: 8rpx;
+  margin-top: $sp-3;
+  padding: 6rpx;
+  background: $paper-sunken;
+  border-radius: $radius-md;
+}
 .font-option {
   flex: 1;
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: 22rpx 0;
-  border-radius: $radius-md;
-  background: $bg-card;
-  border: 1rpx solid $border-glass;
+  justify-content: center;
+  padding: 20rpx 0;
+  border-radius: $radius-sm;
+  border: 1rpx solid transparent;
+  transition: background-color $motion-fast $ease-out, border-color $motion-fast $ease-out;
 }
-.font-option.active { background: $ink; border-color: $ink; }
-.font-option.active .font-option-text,
-.font-option.active .font-option-label { color: #FFFFFF; }
-.font-option-text { color: $text-1; font-weight: $weight-semibold; line-height: 1.2; }
+.font-option.active {
+  background: $paper-card;
+  border-color: $rule;
+}
+.font-option-text {
+  color: $text-1;
+  font-weight: $weight-bold;
+  line-height: 1.2;
+  letter-spacing: -0.4rpx;
+}
+.font-option.active .font-option-text { color: $ink; }
+/* 三档的样张字号差是功能本身（让用户先看到效果再点），保留原刻度 */
 .sample-small { font-size: 26rpx; }
 .sample-medium { font-size: $font-lg; }
 .sample-large { font-size: $font-xl; }
-.font-option-label { font-size: 22rpx; color: $text-3; margin-top: 6rpx; }
+.font-option-label {
+  font-size: 21rpx;
+  color: $text-3;
+  margin-top: 8rpx;
+  font-weight: $weight-medium;
+}
+.font-option.active .font-option-label { color: $text-2; }
 
-/* 退出登录卡片 */
+/* ===== 退出登录 =====
+ * 可逆操作：凹槽底 + 方圆角，不用描边也不用朱砂。
+ * 与上方通栏线区分开 —— 它是动作，不是目录里的又一项。 */
 .logout-card {
-  transition: opacity $motion-fast $ease-out, transform $motion-fast $ease-out, background-color $motion-fast $ease-out;
-  margin-top: $sp-4;
-  height: 96rpx;
-  border-radius: $radius-xl;
-  background: $bg-card;
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 16rpx;
-  border: 1rpx solid $border-glass;
+  gap: 14rpx;
+  height: 96rpx;
+  margin-top: $sp-5;
+  border-radius: $radius-btn;
+  background: $paper-sunken;
+  transition: opacity $motion-fast $ease-out, transform $motion-fast $ease-out, background-color $motion-fast $ease-out;
 }
-/* v31：同 .menu-item —— :active 在小程序不生效，已改挂 hover-class="hover-press" */
-.logout-icon { width: 36rpx; height: 36rpx; }
+.logout-icon { width: 32rpx; height: 32rpx; }
 .logout-text {
-  font-size: $font-md;
-  color: $text-1;
-  font-weight: $weight-medium;
+  font-size: 29rpx;
+  font-weight: $weight-semibold;
+  color: $text-2;
+  letter-spacing: -0.2rpx;
 }
-
-/* v32：页脚留白交给 .page 的 padding-bottom（含 $safe-bottom-gap + env()），
-   原先这里再叠一个 48rpx 的 .footer-space，等于底部安全区算了两次。 */
-
 </style>

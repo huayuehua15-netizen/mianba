@@ -53,16 +53,51 @@ module.exports = {
     // dev/联调不配置时签名校验自动放行（详见 utils/wxAiSignature.js）。
     aiSigningSecret: process.env.WX_AI_SIGNING_SECRET || ''
   },
-  ai: {
-    apiKey: process.env.AI_API_KEY || '',
-    baseUrl: process.env.AI_BASE_URL || 'https://api.deepseek.com/v1',
-    model: process.env.AI_MODEL || 'deepseek-chat',
-    backup: {
-      apiKey: process.env.AI_BACKUP_API_KEY || '',
-      baseUrl: process.env.AI_BACKUP_BASE_URL || '',
-      model: process.env.AI_BACKUP_MODEL || ''
+  /* ===== 大模型配置（v35 收口：单一模型，取消主备）=====
+   * 为什么取消主备：旧配置是「主=微信网关 chatapi.weixin.qq.com / 备=DeepSeek 官方」。
+   * 微信网关的 token plan 到期后主模型恒失败，而备选通道当时欠费，
+   * 于是**两条链路全断** → callChat 抛错 → quickReview 落到兜底 `score: 60`，
+   * 用户看到「确实」两个字被评 60 分，误以为是模型评分能力差。
+   *
+   * 现在只保留 DeepSeek 官方单通道：
+   *   · baseUrl 固定 https://api.deepseek.com（官方 OpenAI 兼容入口，不要带 /v1）
+   *   · model 固定 deepseek-flash（= DeepSeek-V4.1-Flash-1017；旧名 deepseek-v4-flash
+   *     对应模型已下线，统一写新名）
+   *
+   * ⚠️ 迁移期兼容（2026-11-09，重要，别删）：
+   *   线上容器 mianba-app **没有挂载宿主目录**，env 是创建容器时一次性注入的，
+   *   `docker restart` 改不了它；而 `docker rm` 重建会让镜像里的旧代码覆盖线上
+   *   全部改动（2026-10-23 事故，见 docs/部署文档.md）。所以不能靠改容器 env 完成迁移。
+   *   线上容器 env 的实际状态：
+   *     AI_API_KEY       = 已过期的微信网关 key
+   *     AI_BASE_URL      = https://chatapi.weixin.qq.com/openai/v1
+   *     AI_MODEL         = Deepseek-v4-flash（旧名）
+   *     AI_BACKUP_API_KEY = 真正可用的 DeepSeek 官方 key（sk- 开头，已实测 HTTP 200）
+   *   因此这里：
+   *     ① baseUrl / model 一律以官方值为准，忽略残留的网关地址与旧模型名；
+   *     ② key 优先取「看起来是 DeepSeek 官方 key（sk- 开头）」的那个，
+   *        兼容 AI_API_KEY（部署规范化后）与历史 AI_BACKUP_API_KEY（迁移期）；
+   *     ③ 两个都不像官方 key 时仍退回原值，让 callChat 明确报错而非静默假分。
+   *   待将来用 --env-file 规范化重建容器后，可简化为直接读 AI_API_KEY。 */
+  ai: (() => {
+    const OFFICIAL_BASE = 'https://api.deepseek.com'
+    const OFFICIAL_MODEL = 'deepseek-flash'
+    const primary = (process.env.AI_API_KEY || '').trim()
+    const legacy = (process.env.AI_BACKUP_API_KEY || '').trim()
+    const isDsKey = (k) => /^sk-/.test(k)
+    let apiKey
+    let keySource
+    if (isDsKey(primary)) { apiKey = primary; keySource = 'AI_API_KEY' }
+    else if (isDsKey(legacy)) { apiKey = legacy; keySource = 'AI_BACKUP_API_KEY(迁移期)' }
+    else { apiKey = primary || legacy; keySource = apiKey ? 'AI_API_KEY(未识别为官方key)' : 'NONE' }
+    return {
+      apiKey,
+      baseUrl: OFFICIAL_BASE,
+      model: OFFICIAL_MODEL,
+      // 仅用于启动诊断日志，绝不打印密钥本身
+      _keySource: keySource
     }
-  },
+  })(),
   // TTS：阿里云百炼 qwen3-tts（REST，非流式返回音频 URL，24h 有效）。
   // 官方文档：https://help.aliyun.com/zh/model-studio/qwen-tts-api
   // 未配置 apiKey 时 /tts 接口返回 TTS_NOT_CONFIGURED，前端回落微信同声传译插件

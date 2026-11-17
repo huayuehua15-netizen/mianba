@@ -1,25 +1,31 @@
 <template>
   <view class="page">
-    <!-- 页头 -->
-    <view class="page-head">
-      <view class="page-head-main">
-        <text class="page-head-title">自定义题目</text>
-        <text class="page-head-meta">把你常被问的题目组整理起来，反复练</text>
+    <!-- 页头：等宽眉标 + 大标题 + 说明 -->
+    <view class="pg-head">
+      <text class="pg-kicker">CUSTOM QUESTIONS</text>
+      <text class="pg-title">自定义题目</text>
+      <text class="pg-meta">把你常被问的题目组整理起来，反复练</text>
+    </view>
+
+    <!-- 新建入口：一条凹槽底的行（不是横贯全屏的黑条）
+         左侧墨色方形「+」与本页序号方章同形，右侧是动作名 —— 它读作
+         "这本册子的下一页是空的，从这里写起"，而不是一颗压在列表上的大按钮。 -->
+    <view class="add-row" hover-class="hover-press" @click="showAdd = true">
+      <view class="add-mark">
+        <text class="add-mark-glyph">+</text>
       </view>
+      <text class="add-text">新建题目组</text>
+      <view class="add-rule"></view>
     </view>
 
-    <!-- 新建按钮：黑材质主按钮 + 受光内亮边 -->
-    <view class="add-btn" hover-class="hover-press" @click="showAdd = true">
-      <text class="add-btn-text">+ 新建题目组</text>
-    </view>
-
-    <!-- 列表 -->
+    <!-- 列表：.list-row 语言（发丝线分隔，不套卡片） -->
     <view class="list" v-if="list.length > 0">
       <view class="item anim-in" :class="'d' + (Math.min(idx + 1, 6))" v-for="(item, idx) in list" :key="idx">
         <view class="item-head">
+          <!-- 序号：墨色等宽小方章（"第几组"），与本页其它读数同一套刻度 -->
           <view class="item-badge"><text class="item-badge-text">{{ String(idx + 1).padStart(2, '0') }}</text></view>
           <text class="item-name">{{ item.position_name }}</text>
-          <text class="item-count">{{ item.questions.length }}道题</text>
+          <text class="item-count"><text class="item-count-num">{{ item.questions.length }}</text>道题</text>
         </view>
         <view class="item-actions">
           <text class="action-btn" hover-class="hover-press" @click="useItem(item)">使用</text>
@@ -41,14 +47,14 @@
           v-model="newItem.position_name"
           placeholder="比如：产品经理面试"
           maxlength="30"
-          placeholder-style="color: #C8C8C8"
+          placeholder-style="color: #C2B8AC"
         />
         <text class="popup-label">题目（每行一道，单题 ≤ 500 字）</text>
         <textarea
           class="input-field popup-textarea"
           v-model="newQuestionsText"
           placeholder="每行一道题，如：你的优势是什么？；为什么选择我们公司？"
-          placeholder-style="color: #C8C8C8"
+          placeholder-style="color: #C2B8AC"
           :maxlength="5000"
           auto-height
         />
@@ -113,7 +119,7 @@ const deleteItem = (idx) => {
   uni.showModal({
     title: '删除',
     content: '确定删除这组题目吗？',
-    confirmColor: '#B4453F',
+    confirmColor: '#C0392B',
     success: (res) => {
       if (!res.confirm) return
       list.value.splice(idx, 1)
@@ -131,11 +137,28 @@ onMounted(loadData)
 </script>
 
 <style lang="scss" scoped>
-/* 本页使用原生导航栏，不能再叠加 status-bar 高度 */
+/* ============================================================================
+ * 自定义题目 · 纸本朱砂（v34）
+ * ============================================================================
+ * 这是一本"我的题册"：列表用 .list-row 的语言——发丝线分隔、不套卡片。
+ * 版式判断：
+ *   ① 列表行不套卡片（卡片会把"册子"读成"信息流"）
+ *   ② 序号是墨色等宽小方章（"第几组"），与岗位库的描边大编号区分开：
+ *      这里是"装订过的条目"，不是"索引页的页码"
+ *   ③ 新建入口是一条凹槽行，而不是横贯全屏的黑条/大按钮
+ * ========================================================================== */
 .page {
-  padding: 24rpx 48rpx calc(48rpx + env(safe-area-inset-bottom));
+  padding: 24rpx $page-padding calc(48rpx + env(safe-area-inset-bottom));
   min-height: 100vh;
-  background: #FFFFFF;
+  background: $paper;
+  /* v35 纸张纹理（与首页同配方）：极淡斜向条纹，把纯色底"做旧"一点 */
+  background-image: repeating-linear-gradient(
+    92deg,
+    rgba(23, 19, 14, 0.014) 0rpx,
+    rgba(23, 19, 14, 0.014) 1rpx,
+    transparent 1rpx,
+    transparent 4rpx
+  );
   box-sizing: border-box;
 }
 .page::before { display: none; }
@@ -146,66 +169,108 @@ onMounted(loadData)
   to   { transform: translateY(0); opacity: 1; }
 }
 
-/* 页头 */
-.page-head { margin-bottom: 32rpx; }
-.page-head-title {
+/* ===== 页头 ===== */
+.pg-head { padding: 24rpx 0 30rpx; }
+.pg-kicker {
+  display: block;
+  font-family: $font-mono;
+  font-size: 19rpx;
+  font-weight: $weight-bold;
+  color: $verm;
+  letter-spacing: 2.8rpx;
+  margin-bottom: 12rpx;
+}
+.pg-title {
+  display: block;
+  font-family: $font-display;
   font-size: 56rpx;
-  font-weight: 900;
-  color: #1A1A1A;
+  font-weight: $weight-heavy;
+  color: $text-1;
   line-height: 1.1;
   letter-spacing: -2rpx;
-  display: block;
 }
-.page-head-meta {
+.pg-meta {
   display: block;
   margin-top: 12rpx;
-  font-size: 24rpx;
-  color: #888888;
+  font-size: 23rpx;
+  color: $text-3;
+  font-weight: $weight-regular;
+  line-height: 1.5;
 }
 
-/* 新建按钮：黑材质主按钮，受光内亮边 + 落影，比扁平黑多出「切削感」 */
-.add-btn {
-  height: 96rpx;
-  margin-bottom: 24rpx;
-  border-radius: $radius-btn;
-  background: #1A1A1A;
+/* ===== 新建入口：一条凹槽行（左方「+」+ 动作名 + 延伸发丝线）=====
+ * 刻意不做横贯全屏的黑色大按钮：那会在"册子"上压一条与内容无关的重色块，
+ * 并且与列表里每一行的语言脱节。 */
+.add-row {
   display: flex;
   align-items: center;
-  justify-content: center;
-  box-shadow:
-    inset 0 1rpx 0 rgba(255, 255, 255, 0.16),
-    0 12rpx 28rpx rgba(26, 26, 26, 0.20);
-  transition: opacity $motion-fast $ease-out, transform $motion-fast $ease-out;
+  gap: 18rpx;
+  padding: 22rpx 24rpx;
+  margin-bottom: 8rpx;
+  border-radius: $radius-md;
+  background: $paper-sunken;
+  transition: background-color $motion-fast $ease-out, opacity $motion-fast $ease-out,
+              transform $motion-fast $ease-out;
 }
-/* v29：删掉 .add-btn:active —— 模板已挂 hover-class="hover-press"，且用的是同一组
-   $press-* 值。值相同所以肉眼无差，但留着等于给后人一个「可以两处都写」的错觉
-   （interview/voice-button 那两处就是照抄了它才叠出 0.94/0.92 的野生值）。 */
-.add-btn-text {
-  font-size: 30rpx;
-  font-weight: $weight-bold;
-  color: #FFFFFF;
-}
-
-/* 列表 */
-.list { display: flex; flex-direction: column; gap: 16rpx; }
-.item { padding: $sp-4; background: $bg-card; border: 1rpx solid $border-glass;
-  border-radius: $radius-xl; }
-.item-head {
-  display: flex;
-  align-items: center;
-  margin-bottom: 20rpx;
-}
-/* mono 序号徽章：黑方块 + 白字，与全站深色点睛语言一致 */
-.item-badge {
-  width: 48rpx;
-  height: 48rpx;
-  border-radius: 12rpx;
-  background: #1A1A1A;
+/* 「+」底座：墨材质小方章，与列表序号章同形同料 */
+.add-mark {
+  width: 44rpx;
+  height: 44rpx;
+  border-radius: $radius-xs;
+  background: $ink-gradient;
+  box-shadow: $ink-edge;
   display: flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  margin-right: 16rpx;
+}
+.add-mark-glyph {
+  font-family: $font-mono;
+  font-size: 30rpx;
+  font-weight: $weight-bold;
+  color: #FFFFFF;
+  line-height: 1;
+  margin-top: -2rpx;
+}
+.add-text {
+  font-size: 29rpx;
+  font-weight: $weight-bold;
+  color: $text-1;
+  letter-spacing: -0.2rpx;
+  flex-shrink: 0;
+}
+.add-rule {
+  flex: 1;
+  height: 1rpx;
+  background: $rule-strong;
+  margin-left: 4rpx;
+}
+
+/* ===== 列表：发丝线分隔（.list-row 语言） ===== */
+.list {
+  margin-top: 8rpx;
+  border-top: 1rpx solid $rule;
+}
+.item {
+  padding: 26rpx 0 22rpx;
+  border-bottom: 1rpx solid $rule;
+}
+.item-head {
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+  margin-bottom: 12rpx;
+}
+/* mono 序号方章：墨色小方块 + 白字（"装订好的第几组"） */
+.item-badge {
+  width: 44rpx;
+  height: 44rpx;
+  border-radius: $radius-xs;
+  background: $ink;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
 }
 .item-badge-text {
   font-family: $font-mono;
@@ -214,56 +279,68 @@ onMounted(loadData)
   color: #FFFFFF;
   line-height: 1;
   font-variant-numeric: tabular-nums;
+  letter-spacing: 0.4rpx;
 }
 .item-name {
-  font-size: 32rpx;
-  font-weight: 700;
-  color: #1A1A1A;
-  line-height: 1.2;
   flex: 1;
   min-width: 0;
+  font-size: 32rpx;
+  font-weight: $weight-bold;
+  color: $text-1;
+  line-height: 1.25;
+  letter-spacing: -0.5rpx;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
+/* 题量：等宽数字 + 「道题」小字。
+   ⚠️ 中文不能整体走 $font-mono（等宽字体没有中文，会"凑"进网格发虚），
+   所以数字与中文拆成两个 span：数字 mono，中文无衬线。 */
 .item-count {
-  font-size: 22rpx;
-  color: #888888;
+  font-size: 20rpx;
+  font-weight: $weight-medium;
+  color: $text-3;
   flex-shrink: 0;
-  margin-left: 16rpx;
-  background: $bg-fill;
-  padding: 4rpx 14rpx;
-  border-radius: $radius-pill;
+}
+.item-count-num {
+  font-family: $font-mono;
+  font-size: 22rpx;
+  font-weight: $weight-bold;
+  color: $text-2;
+  font-variant-numeric: tabular-nums;
+  margin-right: 2rpx;
 }
 .item-actions {
   display: flex;
-  gap: 32rpx;
-  padding-top: 16rpx;
-  border-top: 1rpx solid #EBEBEB;
+  gap: 36rpx;
+  padding-left: 60rpx;
 }
 .action-btn {
-  font-size: 28rpx;
-  color: #1A1A1A;
-  font-weight: 600;
-  /* 扩热区：纯文字 28rpx 热区远低于指尖标准 */
-  padding: $sp-2 0;
-  transition: opacity $motion-fast $ease-out;
+  font-size: 27rpx;
+  color: $text-2;
+  font-weight: $weight-semibold;
+  /* 扩热区：纯文字 27rpx 热区远低于指尖标准 */
+  padding: 8rpx 0;
+  transition: opacity $motion-fast $ease-out, transform $motion-fast $ease-out;
 }
-/* 删除是破坏性操作，危险语义色与 history-detail / confirm-sheet 口径一致（原灰色抹掉了语义） */
-.action-btn.delete { color: $danger; }
+/* 删除是破坏性操作：用朱砂（全站唯一"警告红"就是朱砂，不另造色） */
+.action-btn.delete { color: $verm; }
 
-/* 弹窗 */
+/* ===== 弹窗 ===== */
 .mask {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.4);
+  background: rgba(23, 19, 14, 0.46);
   display: flex;
   align-items: flex-end;
   z-index: 100;
-  animation: fadeUp $motion-base $ease-out both;
+  animation: fadeIn $motion-base $ease-out both;
 }
 .popup {
   width: 100%;
-  background: #FFFFFF;
+  background: $paper;
   border-radius: $radius-2xl $radius-2xl 0 0;
-  padding: 20rpx 48rpx calc(40rpx + env(safe-area-inset-bottom));
+  padding: 20rpx $page-padding calc(40rpx + env(safe-area-inset-bottom));
   box-sizing: border-box;
   box-shadow: $shadow-sheet;
   animation: sheetUp $motion-base $ease-out both;
@@ -271,27 +348,28 @@ onMounted(loadData)
 /* 抽屉顶部的小把手：比标题更先告诉用户「这是个可下滑关闭的抽屉」 */
 .popup-handle {
   width: 64rpx;
-  height: 8rpx;
-  border-radius: $radius-pill;
-  background: $border-strong;
+  height: 6rpx;
+  /* v35：把手不占胶囊名额；6rpx 高 + 10rpx 圆角渲染仍为全圆，视觉零变化 */
+  border-radius: $radius-sm;
+  background: $rule-strong;
   margin: 0 auto 24rpx;
 }
 .popup-title {
-  font-size: 36rpx;
-  font-weight: 900;
-  color: #1A1A1A;
   display: block;
+  font-size: 36rpx;
+  font-weight: $weight-heavy;
+  color: $text-1;
   margin-bottom: 28rpx;
   line-height: 1.2;
-  letter-spacing: -1rpx;
+  letter-spacing: -0.8rpx;
 }
 .popup-label {
   display: block;
   font-size: 22rpx;
-  color: #888888;
+  color: $text-3;
   margin-bottom: 12rpx;
   margin-top: 8rpx;
-  font-weight: 600;
+  font-weight: $weight-semibold;
   letter-spacing: 0.5rpx;
 }
 .popup-label:first-of-type { margin-top: 0; }
@@ -312,5 +390,4 @@ onMounted(loadData)
   margin-top: 32rpx;
 }
 .popup-btn { flex: 1; height: 88rpx; }
-
 </style>

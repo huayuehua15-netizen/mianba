@@ -1,24 +1,28 @@
 <template>
-  <view class="interview-card" hover-class="hover-press" @click="$emit('click')">
-    <!-- 左侧主信息：职位名 + 单行副信息（类型 · 轮次 · 日期） -->
+  <view class="interview-card" :class="'card-' + gradeKey" hover-class="hover-press" @click="$emit('click')">
+    <!-- 左侧等级色竖条：卡片唯一的彩色，一眼分级 -->
+    <view class="card-rail" v-if="data.total_score != null"></view>
+
+    <!-- 左侧主信息：岗位名 + 属性印章 + 单行元信息 -->
     <view class="card-main">
-      <text class="position">{{ data.position_name }}</text>
+      <view class="card-title-row">
+        <text class="position">{{ data.position_name }}</text>
+        <text class="type-seal" v-if="data.interview_type">{{ data.interview_type }}</text>
+      </view>
       <view class="card-meta">
-        <text class="meta-item">{{ data.interview_type }}</text>
-        <text class="meta-sep">·</text>
         <text class="meta-item">{{ data.completed_rounds }}/{{ data.total_rounds }} 轮</text>
         <text class="meta-sep">·</text>
         <text class="meta-item">{{ formatTime(data.started_at) }}</text>
       </view>
     </view>
-    <!-- 右侧结果：有分数显示「分数 + 段位徽章」，段位灰阶与历史页一致 -->
+
+    <!-- 右侧结果：有分数显示「等宽分数 + 等级印章」；无分数退回状态 -->
     <view class="card-result" v-if="data.total_score != null">
       <text class="result-num">{{ data.total_score }}</text>
-      <view class="grade-badge" :class="'g-' + (data.grade || 'D')">
+      <view class="grade-badge" :class="'g-' + gradeKey">
         <text class="grade-badge-text">{{ data.grade || 'D' }}</text>
       </view>
     </view>
-    <!-- 无分数：退回状态点（进行中给脉冲，与首页 resume 条目同语言） -->
     <view class="card-state" v-else>
       <view class="state-dot" :class="data.status"></view>
       <text class="state-text">{{ statusText }}</text>
@@ -32,100 +36,142 @@ import { formatDate } from '@/utils/format'
 const props = defineProps({ data: { type: Object, required: true } })
 defineEmits(['click'])
 const statusText = computed(() => ({ completed: '已完成', in_progress: '进行中', interrupted: '已中断' }[props.data.status] || props.data.status))
-/* 日期统一走 utils/format 的手写补零实现（P2 修复）：
-   旧实现用 `toLocaleDateString('zh-CN')`，与 history 页的 `toLocaleDateString()`
+
+/* v35 新增：等级归一化。
+   历史数据里 grade 可能是小写、也可能是空（旧记录没存），
+   统一收敛到 S/A/B/C/D 五个 key，供 CSS 的 .card-* / .g-* 选色。
+   ⚠️ 不要在这里"推断"等级 —— 分数与等级的对应关系属于后端口径，
+   前端只做大小写与空值归集，避免出现「前端算的和后端报告不一致」。 */
+const gradeKey = computed(() => {
+  const g = String(props.data.grade || '').toUpperCase()
+  return ['S', 'A', 'B', 'C', 'D'].includes(g) ? g : 'D'
+})
+
+/* 日期统一走 utils/format 的手写补零实现：
+   旧实现用 `toLocaleDateString('zh-CN')`，与历史页的 `toLocaleDateString()`
    格式不同且平台相关（同一字段换机型会变样）。 */
 const formatTime = (d) => formatDate(d)
 </script>
 
 <style lang="scss" scoped>
-/* 首页最近面试卡：浅填充无描边（card-flat 语言），与热门岗位的白底描边卡形成层次。
- * 只有首页使用此组件，样式调整不影响其他页面。 */
+/* ============================================================================
+ * 面试记录卡 v35 —— 纸本朱砂 · 压印版
+ * ----------------------------------------------------------------------------
+ * v34 的问题：S 级和 D 级都长得一样（黑徽章 + 黑数字），一眼分不出好坏。
+ * v35 给每张卡一条**等级色竖轨**（贴在左边缘），徽章也用等级色。
+ * 竖轨只有 6rpx 宽 —— 足够让人一眼扫出"这场考得好不好"，
+ * 又不会变成廉价彩色卡片。
+ *
+ * 层次仍靠发丝线 + 底色差，**卡片本身没有投影**（纸本铁律）。
+ * ============================================================================ */
 .interview-card {
   position: relative;
   display: flex;
   align-items: center;
   gap: 20rpx;
-  padding: 28rpx 32rpx;
-  margin-bottom: 16rpx;
+  padding: 26rpx 30rpx 26rpx 32rpx;
+  margin-bottom: 14rpx;
   border-radius: $radius-lg;
-  background: $bg-muted;
+  background: $paper-card;
+  border: 1rpx solid $rule;
+  overflow: hidden;
   transition: opacity $motion-fast $ease-smooth, transform $motion-fast $ease-smooth;
 }
 
-/* v23：模板已挂 hover-class="hover-press"，删这份 :active 避免双份按压叠加 */
+/* 等级色竖轨：贴左边缘，圆角跟随卡片 */
+.card-rail {
+  position: absolute;
+  left: 0;
+  top: 16rpx;
+  bottom: 16rpx;
+  width: 6rpx;
+  border-radius: 0 3rpx 3rpx 0;
+}
+.card-s .card-rail { background: $grade-s; }
+.card-a .card-rail { background: $grade-a; }
+.card-b .card-rail { background: $grade-b; }
+.card-c .card-rail { background: $grade-c; }
+.card-d .card-rail { background: $grade-d; }
 
-.card-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 10rpx; }
+.card-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 12rpx; }
+
+.card-title-row {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+  min-width: 0;
+}
 
 .position {
   font-family: $font-display;
-  /* v32：30 → 32rpx，与历史页 .record-pos 对齐。
-     这两处是「同一张面试记录卡」在首页与历史页的两个实现（历史页那份是
-     页面内联的，未抽组件），文案结构完全相同：岗位名 + 元信息 + 右侧分数徽章。
-     此前只有岗位名字号差 2rpx（30 vs 32），从首页「最近面试」点「查看全部」
-     跳历史页时，同一条记录的标题会肉眼缩一档。逐字对照过两处：
-     字号、字重(700)、行高(1.3)、字距(-0.5rpx)、省略方式全部一致，
-     差异仅此一项，故只改这一条，不引入新的共用变量（两处仍各自持有一份样式，
-     历史页那份属 pages/* 归属他人，见 docs/ui-polish-system.md「归属他人」）。 */
-  font-size: 32rpx;
-  font-weight: 700;
+  font-size: 31rpx;
+  font-weight: $weight-bold;
   color: $text-1;
   line-height: 1.3;
   letter-spacing: -0.5rpx;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  flex-shrink: 0;
+  max-width: 100%;
+}
+
+/* 招聘类型：朱砂描边小方标。只描边不填充——填满会与等级色抢重量 */
+.type-seal {
+  font-family: $font-mono;
+  font-size: 18rpx;
+  font-weight: $weight-bold;
+  color: $verm;
+  border: 1rpx solid $verm-line;
+  border-radius: $radius-xs;
+  padding: 2rpx 8rpx;
+  flex-shrink: 0;
+  letter-spacing: 0.4rpx;
 }
 
 .card-meta { display: flex; align-items: center; gap: 10rpx; }
+/* 元信息走等宽：轮次 8/8 与日期都是"读数"，等宽下不会跳动 */
 .meta-item {
-  font-size: 22rpx;
+  font-family: $font-mono;
+  font-size: 21rpx;
   color: $text-3;
-  font-weight: 500;
+  font-weight: $weight-regular;
   font-variant-numeric: tabular-nums;
 }
 .meta-sep { font-size: 20rpx; color: $text-4; flex-shrink: 0; }
 
-/* 右侧分数：巨数字 + 段位方块徽章 */
+/* 右侧分数：等宽巨数字 + 等级印章 */
 .card-result { display: flex; align-items: center; gap: 14rpx; flex-shrink: 0; }
 .result-num {
-  font-family: $font-display;
-  font-size: 46rpx;
-  font-weight: 900;
+  @include readout(46rpx);
+  font-weight: $weight-heavy;
   color: $text-1;
-  line-height: 1;
-  letter-spacing: -1.5rpx;
-  font-variant-numeric: tabular-nums;
 }
 .grade-badge {
   width: $grade-badge-size;
   height: $grade-badge-size;
-  /* 圆角收进刻度（11 是野生值）→ v32 抽为 $radius-badge：
-     index / history / history-detail / custom-questions 五处同值 12rpx，
-     抽成变量防止再漂。 */
   border-radius: $radius-badge;
-  background: $ink;
   display: flex;
   align-items: center;
   justify-content: center;
+  /* 描边 + 浅底：比纯色填充更"印刷"，也不抢左边竖轨的注意力 */
+  border: 1.5rpx solid currentColor;
+  background: rgba(255, 255, 255, 0.6);
 }
 .grade-badge-text {
-  font-family: $font-display;
-  font-size: 22rpx;
-  font-weight: 900;
-  color: #FFFFFF;
+  font-family: $font-mono;
+  font-size: 21rpx;
+  font-weight: $weight-black;
   line-height: 1;
 }
-/* 段位灰阶：S 纯黑最重，依次变淡，与历史页 record-grade 同源（走变量防漂移） */
-.grade-badge.g-S { background: $ink; }
-.grade-badge.g-A { background: $ink-soft; }
-.grade-badge.g-B { background: #6B6B6B; }
-.grade-badge.g-C { background: $ash; }
-.grade-badge.g-C .grade-badge-text { color: $ink; }
-.grade-badge.g-D { background: $hint; }
-.grade-badge.g-D .grade-badge-text { color: $ink; }
+/* 等级色（v35）：不再用灰阶 —— 灰阶在米白纸面上区分度太低 */
+.g-S { color: $grade-s; background: $grade-s-soft; }
+.g-A { color: $grade-a; background: $grade-a-soft; }
+.g-B { color: $grade-b; background: $grade-b-soft; }
+.g-C { color: $grade-c; background: $grade-c-soft; }
+.g-D { color: $grade-d; background: $grade-d-soft; }
 
-/* 无分数时的状态点：进行中脉冲，与首页 resume 条目同源 */
+/* 无分数时的状态点：进行中给朱砂脉冲（与首页 resume 条目同源） */
 .card-state { display: flex; align-items: center; gap: 12rpx; flex-shrink: 0; }
 .state-dot {
   position: relative;
@@ -136,20 +182,22 @@ const formatTime = (d) => formatDate(d)
 }
 .state-dot.completed { background: $ink; }
 .state-dot.interrupted { background: $ash; }
-.state-dot.in_progress { background: $ink; }
-/* 脉冲环走伪元素，只动 transform + opacity —— 全在合成层，不触发重绘。
-   v31 修正：原实现直接给 .state-dot 挂 box-shadow 动画，是本项目唯一
-   在动画里动 box-shadow 的地方。box-shadow 的 spread 变化会触发 paint，
-   而这张卡片在 tabBar 首屏常驻播放，等于持续重绘，低端机上会吃掉帧。 */
+.state-dot.in_progress { background: $verm; }
+/* 脉冲环走伪元素，只动 transform + opacity（全在合成层，不触发重绘）。
+   这张卡在 tabBar 首屏常驻播放，用 box-shadow 做动画会持续重绘。 */
 .state-dot.in_progress::after {
   content: '';
   position: absolute;
-  inset: 0;
+  top: 0; left: 0; right: 0; bottom: 0;
   border-radius: 50%;
-  background: rgba(26, 26, 26, 0.30);
+  background: rgba(192, 57, 43, 0.34);
   animation: pulseDot 1.8s $ease-out infinite;
 }
-.state-text { font-size: 22rpx; font-weight: 500; color: $text-3; }
+.state-text {
+  font-size: 22rpx;
+  font-weight: $weight-medium;
+  color: $text-3;
+}
 
 @keyframes pulseDot {
   0%   { transform: scale(1);   opacity: 0.55; }

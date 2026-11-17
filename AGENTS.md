@@ -10,7 +10,7 @@
 - AppID：`wx0b57055a6aa65621`（个人主体）
 - 前端：uniapp + Vue3（编译到微信小程序）
 - 后端：Node.js + Express + MongoDB + Redis
-- AI：主 `Deepseek-v4-flash`（微信 chatapi 网关）+ 备 `deepseek-v4-flash`（DeepSeek 官方独立通道，主通道失败时切换）
+- AI：**单一通道** DeepSeek 官方 `deepseek-flash`（= DeepSeek-V4.1-Flash），base `https://api.deepseek.com`。旧「微信 chatapi 网关主 + DeepSeek 备」双通道已于 2026-11-09 移除，原因见 L120 注
 - 语音：ASR = 阿里云百炼 `qwen3-asr-flash`；TTS = 阿里云百炼 `cosyvoice-v3-flash`（**不使用**微信同声传译插件）
 - ⚠️ 上线状态：2026-10-13 代码审核被驳回（类目资质：深度合成仅非个人主体开放），「2026-10-17 前正式上线」已不可达，详见 `docs/HANDOFF.md` 第八批
 
@@ -30,7 +30,7 @@
 - ORM：Mongoose（MongoDB）
 - 缓存：ioredis（会话状态 + 分布式锁）
 - 认证：JWT (jsonwebtoken)
-- AI调用：openai 兼容 SDK（主备均为 DeepSeek 通道）；TTS/ASR 用 axios 直连阿里云百炼
+- AI调用：openai 兼容 SDK（**单通道** DeepSeek 官方）；TTS/ASR 用 axios 直连阿里云百炼
 - 日志：pino
 - 进程管理：**无 PM2 配置**；容器 `CMD ["npm", "start"]`，开发用 nodemon
 
@@ -117,8 +117,18 @@ mianba-ai/
 - 会话内 `history_summary` 保留**最近 3 轮**问答（`interviewService.js` 的 `slice(-3)`），用于压缩 token
 - 每轮回答后，大模型返回 JSON：`{ feedback_type, content, should_follow_up, question_type, round_score, round_comment }`
 - 输出必须做 JSON parse 校验，失败重试1次，仍失败用兜底逻辑
-- AI 调用容错链：主模型（微信 chatapi 网关 `Deepseek-v4-flash`）失败 → 备模型（DeepSeek 官方通道，**必须与主通道不同厂商/额度池，否则等于没有兜底**）→ 双双失败抛 `1001` 由兜底接管，面试不中断
+- AI 调用容错链：**单通道** `deepseek-flash` 失败即抛错，由各业务的兜底接管，面试不中断
 - 并发保护：报告生成 / 面试创建 / 作答均走 Redis 分布式锁（`utils/distributedLock.js`）保证多实例幂等
+
+> ⚠️ **2026-11-09 AI 通道变更（重要，勿回退）**
+> 原设计是「主 = 微信网关 `chatapi.weixin.qq.com` / 备 = DeepSeek 官方」双通道互备。
+> 实际上主通道 token plan 到期后恒失败、备通道又欠费，**两条链路同时断**，
+> 而 `callChat` 只抛错交给业务兜底 —— 界面完全看不出异常，表现为
+> 「用户只答两个字却拿到 60 分」（那是 `quickReview` 的兜底常量，不是模型评的分）。
+> 现已：① 取消主备，只留 DeepSeek 官方单通道；② 模型名改 `deepseek-flash`；
+> ③ `quickReview` 兜底不再伪造 60 分与"表达完整"式假优点，改为 `score: null` + `fallback: true`，
+> 前端显示「本次未能评分」；④ 调用失败打 `logger.error` 并带 model/baseUrl，便于排查。
+> **新的 AI 调用一律不要再用 `|| 60` 这类"给个默认分"的写法** —— 那会让故障伪装成正常。
 
 ### 评分算法
 - 五维：表达逻辑(25%)、专业深度(30%)、应变能力(20%)、流畅度(15%)、结构完整性(10%)

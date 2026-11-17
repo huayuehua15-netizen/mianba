@@ -1,22 +1,22 @@
 <template>
   <view class="page">
-    <!-- 页头 -->
-    <view class="page-head">
-      <view class="page-head-main">
-        <text class="page-head-title">选择岗位</text>
-        <view class="page-head-rule"></view>
-        <text class="page-head-meta">{{ list.length > 0 ? `共 ${list.length} 个岗位 · 题库 ${totalQuestions} 道` : '搜索或浏览岗位' }}</text>
-      </view>
+    <!-- 页头：等宽眉标 + 大标题 + 短朱砂规则线 + 等宽库存概览。
+         眉标（POSITION LIBRARY）与首页 AI MOCK INTERVIEW / 历史页 INTERVIEW LOG 同语言。 -->
+    <view class="pg-head">
+      <text class="pg-kicker">POSITION LIBRARY</text>
+      <text class="pg-title">选择岗位</text>
+      <view class="pg-rule"></view>
+      <text class="pg-meta">{{ list.length > 0 ? `共 ${list.length} 个岗位 · 题库 ${totalQuestions} 道` : '搜索或浏览岗位' }}</text>
     </view>
 
-    <!-- 搜索框 -->
+    <!-- 搜索框：收敛到凹槽底无描边（表单字段语言，不做受光内亮边的拟物凹槽） -->
     <view class="search-bar">
       <image class="search-icon" :src="ICONS['search']" mode="aspectFit" />
       <input
         v-model="keyword"
         class="search-input"
         placeholder="搜索岗位"
-        placeholder-style="color: #C8C8C8"
+        placeholder-style="color: #C4BAAE"
         confirm-type="search"
         @confirm="loadData"
         @input="onInput"
@@ -45,7 +45,7 @@
       </view>
     </scroll-view>
 
-    <!-- 列表 -->
+    <!-- 列表：岗位索引册。发丝线分隔、描边大编号、朱砂描边小方标——不套卡片。 -->
     <view class="position-list" v-if="list.length > 0">
       <view
         class="position-item"
@@ -237,152 +237,149 @@ onUnmounted(() => { if (inputTimer) clearTimeout(inputTimer) })
 </script>
 
 <style lang="scss" scoped>
+/* ============================================================================
+ * 岗位库 · 纸本索引册（v34）
+ * ============================================================================
+ * 立意：这一页本质是**一本岗位索引册**，不是"卡片瀑布"。
+ * 所以：
+ *   · 通栏发丝线分隔，不做一张张白卡（卡片会把"目录"变成"信息流"）
+ *   · 编号是描边大数字（-webkit-text-stroke），像书页边上的页码
+ *   · 岗位名粗体独占视觉重量，其余信息降一档
+ *   · 分类用朱砂描边小方标（"属性印章"），与首页热门岗位卡同款
+ *   · 搜索框收敛成凹槽底无描边（表单字段语言）
+ * ========================================================================== */
 .page {
-  padding: 24rpx 48rpx calc(48rpx + env(safe-area-inset-bottom));
+  padding: 24rpx $page-padding calc(48rpx + env(safe-area-inset-bottom));
   min-height: 100vh;
-  background: #FFFFFF;
+  background: $paper;
   box-sizing: border-box;
 }
 .page::before { display: none; }
 
-/* 页头 */
-.page-head { margin-bottom: 32rpx; }
-.page-head-title {
+/* ===== 页头 ===== */
+.pg-head { padding: 24rpx 0 30rpx; }
+.pg-kicker {
+  display: block;
+  font-family: $font-mono;
+  font-size: 19rpx;
+  font-weight: $weight-bold;
+  color: $verm;
+  letter-spacing: 2.8rpx;
+  margin-bottom: 12rpx;
+}
+.pg-title {
+  display: block;
+  font-family: $font-display;
   font-size: 56rpx;
-  font-weight: 900;
-  color: #1A1A1A;
+  font-weight: $weight-heavy;
+  color: $text-1;
   line-height: 1.1;
   letter-spacing: -2rpx;
-  display: block;
 }
-/* 短规则线：编辑式页头的标志性分隔，比一条满宽细线更考究 */
-.page-head-rule {
+/* 短规则线：编辑式页头的标志性分隔，比满宽细线更考究。
+   这里用朱砂——它是本页唯一的"盖章"位（页头之下全是墨色内容）。 */
+.pg-rule {
   width: 56rpx;
   height: 4rpx;
-  background: #1A1A1A;
   border-radius: 2rpx;
+  background: $verm;
   margin: 20rpx 0 16rpx;
 }
-.page-head-meta {
+/* ⚠️ 不用 $font-mono：这行是「共 78 个岗位 · 题库 2078 道」的中英混排。
+   等宽字体对英文数字合适，但中文字形是"凑"进等宽网格的 —— 笔画粗细不匀、
+   字面偏小，在 22rpx 上明显发虚（登录弹窗里"安全验证"踩过同一个坑）。
+   这类混排一律走无衬线体；纯数字（分数/场次/编号）才继续用 mono。 */
+.pg-meta {
   display: block;
-  /* ⚠️ 不用 $font-mono：这行是「共 78 个岗位 · 题库 2078 道」的中英混排。
-     等宽字体对英文数字合适，但中文字形是"凑"进等宽网格的 —— 笔画粗细不匀、
-     字面偏小，在 22rpx 上明显发虚（登录弹窗里"安全验证"踩过同一个坑）。
-     这类混排一律走无衬线体；纯数字（分数/场次/编号）才继续用 mono。 */
   font-family: $font-sans;
   font-size: 22rpx;
   font-weight: $weight-medium;
-  /* 归位灰阶（#A6A6A6 是板外私色） */
   color: $text-3;
-  letter-spacing: 0.5rpx;
+  letter-spacing: 0.3rpx;
   font-variant-numeric: tabular-nums;
 }
 
-/* 搜索框：受光内亮边 + 浅填充，比纯灰底多一层「被嵌入」的精致 */
+/* ===== 搜索框：凹槽底，无描边，无拟物内亮边 ===== */
 .search-bar {
   display: flex;
   align-items: center;
   height: 92rpx;
-  padding: 0 28rpx;
-  margin-bottom: 24rpx;
-  border-radius: $radius-pill;
-  background: #F5F5F5;
-  box-shadow: inset 0 1rpx 0 rgba(255, 255, 255, 0.9), inset 0 -1rpx 2rpx rgba(26, 26, 26, 0.03);
+  padding: 0 26rpx;
+  margin-bottom: 22rpx;
+  border-radius: $radius-md;
+  background: $paper-sunken;
 }
 .search-icon {
-  width: 36rpx;
-  height: 36rpx;
+  width: 32rpx;
+  height: 32rpx;
   margin-right: 16rpx;
-  opacity: 0.5;
+  opacity: 0.45;
 }
 .search-input {
   flex: 1;
   font-size: 28rpx;
-  color: #1A1A1A;
+  color: $text-1;
 }
 .search-clear {
   /* v30：热区 36×36 → 64×88rpx。原先 18pt×18pt，不到微信建议值(44pt)的四成，
      而「清除搜索」恰恰是个需要精准点中的小目标。
      高度取满 search-bar 的 92rpx，宽度给到 64rpx；
      .search-clear-icon 仍是 24rpx 且居中 → 图标视觉尺寸完全不变，
-     只是手指不必瞄准那个 24rpx 的叉。
-     代价：按钮出现时 input 少 28rpx 宽（原生输入框的清除键同样占实位）。 */
+     只是手指不必瞄准那个 24rpx 的叉。 */
   width: 64rpx;
   height: 88rpx;
-  position: relative;
   flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: center;
 }
-/* v28：原先这里用两条 view + rotate(±45deg) 手工拼出一个叉当"清除搜索"。
-   已换成真正的 close 图标（省 2 个 DOM 节点 + 3 条 CSS 规则，且与全站图标同源同描边）。 */
 .search-clear-icon {
   width: 24rpx;
   height: 24rpx;
 }
 
-/* 分类 chip */
+/* ===== 分类 chip（全局 .chip / .chip.active 提供形态与选中态） ===== */
 .category-tabs {
   white-space: nowrap;
-  margin-bottom: 28rpx;
+  margin-bottom: 8rpx;
 }
 .category-inner {
   display: inline-flex;
-  gap: 16rpx;
+  gap: 12rpx;
   padding: 4rpx 0;
 }
-/* 分类 chip：选中态由全局 .chip.active 提供（黑底白字），
- * 本页只补一个「按下回弹」的触感，让横滑选择有按下去的实感 */
 .chip { flex-shrink: 0; }
 
-/* 岗位列表 */
+/* ===== 岗位列表：索引册 =====
+ * 顶部一条通栏发丝线，每条之间一条发丝线 —— 与历史页账本同一语言。 */
 .position-list {
-  display: flex;
-  flex-direction: column;
-  gap: 20rpx;
+  border-top: 1rpx solid $rule;
 }
 .position-item {
-  position: relative;
-  padding: 30rpx 28rpx 26rpx 22rpx;
   display: flex;
   align-items: flex-start;
-  background: $bg-card;
-  border: 1rpx solid $border-glass;
-  border-radius: $radius-xl;
-  overflow: hidden;
-  transition: transform $motion-fast $ease-out, border-color $motion-fast $ease-out;
+  gap: 20rpx;
+  padding: 30rpx 0 28rpx;
+  border-bottom: 1rpx solid $rule;
+  transition: opacity $motion-fast $ease-out, transform $motion-fast $ease-out;
 }
-/* 卡片顶部发丝高光：极浅的一道亮线，是「纸面被光扫过」的质感来源 */
-.position-item::before {
-  content: '';
-  position: absolute;
-  top: 0;
-  left: 24rpx;
-  right: 24rpx;
-  height: 1rpx;
-  background: linear-gradient(90deg, transparent, rgba(26, 26, 26, 0.10), transparent);
-  pointer-events: none;
-}
-/* 按压并入全局刻度（0.97 与全局 0.975 仅差 0.005，统一后删去一套参数）；
-   描边加深保留为本页独有的「确认」补充 */
+/* 按压并入全局刻度；描边不加深（索引册里行本身没有描边可加深） */
 .pos-press {
   opacity: $press-opacity;
   transform: scale($press-scale);
-  border-color: $border-glass-strong;
 }
-/* 序号：大号描边数字 + 极浅填充兜底（-webkit-text-stroke 在部分 Android 不渲染）。
-   它是「岗位目录」的编辑式灵魂：字号逼近标题，但用描边压住自己，不抢正文 */
+/* 序号：大号描边数字 + 极浅填充兜底（-webkit-text-stroke 在部分 Android 不渲染，
+   无描边时退回淡灰，编号仍在）。字号逼近标题，用描边压住自己不抢正文。 */
 .pos-index {
   font-family: $font-mono;
-  font-size: 56rpx;
+  font-size: 52rpx;
   font-weight: $weight-heavy;
   line-height: 1;
-  width: 72rpx;
+  width: 68rpx;
   flex-shrink: 0;
-  padding-top: 2rpx;
-  color: rgba(26, 26, 26, 0.07);
-  -webkit-text-stroke: 2rpx rgba(26, 26, 26, 0.20);
+  padding-top: 4rpx;
+  color: rgba(23, 19, 14, 0.06);
+  -webkit-text-stroke: 2rpx rgba(23, 19, 14, 0.20);
   font-variant-numeric: tabular-nums;
   letter-spacing: -2rpx;
 }
@@ -402,17 +399,19 @@ onUnmounted(() => { if (inputTimer) clearTimeout(inputTimer) })
 .pos-name {
   font-size: 34rpx;
   font-weight: $weight-bold;
-  color: $ink;
+  color: $text-1;
   line-height: 1.2;
-  letter-spacing: -0.5rpx;
+  letter-spacing: -0.6rpx;
+  flex: 1;
+  min-width: 0;
 }
-/* 题库量：mono 数字 + 「题库」前缀。
-   前缀不能省 —— 只写「30题」会被误读成「这场面试问 30 道」 */
+/* 题库量：mono 数字 + 「题库」前缀（前缀不能省 —— 只写「30题」会被误读成
+   "这场面试问 30 道"） */
 .pos-count {
   font-family: $font-mono;
   font-size: 26rpx;
   font-weight: $weight-bold;
-  color: $ink;
+  color: $text-1;
   font-variant-numeric: tabular-nums;
   line-height: 1.2;
   flex-shrink: 0;
@@ -425,13 +424,13 @@ onUnmounted(() => { if (inputTimer) clearTimeout(inputTimer) })
   font-family: inherit;
 }
 .pos-desc {
+  display: block;
   font-size: 24rpx;
   color: $text-3;
   line-height: 1.55;
-  display: block;
-  margin-bottom: 16rpx;
+  margin-bottom: 14rpx;
 }
-/* 技能标签条：把岗位的技术栈露出来，让卡片的「信息浓度」配得上它的体量 */
+/* 技能标签条：小方标（不是胶囊 —— 纸本拒绝大胶囊） */
 .pos-skills {
   display: flex;
   flex-wrap: wrap;
@@ -441,52 +440,59 @@ onUnmounted(() => { if (inputTimer) clearTimeout(inputTimer) })
 .pos-skill {
   font-size: 20rpx;
   font-weight: $weight-medium;
-  color: $ink-soft;
-  background: $bg-fill;
-  padding: 6rpx 16rpx;
-  border-radius: $radius-pill;
-  line-height: 1.3;
+  color: $text-2;
+  background: $paper-sunken;
+  padding: 5rpx 14rpx;
+  border-radius: $radius-xs;
+  line-height: 1.35;
 }
 .pos-skill-more {
   color: $text-3;
   background: transparent;
+  padding-left: 0;
+  padding-right: 0;
 }
+/* 行尾：分类印章（朱砂描边）+ 右引导。
+   分类用 .tag-verm 同款语言：透明底 + 朱砂描边 + 等宽字。 */
 .pos-foot {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: 16rpx;
   padding-top: 16rpx;
-  border-top: 1rpx solid #EFEFEF;
-  margin-top: 2rpx;
+  border-top: 1rpx solid $rule;
 }
 .pos-cat {
-  font-size: 22rpx;
-  color: $ink;
-  background: $bg-fill;
-  padding: 5rpx 16rpx;
-  border-radius: $radius-pill;
-  font-weight: $weight-medium;
+  font-family: $font-mono;
+  font-size: 19rpx;
+  font-weight: $weight-bold;
+  color: $verm;
+  border: 1rpx solid $verm-line;
+  border-radius: $radius-xs;
+  padding: 3rpx 10rpx;
+  letter-spacing: 0.4rpx;
+  flex-shrink: 0;
 }
-/* 右侧引导：短横线 + 黑色箭头圆钮，替代原来光秃秃的 › */
+/* 右引导：短横线 + 描边小方箭头。
+   每行一颗墨钮会把"点睛"稀释成"噪点"，所以箭头保持描边形态。 */
 .pos-go {
   display: flex;
   align-items: center;
   gap: 12rpx;
+  margin-left: auto;
 }
 .pos-go-line {
   width: 28rpx;
-  height: 2rpx;
-  background: #D8D8D8;
-  border-radius: 1rpx;
+  height: 1rpx;
+  background: $rule-strong;
+  transition: background-color $motion-fast $ease-out;
 }
-/* v23：每行一颗黑渐变钮会把"点睛"稀释成"噪点"（列表 10 项 10 个黑色实体）。
-   改白底 hairline 描边 + 墨色图标，黑色只留给真正的强调。 */
 .pos-go-arrow {
   width: 44rpx;
   height: 44rpx;
-  border-radius: 50%;
-  background: #FFFFFF;
-  border: 1rpx solid $border-glass;
+  border-radius: $radius-xs;
+  background: transparent;
+  border: 1rpx solid $rule-strong;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -494,23 +500,36 @@ onUnmounted(() => { if (inputTimer) clearTimeout(inputTimer) })
   transition: border-color $motion-fast $ease-out;
 }
 .pos-go-icon {
-  width: 22rpx;
-  height: 22rpx;
+  width: 20rpx;
+  height: 20rpx;
   transform: rotate(45deg);
 }
 .pos-press .pos-go-line { background: $ink; }
-.pos-press .pos-go-arrow { border-color: $border-glass-strong; }
+.pos-press .pos-go-arrow { border-color: $ink; }
 
+/* ===== 状态块 ===== */
 .state-block {
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: 120rpx 0;
+  padding: 100rpx 0;
 }
-.state-title { font-size: 32rpx; color: #1A1A1A; font-weight: 700; }
-.state-tip { font-size: 24rpx; color: $text-3; margin-top: 10rpx; }
-/* 重试按钮改用全局 .btn-retry（见 App.vue）；原按钮自带的 32rpx 上间距移到这里 */
+.state-title {
+  font-size: 32rpx;
+  color: $text-1;
+  font-weight: $weight-bold;
+}
+.state-tip {
+  font-size: 24rpx;
+  color: $text-3;
+  margin-top: 10rpx;
+}
 .state-block .btn-retry { margin-top: 32rpx; }
 
-.loading { text-align: center; padding: 100rpx; color: $text-3; font-size: 24rpx; }
+.loading {
+  text-align: center;
+  padding: 100rpx 0;
+  color: $text-3;
+  font-size: 24rpx;
+}
 </style>

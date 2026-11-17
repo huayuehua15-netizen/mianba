@@ -1,6 +1,6 @@
 <template>
   <view class="page" :style="pageStyle">
-    <!-- 自定义导航栏：改用全局 .pg-nav（v32 跨页一致性收口，样式在 App.vue） -->
+    <!-- 自定义导航栏：全局 .pg-nav（样式在 App.vue） -->
     <view class="pg-nav" :style="navBarStyle">
       <view class="pg-nav-side pg-nav-left">
         <view
@@ -27,16 +27,20 @@
     </view>
 
     <view class="content">
-      <!-- 页头 -->
-      <view class="page-head">
-        <text class="page-head-title">遇到问题了？</text>
-        <text class="page-head-meta">先看看常见问题，不行就直接找我们</text>
+      <!-- 页头：等宽眉标 + 两行大标题 + 一句引导。
+           标题拆成两行（"遇到问题 / 了？"）会断得难看，改为整句紧排，
+           行宽用 max-width 控制 —— 标题右缘留白比断字重要。 -->
+      <view class="pg-head">
+        <text class="pg-kicker">HELP</text>
+        <text class="pg-title">遇到问题了？</text>
+        <text class="pg-sub">先看看常见问题，不行就直接找我们</text>
       </view>
 
-      <!-- 快捷联系入口：一张卡里两个入口，共用描边与圆角，避免两张零散小卡 -->
+      <!-- 快捷联系：两个入口，通栏发丝线分隔（不用卡片包裹）。
+           图标用墨色线性（不再垫黑方块）—— 与设置页的目录行同一语言。 -->
       <view class="quick-actions">
         <button class="qa-item" open-type="contact" hover-class="hover-press">
-          <view class="qa-icon"><image class="qa-icon-img" :src="ICONS['help-circle-white']" mode="aspectFit" /></view>
+          <view class="qa-icon"><image class="qa-icon-img" :src="ICONS['help-circle']" mode="aspectFit" /></view>
           <view class="qa-info">
             <text class="qa-title">联系微信客服</text>
             <text class="qa-desc">人工在线，工作日 9:00 - 21:00</text>
@@ -44,7 +48,7 @@
           <image class="qa-arrow" :src="ICONS['chevron-right-ash']" mode="aspectFit" />
         </button>
         <button class="qa-item" open-type="feedback" hover-class="hover-press">
-          <view class="qa-icon"><image class="qa-icon-img" :src="ICONS['edit-pen-white']" mode="aspectFit" /></view>
+          <view class="qa-icon"><image class="qa-icon-img" :src="ICONS['edit-pen']" mode="aspectFit" /></view>
           <view class="qa-info">
             <text class="qa-title">意见反馈</text>
             <text class="qa-desc">填写问卷，帮我们做得更好</text>
@@ -63,15 +67,12 @@
         <view class="faq-list">
           <view v-for="(item, idx) in faqs" :key="idx" class="faq-item" hover-class="hover-press" :class="{ 'is-open': openIdx === idx }" @click="toggle(idx)">
             <view class="faq-q">
-              <!-- 序号：mono 编号，把问题列表排成「目录」 -->
+              <!-- 序号：等宽两位，把问题列表排成目录；展开时转朱砂（"这一条正开着"） -->
               <text class="faq-q-index">{{ String(idx + 1).padStart(2, '0') }}</text>
               <text class="faq-q-text">{{ item.q }}</text>
-              <!-- 展开钮：收起是描边圆 + 黑加号，展开是黑材质圆 + 白减号，
-                   状态变化有明确的形态反馈，不只是图标换一个。
-                   v28：改用 morph-icon —— 加号↔减号之间播放 morphicons 烘焙的变形帧，
-                   十字会"收拢"成一条横线，比硬切换多一层物理感。
-                   帧序列用**项目自己的** plus/minus 几何（19 宽），
-                   与全站静态 plus 严格同尺寸，切换时不会跳动。 -->
+              <!-- 展开钮：收起 = 发丝描边方圆角 + 黑加号；展开 = 墨材质 + 白减号。
+                   状态有明确的形态反馈，不只是换个图标。
+                   帧序列用项目自己的 plus/minus 几何（19 宽），与静态图标严格同尺寸。 -->
               <view class="faq-toggle" :class="{ on: openIdx === idx }">
                 <morph-icon
                   class="faq-toggle-icon"
@@ -86,13 +87,11 @@
             </view>
             <!-- 答案：不套卡、不加竖线、不做凹陷。就是缩进的文字本身，
                  上方一条 hairline 与问题分开。克制即质感。
-                 背景/圆角/内边距放在 view 上（block），text 只管文字。
-                 text 是 inline，若把 padding 挂在它身上，垂直 padding 不撑开行盒，
-                 文字会上下溢出被裁 —— 上一版就是这么坏的。
+                 背景/圆角/内边距放在 view 上（block），text 只管文字 ——
+                 text 是 inline，垂直 padding 不撑开行盒，文字会上下溢出被裁。
                  展开/收起：常驻 DOM + 内联 style 驱动 max-height/opacity 过渡。
                  不用 class 切换：小程序里同一渲染周期内「A 去 class + B 加 class」
-                 时，渲染层常跳过过渡直接设终值——切问题时旧答案会"啪"地消失。
-                 内联 style 每次都触发样式重算，收起就有过渡了。 -->
+                 时，渲染层常跳过过渡直接设终值，切问题时旧答案会"啪"地消失。 -->
             <view
               class="faq-a-wrap"
               :style="{ maxHeight: openIdx === idx ? '600rpx' : '0', opacity: openIdx === idx ? 1 : 0 }"
@@ -104,6 +103,8 @@
           </view>
         </view>
       </view>
+
+      <view class="page-safe-bottom"></view>
     </view>
   </view>
 </template>
@@ -173,180 +174,212 @@ const pageStyle = computed(() => ({
 </script>
 
 <style lang="scss" scoped>
+/* ============================================================================
+ * 帮助与反馈 · 一册问答（v34）
+ * ============================================================================
+ * 版面意图：这一页是「先找客服 / 再读 FAQ」的两段结构。
+ *   · 页头沿用长文页的「等宽眉标 + 紧排大标题 + 一句引导」三行制
+ *   · 快捷入口用通栏发丝线分隔，不套卡片（与设置页目录行同一语言）
+ *   · FAQ 是一份**可展开的目录**：等宽序号 + semibold 问题 + 凹槽方钮
+ *   · 答案退一档（26rpx / $text-muted），靠字重与颜色建立层级，不靠框线
+ * ========================================================================== */
 .page {
   min-height: 100vh;
-  background: $bg-page;
+  background: $paper;
+  /* v35 纸张纹理（与首页同配方）：极淡斜向条纹，把纯色底"做旧"一点 */
+  background-image: repeating-linear-gradient(
+    92deg,
+    rgba(23, 19, 14, 0.014) 0rpx,
+    rgba(23, 19, 14, 0.014) 1rpx,
+    transparent 1rpx,
+    transparent 4rpx
+  );
   padding: 0 $page-padding 0;
   box-sizing: border-box;
 }
-.page::before { display: none; }
 
-/* 导航栏样式已收敛到 App.vue 的 .pg-nav（v32）—— 本页不再重复定义 */
-
-/* v32：底部安全区改走 $safe-bottom-gap（原为字面量 48rpx + env()，
-   5 个设置类页面里这一页最窄、about 最宽，跳转时会差一截）。
-   留白统一放在 .content 的 padding-bottom，不再依赖页面 .page 的 padding。 */
+/* v32：底部安全区改走 $safe-bottom-gap，留白统一放在 .content 的 padding-bottom */
 .content { padding: $sp-1 0 calc(#{$safe-bottom-gap} + env(safe-area-inset-bottom)); }
 
-/* 页头 */
-.page-head { padding: $sp-2 0 $sp-4; }
-.page-head-title {
+/* ===== 页头 =====
+ * 三行制与关于 / 隐私 / 协议页完全同构：
+ *   等宽眉标（HELP）→ 大标题 → 引导句。
+ * 这一页原先把标题与引导做成左右分栏，导致中文标题被挤成两行
+ * （"遇到问题 / 了？"），断字位置难看；改回纵向三行后标题整句紧排。 */
+.pg-head {
+  padding: $sp-2 0 $sp-5;
+}
+.pg-kicker {
   display: block;
-  /* v32：56rpx/900/-2rpx 与 privacy / agreement 的 .doc-head-title 同值，
-     现改走全局 .doc-head-title 的同一组令牌，避免以后再各自漂移 */
+  font-family: $font-mono;
+  font-size: 19rpx;
+  font-weight: $weight-bold;
+  color: $verm;
+  letter-spacing: 2.8rpx;
+  margin-bottom: 14rpx;
+}
+.pg-title {
+  display: block;
+  font-family: $font-display;
   font-size: $font-3xl;
   font-weight: $weight-black;
   color: $text-1;
   letter-spacing: -2rpx;
   line-height: 1.1;
 }
-.page-head-meta {
+.pg-sub {
   display: block;
   font-size: $font-sm;
   color: $text-3;
-  margin-top: 12rpx;
+  margin-top: 14rpx;
+  line-height: 1.5;
 }
 
-/* 快捷联系入口：一张卡里两个入口，黑材质图标块是深色点睛 */
+/* ===== 快捷联系入口 =====
+ * 两个入口同一份发丝线语言，不用卡片包裹：
+ * 一条上边线 + 行间线 + 一条下边线，就是这份"联系页"的目录。 */
 .quick-actions {
-  background: $bg-card;
-  border: 1rpx solid $border-glass;
-  border-radius: $radius-xl;
-  overflow: hidden;
-  margin-bottom: $sp-6;
+  border-top: 1rpx solid $rule;
+  margin-bottom: $sp-7;
 }
 .qa-item {
-  transition: opacity $motion-fast $ease-out, transform $motion-fast $ease-out, background-color $motion-fast $ease-out;
+  transition: opacity $motion-fast $ease-out, transform $motion-fast $ease-out;
   display: flex;
   align-items: center;
-  padding: 28rpx;
-  border-bottom: 1rpx solid $border-glass;
-  background: transparent;
   width: 100%;
   margin: 0;
+  padding: $sp-4 4rpx;
+  border-bottom: 1rpx solid $rule;
   border-radius: 0;
+  background: transparent;
   font-size: inherit;
   line-height: inherit;
   text-align: left;
+  box-sizing: border-box;
 }
-.qa-item:first-child { border-radius: $radius-xl $radius-xl 0 0; }
-.qa-item:last-child { border-bottom: none; border-radius: 0 0 $radius-xl $radius-xl; }
+/* 小程序 button 自带 ::after 描边，必须清掉，否则行间会多出一条线 */
 .qa-item::after { border: none; }
-/* 图标块：黑材质托座 + 白色图标，与全站深色点睛语言一致。
-   v32：渐变与双内亮边改走 $ink-gradient / $ink-edge（同值），
-   此前是本页手抄的一份，与 help/about/profile 三处的黑材质同源却各写一遍。 */
+/* 图标列：与设置页目录行同刻度（48rpx 列 + 34rpx 图标），
+   全部用墨色线性图标 —— 墨底白图标在纸面上会变成两块黑方块。 */
 .qa-icon {
-  width: 80rpx;
-  height: 80rpx;
-  border-radius: $radius-md;
+  width: 48rpx;
+  height: 48rpx;
   display: flex;
   align-items: center;
   justify-content: center;
-  margin-right: 20rpx;
+  margin-right: 22rpx;
   flex-shrink: 0;
-  background: $ink-gradient;
-  box-shadow: $ink-edge;
 }
-.qa-icon-img { width: 38rpx; height: 38rpx; }
+.qa-icon-img { width: 34rpx; height: 34rpx; }
 .qa-info { flex: 1; display: flex; flex-direction: column; min-width: 0; }
-.qa-title { font-size: 30rpx; font-weight: $weight-bold; color: $text-1; }
-.qa-desc { font-size: 22rpx; color: $text-3; margin-top: 6rpx; }
-.qa-arrow { width: 15rpx; height: 15rpx; flex-shrink: 0; }
+.qa-title {
+  font-size: 30rpx;
+  font-weight: $weight-semibold;
+  color: $text-1;
+  line-height: 1.35;
+  letter-spacing: -0.3rpx;
+}
+.qa-desc { font-size: 23rpx; color: $text-3; margin-top: 8rpx; line-height: 1.45; }
+.qa-arrow { width: 15rpx; height: 15rpx; flex-shrink: 0; margin-left: 12rpx; }
 
+/* ===== FAQ 分组 =====
+ * 眉标 = 等宽英文（FAQ）+ 中文标题 + 延伸发丝线，与设置页 01/02 同一配方。
+ * 这里的序号用 "FAQ" 而不是 01 —— 它标的是"这是哪一栏"，不是第几条。 */
 .faq-group { margin-bottom: 28rpx; }
-/* 分组标题：mono 眉标 + 延伸线（与设置页同语言） */
 .group-title {
   display: flex;
-  align-items: center;
+  align-items: baseline;
   gap: 14rpx;
-  padding: 0 4rpx $sp-2;
+  padding: 0 4rpx $sp-3;
 }
 .group-index {
-  @include mono-index;
+  font-family: $font-mono;
+  font-size: 20rpx;
+  font-weight: $weight-bold;
+  color: $verm;
+  letter-spacing: 2.4rpx;
+  flex-shrink: 0;
 }
 .group-title-text {
-  font-size: $font-sm;
-  font-weight: $weight-bold;
-  color: $text-1;
-  letter-spacing: 1rpx;
+  @include sec-heading;
+  flex-shrink: 0;
 }
 .group-line {
   flex: 1;
   height: 1rpx;
-  background: $border-glass;
+  background: $rule;
+  transform: translateY(-6rpx);
 }
-.faq-list {
-  background: $bg-card;
-  border: 1rpx solid $border-glass;
-  border-radius: $radius-xl;
-  overflow: hidden;
-}
-.faq-item {
-  padding: $sp-4;
-  border-bottom: 1rpx solid $border-glass;
-  transition: opacity $motion-fast $ease-out, background-color $motion-fast $ease-out;
-}
-.faq-item:first-child { border-radius: $radius-xl $radius-xl 0 0; }
-.faq-item:last-child { border-bottom: none; border-radius: 0 0 $radius-xl $radius-xl; }
-/* 展开项：整行底色微沉，状态变化可被余光感知 */
-.faq-item.is-open { background: $bg-muted; }
 
-.faq-q { display: flex; align-items: center; }
-/* mono 序号：问题列表排成「目录」的质感来源。
-   展开时序号变深——「这一条正开着」用最轻的手段提示 */
+/* ===== FAQ 列表 =====
+ * 上下边线 + 行间线，不套卡片。展开项只把整行底色沉到凹槽（$paper-sunken），
+ * 是"这一条被翻开了"的最轻提示。 */
+.faq-list { border-top: 1rpx solid $rule; }
+.faq-item {
+  padding: $sp-4 4rpx;
+  border-bottom: 1rpx solid $rule;
+  transition: background-color $motion-fast $ease-out, opacity $motion-fast $ease-out;
+}
+.faq-item:last-child { border-bottom: none; }
+.faq-item.is-open { background: $paper-sunken; }
+
+.faq-q { display: flex; align-items: flex-start; }
+/* 序号：等宽两位，问题列表排成目录。
+   展开时由 $text-4 转朱砂 —— 「这一条正开着」用本系统唯一彩色的盖章位表达。 */
 .faq-q-index {
   font-family: $font-mono;
-  font-size: $font-xs;
+  font-size: 20rpx;
   font-weight: $weight-bold;
   color: $text-4;
   margin-right: $sp-2;
   flex-shrink: 0;
+  padding-top: 6rpx;
   font-variant-numeric: tabular-nums;
+  letter-spacing: 1rpx;
   transition: color $motion-fast $ease-out;
 }
-.faq-item.is-open .faq-q-index { color: $ink; }
+.faq-item.is-open .faq-q-index { color: $verm; }
+/* 问题：semibold 墨色。层级的第一层由字重承担（答案退到 regular + $text-muted）。 */
 .faq-q-text {
-  font-size: $font-md;
-  color: $ink;
-  font-weight: $weight-medium;
   flex: 1;
+  font-size: $font-md;
+  color: $text-1;
+  font-weight: $weight-semibold;
   padding-right: $sp-3;
-  line-height: 1.45;
-  /* 展开时问题加粗：读者扫到「哪条开着」不需要看图标 */
-  transition: font-weight $motion-fast $ease-out;
+  line-height: 1.55;
+  letter-spacing: -0.2rpx;
 }
 .faq-item.is-open .faq-q-text { font-weight: $weight-bold; }
 
-/* 展开钮：从「裸图标」升级为有形态的圆钮。
-   收起 = 描边圆 + 黑加号（安静的存在）；展开 = 黑材质圆 + 白减号（状态锚点）。
-   图标在 24 网格里主体约 19，容器 48rpx 时视觉尺寸约 24rpx。 */
+/* 展开钮：收起 = 发丝描边方圆角 + 墨加号（安静的存在）；
+   展开 = 墨材质方圆角 + 白减号（状态锚点）。
+   ⚠️ 方形而非圆形 —— 纸本风拒绝大胶囊与圆钮。
+   图标在 24 网格里主体约 19，容器 44rpx 时视觉尺寸约 22rpx。 */
 .faq-toggle {
-  width: 48rpx;
-  height: 48rpx;
-  border-radius: 50%;
-  border: 1rpx solid rgba(26, 26, 26, 0.10);
+  width: 44rpx;
+  height: 44rpx;
+  border-radius: $radius-xs;
+  border: 1rpx solid $rule-strong;
   display: flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
   box-sizing: border-box;
+  margin-top: 2rpx;
   transition: background $motion-base $ease-out, border-color $motion-base $ease-out;
 }
 .faq-toggle-icon { width: 24rpx; height: 24rpx; display: block; }
-/* v32：展开态的黑材质改走 $ink-gradient + $ink-edge（同值，与 about/profile 同源；
-   原实现是 hand-copied 的 linear-gradient(180deg,...) + 双内亮边 + 落影 ——
-   全站 8+ 处拷贝已统一为斜向 155°，本页是漏网的一处）。 */
+/* 展开态走深色实体三件套（$ink-gradient + $ink-edge），与全站墨面板同源 */
 .faq-toggle.on {
   background: $ink-gradient;
   border-color: transparent;
-  box-shadow: $ink-edge, 0 3rpx 8rpx rgba(26, 26, 26, 0.20);
+  box-shadow: $ink-edge;
 }
 
 /* 答案展开/收起：常驻 DOM，max-height 由内联 style 驱动（见模板注释）。
    高度上限 600rpx 覆盖最长答案（实测最长约 7 行 ≈ 330rpx，余量充足）；
-   上限不能过大，否则收起时「高度从 600 走到实际内容高度」这段不可见位移
-   会吃掉前半段过渡，观感像卡一下才动。透明度同步过渡，避免文字边缘先暴露。
-   收起时透明度先走完（0.24s < 0.34s），文字淡出后高度再合拢，更干净。 */
+   上限不能过大，否则收起时"从 600 走到实际内容高度"这段不可见位移会吃掉
+   前半段过渡，观感像卡一下才动。透明度同步过渡，避免文字边缘先暴露。 */
 .faq-a-wrap {
   max-height: 0;
   opacity: 0;
@@ -356,27 +389,21 @@ const pageStyle = computed(() => ({
     opacity 0.24s ease-out;
 }
 
-/* 答案：不套卡、不加竖线、不做凹陷——克制即质感。
-   一条 hairline 分开问与答，缩进与问题文字起点对齐，
-   剩下的全交给排版：字号小一档、行高放松、颜色退一档。
-   层级靠「问题在上、粗体；答案在下、更轻」的自然阅读顺序承担。 */
+/* 答案：不套卡、不加竖线、不做凹陷。一条 hairline 分开问与答，
+   缩进与问题文字起点对齐，剩下的全交给排版。 */
 .faq-a {
   margin-top: 20rpx;
   margin-left: 36rpx;
   padding-top: 20rpx;
-  border-top: 1rpx solid $border-glass;
+  border-top: 1rpx solid $rule;
 }
-/* v32：行高 1.8 → $reading-line(1.75)，与隐私政策/协议的正文同一档。
-   可读性区间是 1.6~1.75，1.8 偏松、密集答案会散架。
-   ⚠️ 字号**保持 26rpx 不动**：本页答案比法务页正文低一档是有意的层级差
-   （问题 28rpx → 答案 26rpx 退一档），且 .faq-a-wrap 的 maxHeight
-   是按最长答案 ~7 行 × 26rpx 估的 600rpx，加大会顶到上限。
-   只收敛行高，不改设计意图。 */
+/* 答案退一档：26rpx + $text-muted + $reading-line。
+   ⚠️ 字号保持 26rpx 不动 —— 它是与问题（28rpx）的层级差，
+   且 .faq-a-wrap 的 maxHeight 是按最长答案 ~7 行 × 26rpx 估的 600rpx。 */
 .faq-a-text {
   display: block;
   font-size: 26rpx;
   color: $text-muted;
   line-height: $reading-line;
 }
-
 </style>

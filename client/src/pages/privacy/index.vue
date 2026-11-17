@@ -1,7 +1,7 @@
 <template>
   <view class="page" :style="pageStyle">
-    <!-- 固定吸顶导航栏（v33）：滚动时返回键常驻，不再跟内容一起滚走。
-         造型：返回箭头套 64rpx 圆形浅底，成为明确的按钮而不是悬空图标。 -->
+    <!-- 固定吸顶导航栏：滚动时返回键常驻，不再跟内容一起滚走。
+         造型：返回箭头套 64rpx 圆角方底座（样式在 App.vue 的 .pg-nav-back-tile）。 -->
     <view class="pg-nav" :style="navBarStyle">
       <view class="pg-nav-side pg-nav-left">
         <view
@@ -29,8 +29,11 @@
     </view>
 
     <view class="content">
-      <!-- 页头 -->
+      <!-- 页头：等宽眉标 + 紧排大标题 + 更新日期。
+           眉标（PRIVACY POLICY）与首页 AI MOCK INTERVIEW / 历史页 INTERVIEW LOG
+           / 报告页 SCORE REPORT 同一套跨页语言。 -->
       <view class="doc-head">
+        <text class="doc-kicker">PRIVACY POLICY</text>
         <text class="doc-head-title">隐私政策</text>
         <text class="doc-head-meta">最近更新：{{ updatedAt }}</text>
       </view>
@@ -54,7 +57,8 @@
         </view>
       </view>
 
-      <!-- 联系方式：指向真实的客服入口，而不是留一个没人看的邮箱 -->
+      <!-- 联系方式：指向真实的客服入口，而不是留一个没人看的邮箱。
+           凹槽底方卡（$paper-sunken），是全篇唯一有底色的一段 —— 它是一次行动，不是条款。 -->
       <view class="contact-card">
         <text class="contact-title">还有疑问？</text>
         <text class="contact-desc">在「帮助与反馈」页可以直接联系微信客服，工作日 9:00 - 21:00。</text>
@@ -200,27 +204,53 @@ initNavMetrics()
 
 <style lang="scss" scoped>
 /* ============================================================================
- * v32：本页 95 行「导航栏 + 页头 + 分节 + 条目 + 页脚」CSS 全部移入 App.vue
- *      （.pg-nav / .doc-head / .doc-lead / .doc-section / .doc-para /
- *       .doc-item / .doc-footnote），与用户协议页共用同一份实现。
- *
- * 为什么这么做：这两页原本是**逐字相同的两份拷贝**（仅注释措辞有别）。
- * 抄两份的代价不是文件体积，而是「改一处忘一处」—— 行高一改，
- * 从协议页跳到隐私页会看到同一个正文字号却松紧不同，而没有任何守卫能发现。
- * 收敛后两页只剩各自独有的部分：本页独有 .contact-card，协议页没有。
+ * 隐私政策 · 一册条文（v34）
+ * ============================================================================
+ * 本页的导航 / 页头 / 分节 / 条目 / 页脚排版已全部在 App.vue 的 .doc-* 系列里，
+ * 与用户协议页共用同一份实现（两页曾是逐字相同的两份拷贝，改一处忘一处）。
+ * 本页只保留两处独有内容：
+ *   ① 页头之上的等宽英文眉标（PRIVACY POLICY）—— 跨页统一感的来源
+ *   ② 收尾的联系卡（协议页没有这一段）
  * ========================================================================== */
 .page {
   min-height: 100vh;
-  background: $bg-page;
+  background: $paper;
+  /* v35 纸张纹理（与首页同配方）：极淡斜向条纹，把纯色底"做旧"一点 */
+  background-image: repeating-linear-gradient(
+    92deg,
+    rgba(23, 19, 14, 0.014) 0rpx,
+    rgba(23, 19, 14, 0.014) 1rpx,
+    transparent 1rpx,
+    transparent 4rpx
+  );
 }
 
+/* 底部留白：页尾的 .page-safe-bottom 已经给了 $safe-bottom-gap + env()，
+   这里不再叠 padding，避免安全区算两次。 */
 .content { padding: $sp-4 $page-padding 0; }
 
-/* 联系卡：本页独有的收尾引导（协议页没有这一段） */
+/* ===== 等宽英文眉标 =====
+ * 与首页 AI MOCK INTERVIEW / 历史页 INTERVIEW LOG / 报告页 SCORE REPORT 同语言：
+ * 等宽全大写 + 大字距 + 朱砂。它是"这是第几册"的标记，不是装饰。
+ * ⚠️ 必须在页面内定义（不能 @extend App.vue 的类：scoped 下解析不到，会构建失败）。 */
+.doc-kicker {
+  display: block;
+  font-family: $font-mono;
+  font-size: 19rpx;
+  font-weight: $weight-bold;
+  color: $verm;
+  letter-spacing: 2.8rpx;
+  margin-bottom: 14rpx;
+}
+
+/* ===== 联系卡 =====
+ * 全篇唯一有底色的一段：它是「读完条款后可以做点什么」的落点。
+ * 凹槽底（$paper-sunken）无描边 —— 纸本里"内凹"比"描边"更轻。 */
 .contact-card {
   margin-top: $sp-7;
-  background: $bg-fill;
-  border-radius: $radius-xl;
+  background: $paper-sunken;
+  border-radius: $radius-lg;
+  box-shadow: $emboss-2;
   padding: $sp-5;
 }
 .contact-title {
@@ -228,6 +258,7 @@ initNavMetrics()
   font-size: 30rpx;
   font-weight: $weight-bold;
   color: $text-1;
+  letter-spacing: -0.3rpx;
 }
 .contact-desc {
   display: block;
@@ -236,6 +267,7 @@ initNavMetrics()
   color: $text-2;
   line-height: $reading-line;
 }
+/* 按钮：墨色方圆（$radius-btn 20rpx），不是胶囊 */
 .contact-btn {
   margin-top: $sp-4;
   height: 88rpx;
@@ -247,8 +279,9 @@ initNavMetrics()
   transition: opacity $motion-fast $ease-out, transform $motion-fast $ease-out;
 }
 .contact-btn-text {
-  font-size: 30rpx;
+  font-size: 29rpx;
   font-weight: $weight-bold;
-  color: #FFFFFF;
+  color: $on-ink-1;
+  letter-spacing: 0.4rpx;
 }
 </style>

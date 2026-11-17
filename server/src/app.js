@@ -167,6 +167,15 @@ const checkConfig = () => {
   if (!process.env.CORS_ORIGINS && config.nodeEnv === 'production') warnings.push('CORS_ORIGINS 未配置，生产环境将拒绝所有跨域（小程序/API 网关同源调用不受影响）')
   warnings.forEach(w => logger.warn(`[配置检查] ${w}`))
 
+  /* AI 通道启动诊断（v35）：只打印非敏感信息，绝不打印密钥。
+     目的：2026-11-09 的故障是「主备双通道全断但界面看不出来」，
+     必须在启动日志里就能确认当前生效的是哪条通道、key 从哪个变量来。 */
+  logger.info(
+    `[AI通道] base=${config.ai.baseUrl} model=${config.ai.model} ` +
+    `keySource=${config.ai._keySource || 'AI_API_KEY'} ` +
+    `keyPresent=${!!config.ai.apiKey}（单通道，无备选）`
+  )
+
   // 生产环境硬护栏：以下属于安全事故级别，直接拒绝启动而不是打警告
   if (config.nodeEnv === 'production') {
     if (config.devMockLogin) {

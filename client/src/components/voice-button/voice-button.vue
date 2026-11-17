@@ -711,14 +711,17 @@ defineExpose({ isRecording })
   transform: none;
   box-shadow: none;
 }
-/* 取消态下柱体回到墨色（黑底白柱的前提消失了） */
+/* 取消态下柱体回到墨色（黑底白柱的前提消失了）
+   ★ v35：原来的渐变用 rgba(26,26,26,…) + 旧冷墨 hex —— 那是 v34 的冷调墨色。
+   v35 的墨色改成**暖调** #17130E（配米白底才不显脏），这里必须同步，
+   否则取消态的柱体比常态略"冷"，在同一个按钮里能看出色差。 */
 .voice-btn.will-cancel .wave-bar {
   background: linear-gradient(to bottom,
-    rgba(26, 26, 26, 0.22) 0%,
-    rgba(26, 26, 26, 0.72) 28%,
-    #1A1A1A 50%,
-    rgba(26, 26, 26, 0.72) 72%,
-    rgba(26, 26, 26, 0.22) 100%);
+    rgba(23, 19, 14, 0.22) 0%,
+    rgba(23, 19, 14, 0.72) 28%,
+    $ink 50%,
+    rgba(23, 19, 14, 0.72) 72%,
+    rgba(23, 19, 14, 0.22) 100%);
   /* 停掉行波：取消态应是"静的"，还在流动会读成"仍在收音" */
   animation: none;
   transform: scaleY(0.62);
@@ -754,7 +757,8 @@ defineExpose({ isRecording })
   /* v30：柱宽 8 → 7rpx。柱子变细是「精致」最直接的一步：
      9 根 8rpx 粗柱 + 6rpx 缝，实心黑连成一片；细一档后每根都有呼吸空间。 */
   width: 7rpx;
-  border-radius: $radius-pill;
+  /* v35：7rpx 柱体 + 4rpx 圆角渲染仍为全圆，视觉零变化 */
+  border-radius: $radius-xs;
   transform-origin: center;
   /* 空闲：慢呼吸（3.2s），幅度只到 .72↔1 —— 按钮「活着」但不抢注意力。
      v30：渐变停靠点从 2 段（0.30→45% 实心→55%→0.30）改为 4 段平滑过渡。
@@ -762,11 +766,11 @@ defineExpose({ isRecording })
      现在是「中段最实、向两端连续收淡」，同一根柱子有了光轴。
      ⚠️ 小程序不支持 conic/多色标插值，只能靠停靠点密度模拟，故写 5 段。 */
   background: linear-gradient(to bottom,
-    rgba(26, 26, 26, 0.22) 0%,
-    rgba(26, 26, 26, 0.72) 28%,
-    #1A1A1A 50%,
-    rgba(26, 26, 26, 0.72) 72%,
-    rgba(26, 26, 26, 0.22) 100%);
+    rgba(23, 19, 14, 0.22) 0%,
+    rgba(23, 19, 14, 0.72) 28%,
+    $ink 50%,
+    rgba(23, 19, 14, 0.72) 72%,
+    rgba(23, 19, 14, 0.22) 100%);
   /* v30：waveIdle 动画里**不再写 opacity**。
      原来 keyframes 带 opacity:0.55→0.9，会在动画期间**覆盖**静态不透明度，
      于是"两端渐隐"根本看不到（每根柱都在 0.55~0.9 之间跳，等于没有主次）。

@@ -39,7 +39,9 @@ const t = (name, ok, detail = '') => results.push({ name, ok, detail })
 /* 3. about 维度色 */
 {
   const a = read('pages/about/index.js') || ''
-  t('about：第 5 维度色已从 #EBEBEB 改为 #DCDCDC', /dcdcdc/i.test(a), '')
+  /* v35 基线（第十四批更新）：第 5 档从 #DCDCDC（中性灰）换成 #D2C8B8（$rule-strong 暖墨）。
+     守的事实不变：最浅一档必须可见（≠轨道色 #F1ECE3）。 */
+  t('about：第 5 维度色为 $rule-strong（#D2C8B8，对凹槽轨仍可见）', /d2c8b8/i.test(a), '')
   t('about：不再残留 #EBEBEB 作为维度色', !/EBEBEB/i.test(a), '')
 }
 
@@ -69,7 +71,13 @@ const t = (name, ok, detail = '') => results.push({ name, ok, detail })
 /* 6. 早前 v29/v30 的项（回归） */
 {
   const c = read('pages/report/index.wxss') || ''
-  t('report：底栏留位 276rpx（回归）', c.includes('276rpx'), '')
+  /* v35 基线（第十四批更新）：报告页 footer 已回归正常文档流，留位补丁退役。
+     改守「footer 不 fixed」—— 与 check_ui_polish_dist 8c 同一事实，双保险。 */
+  {
+    const foot = (c.match(/\.footer\.data-v-[a-z0-9]+\{[^}]*\}/) || [''])[0]
+    t('report：footer 回归正常流（不再 fixed，无需留位补丁）',
+      !!foot && !/position:fixed/.test(foot), foot ? foot.slice(0, 80) : '未找到 .footer')
+  }
   const cal = read('components/calendar-heatmap/calendar-heatmap.wxss') || ''
   /* ⚠️ 这条断言我（AI）曾改错过一次，记录在此：
      v31 把格子改成 `height:0; padding-top:100%`，我当时以为"格高 56rpx"这条过期，

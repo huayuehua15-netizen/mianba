@@ -1,7 +1,7 @@
 <template>
   <view class="page" :style="pageStyle">
-    <!-- 固定吸顶导航栏（v33）：滚动时返回键常驻，不再跟内容一起滚走。
-         造型：返回箭头套 64rpx 圆形浅底，成为明确的按钮而不是悬空图标。 -->
+    <!-- 固定吸顶导航栏：滚动时返回键常驻，不再跟内容一起滚走。
+         造型：返回箭头套 64rpx 圆角方底座（样式在 App.vue 的 .pg-nav-back-tile）。 -->
     <view class="pg-nav" :style="navBarStyle">
       <view class="pg-nav-side pg-nav-left">
         <view
@@ -29,8 +29,9 @@
     </view>
 
     <view class="content">
-      <!-- 页头 -->
+      <!-- 页头：等宽眉标 + 紧排大标题 + 更新日期（与隐私政策页完全同构） -->
       <view class="doc-head">
+        <text class="doc-kicker">USER AGREEMENT</text>
         <text class="doc-head-title">用户协议</text>
         <text class="doc-head-meta">最近更新：{{ updatedAt }}</text>
       </view>
@@ -182,16 +183,42 @@ initNavMetrics()
 
 <style lang="scss" scoped>
 /* ============================================================================
- * v32：本页原本有约 95 行 CSS，与隐私政策页**逐字相同**（仅注释措辞有别）。
- * 现全部移入 App.vue 的全局 .pg-nav / .doc-* 系列，两页共用一份实现。
+ * 用户协议 · 一册条文（v34）
+ * ============================================================================
+ * 本页的导航 / 页头 / 分节 / 条目 / 页脚排版全部在 App.vue 的 .doc-* 系列里，
+ * 与隐私政策页共用同一份实现。本页只多一样东西：
+ *   页头之上的等宽英文眉标（USER AGREEMENT）。
  *
- * 这样本页样式块只剩页面骨架本身 —— 也正是「协议页」该有的样子：
- * 它不应该有任何独有视觉，否则就意味着它和隐私政策页会各自漂移。
+ * 为什么协议页不该有自己的视觉：它与隐私政策页是同一件事的两个附件。
+ * 一旦两页各自定义正文样式，行高/字号就会漂移 —— 从协议页跳到隐私页会看到
+ * 同一个正文字号却松紧不同，而没有任何守卫能发现。
  * ========================================================================== */
 .page {
   min-height: 100vh;
-  background: $bg-page;
+  background: $paper;
+  /* v35 纸张纹理（与首页同配方）：极淡斜向条纹，把纯色底"做旧"一点 */
+  background-image: repeating-linear-gradient(
+    92deg,
+    rgba(23, 19, 14, 0.014) 0rpx,
+    rgba(23, 19, 14, 0.014) 1rpx,
+    transparent 1rpx,
+    transparent 4rpx
+  );
 }
 
+/* 底部留白：页尾的 .page-safe-bottom 已给 $safe-bottom-gap + env()，这里不叠 padding */
 .content { padding: $sp-4 $page-padding 0; }
+
+/* ===== 等宽英文眉标 =====
+ * 与首页 / 历史页 / 报告页 / 隐私政策页同语言：等宽全大写 + 大字距 + 朱砂。
+ * ⚠️ 必须在页面内定义（不能 @extend App.vue 的类：scoped 下解析不到，会构建失败）。 */
+.doc-kicker {
+  display: block;
+  font-family: $font-mono;
+  font-size: 19rpx;
+  font-weight: $weight-bold;
+  color: $verm;
+  letter-spacing: 2.8rpx;
+  margin-bottom: 14rpx;
+}
 </style>

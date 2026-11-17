@@ -50,8 +50,8 @@
         </view>
       </view>
 
-      <!-- ② 说明区：一段浅色说明 + 微信信任标识，合并成一张轻卡片。
-           不再用逐条清单，也不用小图标 —— 一句话读完，比三行带图标更清楚。 -->
+      <!-- ② 说明区：微信信任标识 + 一句隐私说明。
+           v35.2 第十七批：凹槽压印卡（$emboss-2）+ 内部发丝线，与全站 well 同语言。 -->
       <view class="lg-note">
         <view class="lg-note-wx">
           <view class="lg-note-bubble"><view class="lg-note-dot"></view></view>
@@ -64,6 +64,7 @@
           <text class="lg-note-fp" v-if="wxFingerprint">{{ wxFingerprint }}</text>
           <text class="lg-note-badge" v-else>安全验证</text>
         </view>
+        <view class="lg-note-rule"></view>
         <text class="lg-note-text">仅使用微信身份标识创建账号，用于保存面试记录与评分报告。不会获取昵称、头像、手机号。</text>
       </view>
 
@@ -260,7 +261,7 @@ onUnmounted(() => {
   left: 0;
   right: 0;
   bottom: 0;
-  background: rgba(0, 0, 0, 0.45);
+  background: rgba(23, 19, 14, 0.55);
   display: flex;
   align-items: flex-end;
   z-index: 1000;
@@ -272,11 +273,20 @@ onUnmounted(() => {
    透明元素仍参与合成，微信转场拍旧页快照时它还在。 */
 .lg-mask.lg-gone { display: none; }
 
-/* ===== 抽屉 ===== */
+/* ===== 抽屉 =====
+   v35.2 第十七批：纯白面板 → 暖纸底 + 纸张纹理，与其他浮层（privacy 联系卡 /
+   confirm-sheet）同一材质身份。 */
 .lg-sheet {
   width: 100%;
   box-sizing: border-box;
-  background: #FFFFFF;
+  background: $paper;
+  background-image: repeating-linear-gradient(
+    92deg,
+    rgba(23, 19, 14, 0.014) 0rpx,
+    rgba(23, 19, 14, 0.014) 1rpx,
+    transparent 1rpx,
+    transparent 4rpx
+  );
   border-radius: $radius-2xl $radius-2xl 0 0;
   padding: $sp-2 $page-padding calc(#{$sp-4} + env(safe-area-inset-bottom));
   display: flex;
@@ -290,16 +300,16 @@ onUnmounted(() => {
 .lg-handle {
   width: 72rpx;
   height: 8rpx;
-  border-radius: $radius-pill;
+  /* v35：把手不占胶囊名额；8rpx 高 + 10rpx 圆角渲染仍为全圆，视觉零变化 */
+  border-radius: $radius-sm;
   background: $border-strong;
   margin: 0 auto $sp-5;
   flex-shrink: 0;
 }
 
 /* ===== ① 品牌区 =====
-   去掉圆台和「AI 面试官」徽章：圆台是为"落座感"加的装饰，
-   但在这版里 IP 已经足够大（96rpx），再加一层底反而显得套娃；
-   徽章在 18rpx 下几乎读不清，是噪音。现在只留 IP + 两行文字。 */
+   v35.2 第十七批：IP 不再套圆角容器 —— 「IP 是内容角色不是装饰块」，
+   直接放在纸面上（全站铁律），去掉那层 $bg-muted 灰底。 */
 .lg-brand {
   display: flex;
   align-items: center;
@@ -307,10 +317,8 @@ onUnmounted(() => {
   margin-bottom: $sp-5;
 }
 .lg-logo {
-  width: 96rpx;
-  height: 96rpx;
-  border-radius: $radius-md;
-  background: $bg-muted;
+  width: 92rpx;
+  height: 92rpx;
   flex-shrink: 0;
   display: block;
 }
@@ -336,19 +344,22 @@ onUnmounted(() => {
 }
 
 /* ===== ② 说明区 =====
-   一张浅底卡：上行是"微信授权登录 + 指纹"，下行是一句隐私说明。
-   合并了原来的「凭证条」与「三行清单」。
-   为什么用一句话而不是三条清单：这三条信息（建档 / 只读 openid / 不收集隐私）
-   本质上都在回答同一件事——"你会拿我的信息做什么"，
-   合成一段 2 行的正常句子比三个带图标的短句更好读。 */
+   v35.2 第十七批：凹槽压印卡（@mixin well 配方：$paper-sunken + $emboss-2），
+   内部一条发丝线分隔"凭证行"与"隐私说明"—— 与编辑资料输入槽、
+   自定义题目弹窗同一材质语言。 */
 .lg-note {
-  background: $bg-muted;
-  border-radius: $radius-md;
+  background: $paper-sunken;
+  box-shadow: $emboss-2;
+  border-radius: $radius-lg;
   padding: $sp-3 $sp-4;
   margin-bottom: $sp-5;
   display: flex;
   flex-direction: column;
-  gap: 10rpx;
+}
+.lg-note-rule {
+  height: 1rpx;
+  background: $rule;
+  margin: 16rpx 0 14rpx;
 }
 .lg-note-wx {
   display: flex;
@@ -410,9 +421,11 @@ onUnmounted(() => {
 }
 
 /* ===== ③ 协议勾选 =====
-   文字容器 flex + min-height 与勾选圆同高（56rpx）——这是"圈与文字对齐"
+   v35.2 第十七批：圆圈 → **方形空章**（$radius-xs）。未勾 = 虚线空位（"待盖章"），
+   勾选 = 墨底实心 + 白勾 —— 与编辑资料岗位勾选位（pos-item-check）同一语言。
+   文字容器 flex + min-height 与勾选方章同高（56rpx）——这是"章与文字对齐"
    的唯一正解：inline 流的行盒高度取字体 ascent+descent，
-   与几何居中的圆天然差几像素，只调父级 align-items 治不好。 */
+   与几何居中的章天然差几像素，只调父级 align-items 治不好。 */
 .lg-agree {
   width: 100%;
   display: flex;
@@ -424,15 +437,16 @@ onUnmounted(() => {
   position: relative;
   width: 56rpx;
   height: 56rpx;
-  border-radius: 50%;
-  border: 2rpx solid $border-strong;
+  border-radius: $radius-xs;
+  border: 2rpx dashed $rule-strong;
   flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: center;
+  box-sizing: border-box;
   transition: background-color $motion-fast $ease-out, border-color $motion-fast $ease-out;
 }
-/* 热区补到 88rpx（44pt），视觉仍是 52rpx 的圆 */
+/* 热区补到 88rpx（44pt），视觉仍是 56rpx 的方章 */
 .lg-check::after {
   content: '';
   position: absolute;
@@ -443,7 +457,7 @@ onUnmounted(() => {
 }
 .lg-check.on {
   background: $ink;
-  border-color: $ink;
+  border: 2rpx solid $ink;
 }
 .lg-check-mark {
   width: 13rpx;
@@ -480,7 +494,9 @@ onUnmounted(() => {
 .lg-link-press { opacity: $press-opacity; }
 
 /* ===== 主按钮 =====
-   禁用态浅灰 → 勾选后黑材质从左灌注（scaleX，合成层，不触发 layout）。 */
+   v35.2 第十七批：禁用态从"平灰"改为**凹槽压印**（$paper-sunken + $emboss-1）
+   —— 未盖章的"空位"语义，与勾选方章呼应；勾选后黑材质从左灌注（scaleX，
+   走合成层，不掉帧）。 */
 .lg-btn {
   width: 100%;
   height: 92rpx;
@@ -494,7 +510,8 @@ onUnmounted(() => {
   transition: opacity $motion-fast $ease-out, transform $motion-fast $ease-out;
 }
 .lg-btn-primary {
-  background: $bg-fill-strong;
+  background: $paper-sunken;
+  box-shadow: $emboss-1;
 }
 /* 黑材质揭示层：transform-origin 在左 → 读作"从左侧灌满" */
 .lg-btn-fill {

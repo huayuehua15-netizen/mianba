@@ -1,40 +1,72 @@
 <template>
-  <!-- 布局：根节点 fixed 撑满视口 + flex 三段（顶栏/对话/输入托盘），
-       高度全自动分配，顶栏或输入托盘高度变化时对话区自适应，互不遮挡。
-       进度条宽度沿用预定义类 w1~w8；状态栏高度与胶囊避让由 JS 实测后经 :style 注入。 -->
-  <view class="interview-page">
-    <!-- 顶部栏：nav + progress -->
-    <view class="top-bar" :style="topBarStyle">
-      <view class="nav-bar" :style="navBarStyle">
-        <view class="nav-side nav-left" hover-class="hover-press" @click="handleBack">
-          <image class="nav-back-icon" :src="ICONS['arrow-left']" mode="aspectFit" />
+  <!-- 布局：根节点 100vh 正常流 + flex 三段（顶栏 / 对话 / 输入托盘），
+       高度全自动分配，顶栏或输入托盘变高时对话区自适应，互不遮挡。
+       进度条宽度沿用预定义类 w1~w20；状态栏高度与胶囊避让由 JS 实测后经 :style 注入。
+
+       ⚠️ v35 只改视觉：所有 @click / v-if / v-for 的表达式与改版前逐一对应，
+       脚本段（setup）一行未动。 -->
+  <view class="exam-page">
+    <!-- ===== 顶部：考试仪表条 =====
+         改版前这里有一个真实缺陷：「结束」按钮与岗位标题重叠。
+         根因是 .nav-bar 没写 justify-content（默认 flex-start，结束紧跟返回键），
+         而标题层是 absolute 满宽居中 —— 两者必然压在一起。
+         v35 把标题放回**正常流**（flex:1 + min-width:0 + 单行省略），
+         结束靠右，结构上就不可能再重叠。 -->
+    <view class="exam-bar" :style="topBarStyle">
+      <view class="exam-nav" :style="navBarStyle">
+        <view class="back-tile" hover-class="hover-press" @click="handleBack">
+          <image class="back-icon" :src="ICONS['arrow-left']" mode="aspectFit" />
         </view>
-        <view class="nav-center">
-          <view class="nav-title">{{ interviewStore.config?.position_name || '面试中' }}</view>
-          <view class="nav-sub">面试进行中</view>
+        <view class="nav-text">
+          <text class="nav-eyebrow">INTERVIEW · 面试进行中</text>
+          <text class="nav-title">{{ interviewStore.config?.position_name || '面试中' }}</text>
         </view>
-        <view class="nav-side nav-right">
-          <view
-            class="nav-end-btn"
-            hover-class="nav-end-press"
-            hover-stay-time="120"
-            @click="handleEndInterview"
-          >
-            <text class="nav-end-label">结束</text>
+        <view
+          class="end-btn"
+          hover-class="end-btn-press"
+          hover-stay-time="120"
+          @click="handleEndInterview"
+        >
+          <text class="end-label">结束</text>
+        </view>
+      </view>
+
+      <!-- 仪器读数行：巨号轮次读数（72rpx 等宽）与微型等宽标签（18rpx）同屏，
+           这是 v35 的「比例张力」—— 印刷品的张力来自比例差，不来自字号数量。 -->
+      <view class="exam-meter">
+        <view class="meter-readout">
+          <text class="meter-cur">{{ interviewStore.currentRound }}</text>
+          <text class="meter-sep">/</text>
+          <text class="meter-total">{{ interviewStore.config?.total_rounds || 8 }}</text>
+          <text class="meter-cap">ROUND</text>
+        </view>
+        <!-- 右侧读数栈：状态 + 模式 + 计时（计时显示开关仍由配置页 timer_enabled 决定，
+             语义未变，只是从输入托盘挪进仪表条 —— 读数就该和读数待在一起）。 -->
+        <view class="meter-tail">
+          <view class="status-row">
+            <view class="status-mark" :class="statusClass"></view>
+            <text class="status-text">{{ statusText }}</text>
+            <view v-if="interviewStore.config?.timer_enabled && timer > 0" class="timer-chip">
+              <text class="timer-dot"></text>
+              <text class="timer-text">{{ formatTime(timer) }}</text>
+            </view>
           </view>
+          <text class="meter-sub">MODE · {{ interviewStore.answerMode === 'text' ? '文字作答' : '语音作答' }}</text>
         </view>
       </view>
-      <view class="progress-row">
-        <view class="progress-bar">
-          <view class="progress-fill" :class="'w' + clampRound"></view>
-        </view>
-        <view class="status-mark" :class="statusClass"></view>
-        <text class="status-text">{{ statusText }}</text>
-        <text class="round-num">{{ interviewStore.currentRound }}<text class="round-num-total"> / {{ interviewStore.config?.total_rounds || 8 }}</text></text>
+
+      <!-- 进度轨：压印凹槽 + 刻度。刻度用 repeating-linear-gradient 画（零 DOM、可缩放），
+           压在填充之上，读作「仪表刻度」而不是「进度条控件」。 -->
+      <view class="meter-track">
+        <view class="progress-fill" :class="'w' + clampRound"></view>
+        <view class="meter-ticks"></view>
       </view>
+
+      <!-- 齿孔撕线：仪表条是从考卷上撕下来的一联 -->
+      <view class="bar-perf"></view>
     </view>
 
-    <!-- 对话区域 -->
+    <!-- ===== 对话区：纸面 ===== -->
     <!-- scroll-with-animation 绑定「是否正在打字」：
          打字时每 4 拍（128ms）就要重定位一次气泡底部，而微信的平滑滚动
          动画固定 300ms —— 等于每 128ms 打断并重启一次 300ms 的动画，
@@ -70,9 +102,12 @@
         </template>
       </view>
 
-      <!-- AI 免责声明：置顶常驻，回答由大模型实时生成，仅供模拟练习参考 -->
+      <!-- AI 免责声明：置顶常驻，回答由大模型实时生成，仅供模拟练习参考。
+           v35 改成「纸边注脚」：虚线立边 + 小字，像印在页边的一行脚注 ——
+           合规标识必须真正可读，但不该在视觉上抢走题面。 -->
       <view class="ai-disclaimer">
-        <text>AI 模拟面试 · 以上回复与评分由 AI 生成，仅供学习参考，不构成任何官方录用依据</text>
+        <view class="disclaimer-rule"></view>
+        <text class="disclaimer-text">AI 模拟面试 · 以上回复与评分由 AI 生成，仅供学习参考，不构成任何官方录用依据</text>
       </view>
 
       <view
@@ -81,21 +116,24 @@
         :id="'round-' + idx"
         class="round-block"
       >
-        <!-- AI提问 -->
-        <!-- 首题（idx===0 且页面刚进入）已在打字机逐字揭示，不再叠加位移淡入，
-             否则从配置页跳进来会「闪一下」；后续新题才播入场动画 -->
-        <view class="q-bubble" :class="{ 'no-anim': idx === 0 && isFirstQuestionTyping }">
-          <view class="q-avatar">
-            <image class="q-avatar-img" src="/static/ip_mianba_smile.png" mode="aspectFit" />
+        <!-- ===== 面试官批注（主问题）=====
+             不是聊天气泡：它是**批注纸**上的一段红笔提问。
+             构成：等宽题号 Q1（朱砂）+ 头像署名 + 题型标签 + 一条通到右边缘的发丝线，
+             正文左侧是一条上深下浅的朱砂批注线。
+             首题（idx===0 且页面刚进入）已在打字机逐字揭示，不再叠加位移淡入，
+             否则从配置页跳进来会「闪一下」；后续新题才播入场动画。 -->
+        <view class="q-note" :class="{ 'no-anim': idx === 0 && isFirstQuestionTyping }">
+          <view class="note-head">
+            <text class="note-no">Q{{ idx + 1 }}</text>
+            <image class="note-mascot" src="/static/ip_mianba_smile.png" mode="aspectFit" />
+            <text class="note-name">面霸君</text>
+            <text class="note-type" v-if="round.questionType && round.questionType !== '专业知识'">{{ round.questionType }}</text>
+            <view class="note-line"></view>
           </view>
-          <view class="q-body">
-            <view class="q-meta">
-              <text class="q-name">面霸君</text>
-              <text class="q-type" v-if="round.questionType && round.questionType !== '专业知识'">{{ round.questionType }}</text>
-            </view>
+          <view class="note-body">
             <view class="q-content" :class="['fs-' + fontSize, { 'is-typing': isTyping('r' + (idx + 1)) }]">
               <text>{{ typedText('r' + (idx + 1), round.question) }}</text>
-              <!-- 打字光标（v32）：改为 .q-content.is-typing::after 的零宽竖线，
+              <!-- 打字光标（v32）：.q-content.is-typing::after 的零宽竖线，
                    不再是追加在字尾的行内文字节点。
                    旧实现把 «▍» 当 inline text 拼在最后 —— 它**占用排版宽度**：
                    一行刚好填满时，光标被挤到下一行 → 气泡当场高出一行；下一字进来后
@@ -104,7 +142,7 @@
                    零宽伪元素（width:0 + border-right）保留墨线视觉，layout 宽度恒为 0，
                    气泡高度只随文字单调增长，不再回跳。 -->
             </view>
-            <view class="q-actions" v-if="showAudio">
+            <view class="note-actions" v-if="showAudio">
               <!-- v32 bug 修复：paused 必须**同时**要求"这一条正是当前播报条"。
                    旧写法 `paused: audioPaused` 只判断全局暂停标记 ——
                    整个页面有 N 条播报胶囊（每道题 + 每条追问各一枚），
@@ -132,53 +170,64 @@
           </view>
         </view>
 
-        <!-- 用户回答 -->
-        <view class="a-bubble" v-if="round.userAnswer">
+        <!-- ===== 你的答题纸（用户回答）=====
+             v35 把墨色实心泡换成**纸上的答题格**：浅凹槽 + 压印，抬头一条虚线写「你的回答 / 用时」。
+             为什么改掉黑泡：一屏里出现两块深色实体会让"墨"失去专属性；
+             而且长回答白字压黑底，是这一页读起来最累的地方。 -->
+        <view class="a-sheet" v-if="round.userAnswer">
+          <view class="sheet-head">
+            <view class="sheet-tag">
+              <view class="tag-dot"></view>
+              <text class="tag-text">你的回答</text>
+            </view>
+            <text class="sheet-meta" v-if="round.answerDuration">
+              <text class="meta-cap">用时</text>
+              <text class="meta-num">{{ round.answerDuration }}</text>
+              <text class="meta-cap">秒</text>
+            </text>
+          </view>
           <view class="a-content" :class="'fs-' + fontSize">
             <text>{{ round.userAnswer }}</text>
-          </view>
-          <view class="a-meta" v-if="round.answerDuration">
-            <text>用时 {{ round.answerDuration }}秒</text>
           </view>
         </view>
 
         <!-- 本轮 AI 点评：让「AI 刚听完我的回答、给出了判断」变成看得见的事。
-             黑卡上的浅色细条（不是气泡），左竖线 + 分数 + 一句点评，克制不抢题面。 -->
-        <view class="round-fb" v-if="round.userAnswer && hasRoundFeedback(round)">
-          <view class="round-fb-mark"></view>
-          <view class="round-fb-body">
-            <view class="round-fb-head">
-              <text class="round-fb-label">AI 点评</text>
-              <text class="round-fb-score" v-if="roundAvg(round)">{{ roundAvg(round) }}<text class="round-fb-score-max"> / 10</text></text>
-            </view>
-            <text class="round-fb-text" v-if="round.roundComment">{{ round.roundComment }}</text>
+             v35 做成**批改章**：朱砂方章压住分数，右侧一句点评。 -->
+        <view class="fb" v-if="round.userAnswer && hasRoundFeedback(round)">
+          <view class="fb-badge" v-if="roundAvg(round)">
+            <text class="fb-score">{{ roundAvg(round) }}</text>
+            <text class="fb-max">/10</text>
+          </view>
+          <view class="fb-body">
+            <text class="fb-label">AI 点评</text>
+            <text class="fb-text" v-if="round.roundComment">{{ round.roundComment }}</text>
           </view>
         </view>
 
         <!-- 追问列表 -->
         <template v-for="(fu, fIdx) in round.followUps" :key="'fu-' + fIdx">
-          <!-- v32：追问气泡加 .is-follow-up —— 此前追问与主问题长得**完全一样**，
+          <!-- v32：追问加 .is-follow —— 此前追问与主问题长得**完全一样**，
                唯一的区别是 meta 行里那枚「追问 1/2」小标签（19rpx 灰底）。
                滚动浏览时那一行很容易被跳过，于是「这题为什么又问一遍」的困惑
                常出现在连续追问里。现在用三个层次一起说明"这是同一条追问链"：
-                 · 头像缩一档并降透明度（发言人仍是同一个，但退为次要）
-                 · 竖线引文改浅（主问题 0.58→0.16，追问 0.34→0.10）
-                 · 整体左缩 20rpx（"从属于上一题"的空间语义）
-               不做背景块/不做卡片 —— 本页语法是"纸面引文"，加底色会造出
+                 · 署名头像缩一档并降透明度（发言人仍是同一个，但退为次要）
+                 · 批注线改浅（主问题 0.58→0.16，追问 0.34→0.10）
+                 · 整体左缩 24rpx（"从属于上一题"的空间语义）
+               不做背景块/不做卡片 —— 本页语法是"纸面批注"，加底色会造出
                第三种容器层级，与设计系统的「层次只靠描边或浅填充」相冲突。 -->
-          <view class="q-bubble is-follow-up">
-            <view class="q-avatar">
-              <image class="q-avatar-img" src="/static/ip_mianba_smile.png" mode="aspectFit" />
+          <view class="q-note is-follow">
+            <view class="note-head">
+              <text class="note-no">Q{{ idx + 1 }}·{{ fIdx + 1 }}</text>
+              <image class="note-mascot" src="/static/ip_mianba_smile.png" mode="aspectFit" />
+              <text class="note-name">面霸君</text>
+              <text class="follow-tag">追问 {{ fIdx + 1 }}/2</text>
+              <view class="note-line"></view>
             </view>
-            <view class="q-body">
-              <view class="q-meta">
-                <text class="q-name">面霸君</text>
-                <text class="q-follow-up">追问 {{ fIdx + 1 }}/2</text>
-              </view>
+            <view class="note-body">
               <view class="q-content" :class="['fs-' + fontSize, { 'is-typing': isTyping(`r${idx + 1}-fu${fIdx + 1}`) }]">
                 <text>{{ typedText(`r${idx + 1}-fu${fIdx + 1}`, fu.question) }}</text>
               </view>
-              <view class="q-actions" v-if="showAudio">
+              <view class="note-actions" v-if="showAudio">
                 <view class="tts-pill" :class="{ playing: playingTag === 'q' + idx + '-fu' + fIdx, paused: playingTag === 'q' + idx + '-fu' + fIdx && audioPaused, played: isPlayed('q' + idx + '-fu' + fIdx) }" hover-class="hover-press" @click="playQuestion(fu.question, 'q' + idx + '-fu' + fIdx)">
                   <!-- 与主问题同款：播报中/暂停两态走 morph-icon 变形，空闲态保持静态灰喇叭 -->
                   <morph-icon
@@ -196,33 +245,39 @@
               </view>
             </view>
           </view>
-          <view class="a-bubble" v-if="fu.userAnswer">
+          <view class="a-sheet" v-if="fu.userAnswer">
+            <view class="sheet-head">
+              <view class="sheet-tag">
+                <view class="tag-dot"></view>
+                <text class="tag-text">你的回答</text>
+              </view>
+            </view>
             <view class="a-content" :class="'fs-' + fontSize">
               <text>{{ fu.userAnswer }}</text>
             </view>
           </view>
           <!-- 追问的 AI 点评：与主回答同一语言 -->
-          <view class="round-fb" v-if="fu.userAnswer && hasRoundFeedback(fu)">
-            <view class="round-fb-mark"></view>
-            <view class="round-fb-body">
-              <view class="round-fb-head">
-                <text class="round-fb-label">AI 点评</text>
-                <text class="round-fb-score" v-if="roundAvg(fu)">{{ roundAvg(fu) }}<text class="round-fb-score-max"> / 10</text></text>
-              </view>
-              <text class="round-fb-text" v-if="fu.roundComment">{{ fu.roundComment }}</text>
+          <view class="fb" v-if="fu.userAnswer && hasRoundFeedback(fu)">
+            <view class="fb-badge" v-if="roundAvg(fu)">
+              <text class="fb-score">{{ roundAvg(fu) }}</text>
+              <text class="fb-max">/10</text>
+            </view>
+            <view class="fb-body">
+              <text class="fb-label">AI 点评</text>
+              <text class="fb-text" v-if="fu.roundComment">{{ fu.roundComment }}</text>
             </view>
           </view>
         </template>
 
-        <!-- 面试收尾：AI 的结束语（同款提问气泡样式） -->
-        <view class="q-bubble" v-if="round.endingRemark">
-          <view class="q-avatar">
-            <image class="q-avatar-img" src="/static/ip_mianba_smile.png" mode="aspectFit" />
+        <!-- 面试收尾：AI 的结束语（同款批注样式） -->
+        <view class="q-note is-ending" v-if="round.endingRemark">
+          <view class="note-head">
+            <text class="note-no">END</text>
+            <image class="note-mascot" src="/static/ip_mianba_smile.png" mode="aspectFit" />
+            <text class="note-name">面霸君</text>
+            <view class="note-line"></view>
           </view>
-          <view class="q-body">
-            <view class="q-meta">
-              <text class="q-name">面霸君</text>
-            </view>
+          <view class="note-body">
             <view class="q-content" :class="['fs-' + fontSize, { 'is-typing': isTyping(`r${idx + 1}-end`) }]">
               <text>{{ typedText(`r${idx + 1}-end`, round.endingRemark) }}</text>
             </view>
@@ -248,31 +303,32 @@
       <view id="chat-bottom" style="height: 1rpx;"></view>
     </scroll-view>
 
-    <!-- 输入区域 -->
+    <!-- ===== 输入托盘：压印槽（v35 圆角收敛，禁止胶囊）===== -->
     <view class="input-area">
       <!-- 回到底部（v32）：用户向上翻阅历史时自动跟随让位，由这枚浮标给他出口。
            为什么需要它：长对话里用户上滑重读上一题后，新消息仍在到达；若不给按钮，
            用户只能自己一路划回去（且分不清"现在到底是不是最新"）。
            ⚠️ 定位：挂在 .input-area 内部（该容器 position:relative + z-index:10），
-           bottom:100% 让它正好**贴在输入托盘上方**，随托盘高度（计时 chip 有无、
-           键盘弹起）自动跟着走 —— 若改成相对整页 bottom 定值，托盘一变高就会被压住。
-           形态：白胶囊 + 灰箭头，热区 88rpx=44pt；进出走 fadeIn（不位移），
+           bottom:100% 让它正好**贴在输入托盘上方**，随托盘高度（键盘弹起）自动跟着走 ——
+           若改成相对整页 bottom 定值，托盘一变高就会被压住。
+           形态：白底 + 发丝描边 + 小圆角，热区 88rpx=44pt；进出走 fadeIn（不位移），
            避免与滚动的像素抢注意力。 -->
       <view v-if="chatDetached" class="back-to-bottom" hover-class="hover-press" @click="backToBottom">
         <image class="back-to-bottom-icon" :src="ICONS['chevron-down-gray']" mode="aspectFit" />
         <text class="back-to-bottom-text">回到最新</text>
       </view>
 
-      <!-- 计时器（顶部居中） -->
-      <view v-if="interviewStore.config?.timer_enabled && timer > 0" class="timer-chip">
-        <text class="timer-dot"></text>
-        <text class="timer-text">{{ formatTime(timer) }}</text>
+      <!-- 槽头：微型等宽标签 + 模式提示。压印槽必须「有抬头」，否则只是一块灰底 -->
+      <view class="composer-cap">
+        <text class="cap-label">ANSWER</text>
+        <text class="cap-hint">{{ interviewStore.answerMode === 'text' ? '写下你的回答' : '按住说话 · 松手识别' }}</text>
       </view>
 
-      <!-- 统一输入条：一个圆角胶囊内排 模式钮 + 输入/语音 + 发送键（AI 对话产品标准构图）。
+      <!-- 统一输入条：压印槽内排 模式钮 + 输入/语音 + 发送键。
            关键：input 必须用 <view> 包一层，否则微信小程序原生 input 在 flex 容器里会换行独占一行 -->
       <view class="composer" :class="{ focused: inputFocused }">
-        <!-- 模式切换：文字模式显示话筒（点击转语音），语音模式显示键盘（点击转文字）；AI 处理期间禁用防误触。
+        <!-- 模式切换：朱砂描边的圆形钮（朱砂 = "录音/言语"这一语义色），点击在 语音↔文字 之间切；
+             AI 处理期间禁用防误触。
              v28：改用 morph-icon —— 话筒↔键盘之间播放 morphicons 烘焙的变形帧，
              切换时话筒的机身会"长"成键盘的外框，比硬切换更能说明"模式变了"。 -->
         <view
@@ -295,7 +351,7 @@
             v-model="inputText"
             class="text-input"
             placeholder="输入你的回答..."
-            placeholder-style="color: #C8C8C8"
+            placeholder-style="color: #C2B8AC"
             :maxlength="2000"
             auto-height
             :fixed="true"
@@ -315,7 +371,7 @@
           <voice-button :disabled="interviewStore.isLoading" @result="onVoiceResult" @error="onVoiceError" />
         </view>
 
-        <!-- 发送键：胶囊内整圆，无输入时浅灰底灰箭头，有输入时黑实底白箭头（激活态才提亮）。
+        <!-- 发送键：无输入时是空描边（还不能发），有输入时墨实底白箭头（激活态才提亮）。
              ⚠️ disabled 必须真的拦住点击（v31 修复）：
              此前只切了图标与 class，@click 仍然触发 sendAnswer ——
              用户在「AI 思考中」点发送，会走到 submitAnswer 的早退分支。
@@ -335,12 +391,15 @@
       <!-- 识别结果直接进输入框，本页不再有独立预览层（旧的 .recognized-* 已删除） -->
     </view>
 
-    <!-- 生成报告遮罩：盖在跳转与状态清空之上，页面销毁时自动消失 -->
+    <!-- 生成报告遮罩：盖在跳转与状态清空之上，页面销毁时自动消失。
+         v35.3 第二十一批：等待凭证票（批阅章 + 真实计时） -->
     <loading-overlay
       v-if="isGenerating"
       title="生成报告中"
       sub="AI 正在回顾你的全部作答"
       :stages="reportStages"
+      stamp="批阅"
+      eyebrow="REVIEW · 批阅中"
     />
   </view>
 </template>
@@ -1354,201 +1413,412 @@ onUnmounted(() => {
 
 <style lang="scss" scoped>
 /* ============================================================
-   v14「纸面与墨」视觉升级（保留 v12/v13 全部交互逻辑）
-   设计原则（参考 ChatGPT iOS + Linear + iOS 26 浮动输入条）：
-   - 画布：白。Linear 的「画布即留白」，对话区不靠色块分层
-   - 非对称：AI 提问无气泡（编辑式排版 + 墨色竖线引文），用户作答是墨材质实体泡
-   - 字：中文微开字距(+0.4rpx) + 宽行距(1.72)，长题干读起来像印在纸上
-   - 光标：题面逐字揭示时带呼吸光标，是「面试官正在说话」的呼吸感
-   - 输入：从「凹陷槽」改为「浮岛胶囊」——通体柔影 + 聚焦抬升
-   - 数字：mono + tabular-nums，轮次读数是本页唯一需精确读取的信息
+   「面试现场」v35 —— 纸本朱砂 · 压印版
+   ============================================================
+   立意：这一页是**一张正在被批注的考卷**，不是聊天窗口。
+
+   与改版前（v14「纸面与墨」）的差别，四条：
+     ① 顶栏从「进度条 + 一行小字」→ 「考试仪表条」：
+        巨号等宽轮次读数 3/6 与微型等宽标签同屏，进度轨改成压印凹槽 + 刻度，
+        底边一条齿孔撕线（仪表条是从考卷上撕下来的一联）。
+        ★ 同时修掉一个真实缺陷：标题与「结束」按钮重叠（见 .exam-nav）。
+     ② AI 提问从「黑/空气泡」→ 「面试官批注」：
+        没有底色、没有气泡。等宽题号 Q1（朱砂）+ 署名 + 题型 + 一条通到右边缘的
+        发丝线，正文左侧一道朱砂批注线。信息密度靠「抬头三件套 + 正文」建立，
+        不再靠一块黑底撑面积。
+     ③ 用户回答从「墨色实心泡」→ 「你的答题纸」：
+        浅凹槽 + 压印 + 抬头虚线。理由：一屏两块深色实体会让"墨"失去专属性；
+        而且长回答白字压黑底，是这一页读起来最累的地方。
+     ④ AI 点评从「浅色细条」→ 「批改章」：朱砂方章压住分数，旁边一句点评。
+
+   色彩纪律（v35 第二色轴）：
+     · 朱砂 $verm 只出现在「批注线 / 题号 / 批改章 / 录音钮」四处语义位；
+     · 等级色 $grade-* 只用于分数读数，不铺底；
+     · 底色只有三种：$paper（页面）→ $paper-card（浮起）→ $paper-sunken（凹槽）。
    ============================================================ */
 
-.interview-page {
-  /* ===== v30：position:fixed → 100vh 正常流 =====
-   *
-   * 症状（用户实锤）：点「继续这场面试」进本页时，顶部会露出**底下那层页面**的
-   * 内容（从首页进来时是首页 hero 黑卡的下边缘）。
-   *
-   * 根因：`position: fixed` 元素的包含块是**视口**，它**不跟随页面的转场动画平移**。
-   * 本页从右侧/底部推入时，页面容器还在动画途中，而这个 fixed 根节点已经
-   * 「钉」在最终位置 —— 两者错位，容器动画期间露出的区域就看到了下层页面。
-   * 全站只有本页与快速练习页用了 fixed 根节点，而这个问题只在本页出现。
-   *
-   * 修法：用 `height: 100vh` 在**正常流**里撑满视口，布局效果与
-   * `fixed; top:0; left:0; right:0; bottom:0` 完全等价
-   * （同样是「撑满一屏的纵向 flex 三段」），但根节点会跟着页面一起做转场动画，
-   * 不再与容器错位。
-   *
-   * ⚠️ 为什么保留 flex 三段结构：对话区是 `flex:1`，键盘弹起时
-   *    `.input-area` 变高、对话区自动收缩，这是聊天页的正确行为，
-   *    改动仅限于「根节点怎么撑满视口」，与内部布局无关。
-   *
-   * 白底注释（保留原意）：页面进入动画期间根节点若透明，会透过它看到底层
-   * 页面残影。顶栏/对话区虽是白，但它们高度由布局决定，转场瞬间盖不满。 */
+.exam-page {
+  /* v30：position:fixed → 100vh 正常流。
+     根因：fixed 元素的包含块是**视口**，它不跟随页面的转场动画平移 ——
+     本页从右侧/底部推入时，页面容器还在动画途中，而这个 fixed 根节点已经
+     「钉」在最终位置，转场期间露出的区域就看到了下层页面（首页 hero 的下边缘）。
+     改成 100vh 正常流后布局效果完全等价（同样是撑满一屏的纵向 flex 三段），
+     但根节点会跟着页面一起做转场动画。
+     ⚠️ 保留 flex 三段：对话区 flex:1，键盘弹起时 .input-area 变高、对话区自动收缩，
+        这是聊天页的正确行为。 */
   position: relative;
   width: 100%;
   height: 100vh;
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  background: #FFFFFF;
+  background: $paper;
+  /* 纸张纹理：极淡的斜向条纹，只在放大时可见，作用是把纯色底"做旧"一点点。
+     与首页同一条配方（用渐变而不是图片，零请求、可直接调参）。 */
+  background-image: repeating-linear-gradient(
+    92deg,
+    rgba(23, 19, 14, 0.012) 0rpx,
+    rgba(23, 19, 14, 0.012) 1rpx,
+    transparent 1rpx,
+    transparent 4rpx
+  );
 }
 
-/* ===== 顶栏 ===== */
-.top-bar {
+/* ============================================================
+   一、顶栏：考试仪表条
+   ============================================================ */
+.exam-bar {
   position: relative;
   z-index: 10;
   flex-shrink: 0;
-  background: #FFFFFF;
-  border-bottom: 1rpx solid $border-glass;
+  background: $paper-card;
   /* paddingTop 由 :style="topBarStyle" 注入（实测状态栏高度），不要写死避免叠加 */
   box-sizing: border-box;
+  /* 撕线压在底边，需要一点内边距给齿孔让位 */
+  padding-bottom: 4rpx;
+  /* 发丝线做下边界（不是投影 —— 普通区块永不投影） */
+  box-shadow: inset 0 -1rpx 0 $rule;
 }
-.nav-bar {
+
+/* ★ v35 修复：标题与「结束」重叠。
+   旧结构里 .nav-side（左/右）、.nav-center（absolute 满宽居中）三者没有
+   justify-content，于是「结束」紧跟在返回键后面，而标题居中在它下面 / 上面 ——
+   「前端开发工程师」与「结束」必然叠在一起（截图实锤）。
+   新结构是**一路正常流**：返回键定宽 → 文字块 flex:1（min-width:0 + 单行省略）
+   → 结束按钮定宽靠右。标题被夹在两个定宽块之间，几何上不可能再重叠。 */
+.exam-nav {
   display: flex;
   align-items: center;
-  padding-bottom: 12rpx;
+  gap: 16rpx;
+  height: 80rpx;
+  padding: 0 $page-padding;
   /* paddingRight 由 :style="navBarStyle" 注入（实测胶囊让位），不要写死避免叠加 */
   box-sizing: border-box;
-  position: relative;
 }
-.nav-side {
-  /* v30：热区 64→88rpx（32pt→44pt，微信可点元素建议值）。
-     只放大热区，.nav-back-icon 仍是 44rpx —— 视觉零变化，纯可用性修复。 */
+.back-tile {
   flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  padding: 0 24rpx;
-  box-sizing: border-box;
-  height: 88rpx;
-}
-.nav-left { justify-content: flex-start; }
-.nav-right { justify-content: flex-end; padding-right: 16rpx; }
-
-/* "结束"：描边胶囊副按钮。
- * 刻意不做成黑键主操作：答题才是本页主行动，结束是副操作且带轻度破坏性，
- * 抢了主视觉反而误导用户去结束面试。
- * 白顶栏上用 $border-strong 描边 + 轻投影分离即可（表面阶梯思路）。 */
-.nav-end-btn {
-  position: relative;
+  width: 60rpx;
   height: 60rpx;
-  padding: 0 34rpx;
+  border-radius: $radius-sm;
   display: flex;
   align-items: center;
   justify-content: center;
-  background: #FFFFFF;
-  border: 1rpx solid $border-strong;
-  border-radius: $radius-btn;
-  box-shadow: 0 1rpx 4rpx rgba(26, 26, 26, 0.06);
-  box-sizing: border-box;
   transition: opacity $motion-fast $ease-out, transform $motion-fast $ease-out;
+  position: relative;
+  /* 热区 60→88rpx（44pt）：视觉尺寸不变，纯可用性修复 */
+  &::after {
+    content: '';
+    position: absolute;
+    top: -14rpx;
+    bottom: -14rpx;
+    left: -14rpx;
+    right: -14rpx;
+  }
 }
-/* v30：热区补到 88rpx(44pt) 高 / 更宽，但**胶囊本体仍是 60rpx**。
- * 为什么不直接把胶囊加高：上面那段注释写明了本页的层级意图 ——
- * 「结束」是副操作，刻意不做大、不抢答题的主视觉。加高描边胶囊会让它
- * 变醒目，正好与设计意图相反。
- * 所以只在按钮上挂一层透明的 ::after 把热区撑出去：
- * 伪元素属于本节点，点它等于点按钮；视觉尺寸一分不变。
- * （::after 的用法与全站既有写法一致，见 .status-dot::before / .q-body::before。） */
-.nav-end-btn::after {
-  content: '';
-  position: absolute;
-  top: -14rpx;
-  bottom: -14rpx;
-  left: -24rpx;
-  right: -24rpx;
-}
-.nav-end-label {
-  font-size: 28rpx;
-  color: $ink;
-  font-weight: $weight-semibold;
-  letter-spacing: 1rpx;
-  line-height: 1.2;
-}
-/* 按压并入全局刻度（原 0.55/0.96 是第 5 套野生参数，白色描边钮上半消失感） */
-.nav-end-press {
-  opacity: $press-opacity;
-  transform: scale($press-scale);
-}
-.nav-back-icon {
-  width: 44rpx;
-  height: 44rpx;
-  display: block;
-}
-.nav-center {
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: 0;
-  bottom: 0;
+.back-icon { width: 40rpx; height: 40rpx; display: block; }
+
+/* 文字块：flex:1 吃掉中间剩余宽度，min-width:0 让省略号真正生效
+   （flex 子项的默认 min-width:auto 会让它撑破容器、导致溢出而不是省略）。 */
+.nav-text {
+  flex: 1;
+  min-width: 0;
   display: flex;
   flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  pointer-events: none;
-  min-width: 0;
+  gap: 2rpx;
 }
-.nav-title {
-  font-size: 30rpx;
-  font-weight: 600;
-  color: $ink;
-  letter-spacing: -0.5rpx;
+.nav-eyebrow {
+  display: block;
+  font-family: $font-mono;
+  font-size: 18rpx;
+  font-weight: $weight-bold;
+  color: $verm;
+  letter-spacing: 1.6rpx;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  max-width: calc(100% - 480rpx);
-  text-align: center;
-  line-height: 1.2;
 }
-.nav-sub {
-  font-size: 22rpx;
-  color: $text-3;
-  margin-top: 4rpx;
+.nav-title {
+  display: block;
+  font-size: 30rpx;
+  font-weight: $weight-heavy;
+  color: $text-1;
+  letter-spacing: -0.6rpx;
   line-height: 1.2;
-  letter-spacing: 1rpx;
-  max-width: calc(100% - 480rpx);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-/* ===== 进度条 ===== */
-.progress-row {
+/* 「结束」：描边副按钮（不是主操作）。
+   答题才是本页主行动，结束是副操作且带轻度破坏性，抢了主视觉反而误导用户。
+   所以它保持小体量 + 发丝描边，只在按压时给反馈。
+   圆角收到 $radius-btn（16rpx）：v35 明令禁胶囊。 */
+.end-btn {
+  position: relative;
+  flex-shrink: 0;
+  height: 56rpx;
+  padding: 0 26rpx;
   display: flex;
   align-items: center;
-  gap: 14rpx;
-  padding: 4rpx 24rpx 20rpx;
-  background: transparent;
+  justify-content: center;
+  background: $paper-card;
+  border: 1rpx solid $rule-strong;
+  border-radius: $radius-btn;
+  box-sizing: border-box;
+  transition: opacity $motion-fast $ease-out, transform $motion-fast $ease-out,
+              background-color $motion-fast $ease-out;
+  /* 热区补到 88rpx（44pt）：本体 56rpx 不动，视觉不抢戏 */
+  &::after {
+    content: '';
+    position: absolute;
+    top: -16rpx;
+    bottom: -16rpx;
+    left: -18rpx;
+    right: -18rpx;
+  }
+}
+.end-btn-press {
+  opacity: $press-opacity;
+  transform: scale($press-scale);
+  background: $paper-sunken;
+}
+.end-label {
+  font-size: 26rpx;
+  color: $ink;
+  font-weight: $weight-semibold;
+  letter-spacing: 0.5rpx;
+  line-height: 1.2;
+}
+
+/* ---- 仪表读数行 ----
+   比例张力：72rpx 的等宽巨号读数 / 18rpx 的等宽微型标签，同屏并置。
+   这是印刷品与 App 最大的区别 —— 张力来自比例差，不来自字号档位多。 */
+.exam-meter {
+  display: flex;
+  align-items: flex-end;
+  gap: 20rpx;
+  padding: 8rpx $page-padding 0;
   box-sizing: border-box;
 }
-.progress-bar {
+.meter-readout {
+  display: flex;
+  align-items: baseline;
+  gap: 2rpx;
+  flex-shrink: 0;
+}
+.meter-cur {
+  font-family: $font-mono;
+  font-size: 72rpx;
+  font-weight: $weight-black;
+  color: $text-1;
+  line-height: 0.86;
+  letter-spacing: -3rpx;
+  font-variant-numeric: tabular-nums;
+}
+.meter-sep {
+  font-family: $font-mono;
+  font-size: 30rpx;
+  font-weight: $weight-regular;
+  color: $ash;
+  line-height: 1;
+  margin: 0 2rpx;
+}
+.meter-total {
+  font-family: $font-mono;
+  font-size: 34rpx;
+  font-weight: $weight-bold;
+  color: $mauve;
+  line-height: 1;
+  letter-spacing: -1rpx;
+  font-variant-numeric: tabular-nums;
+}
+/* ROUND：微型等宽全大写标签，贴在读数右侧基线处。
+   ⚠️ 中文不适用 mono（等宽字体下中文会挤成一团），所以这里只放英文。 */
+.meter-cap {
+  font-family: $font-mono;
+  font-size: 17rpx;
+  font-weight: $weight-bold;
+  color: $text-4;
+  letter-spacing: 2rpx;
+  line-height: 1;
+  margin-left: 8rpx;
+  padding-bottom: 3rpx;
+}
+
+.meter-info {
   flex: 1;
-  /* v14：轨道收到 6rpx，是「精密仪器刻度」而不是「进度条控件」 */
-  height: 6rpx;
-  background: $bg-fill;
-  border-radius: $radius-pill;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 5rpx;
+  padding-bottom: 4rpx;
+}
+/* 计时 chip：压在读数行右侧，与状态读数同一行（读数就该和读数待在一起）。
+   ⚠️ 布局注意：chip 曾是 .exam-meter 的**第三个 flex 子项**，
+   把 .meter-info（状态 + MODE）挤成偏左的一列，读数行因此不再右对齐 ——
+   截图里「进行中 / MODE」明显往左缩了一截。
+   现在 chip 与 .meter-info 同处一个右侧纵向栈（.meter-tail），
+   横向只有「轮次读数 + 右侧栈」两栏，读数行天然右对齐。 */
+.meter-tail {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6rpx;
+  padding-bottom: 2rpx;
+  /* ★ v35 修复：状态/计时/模式这一叠读数必须**靠右**。
+     原先它紧跟在左边的轮次读数后面（截图实锤：尾部掉到了左侧）。
+     margin-left:auto 把它推到 flex 行的最右端，
+     左边巨号轮次 + 右边小读数形成「两端对齐」的仪表条布局。 */
+  margin-left: auto;
+}
+.status-row {
+  display: flex;
+  align-items: center;
+  gap: 8rpx;
+}
+.status-mark {
+  width: 12rpx;
+  height: 12rpx;
+  border-radius: 50%;
+  flex-shrink: 0;
+  transition: background-color $motion-base $ease-out;
+}
+/* 状态色：statusClass 返回的 status-active/-thinking/-done 与 status-mark
+   挂在【同一个元素】上（见模板 `class="status-mark" :class="statusClass"`），
+   所以必须用复合选择器。用后代选择器 `.status-active .status-mark`
+   **永远匹配不到**，圆点会一直是没有 background 的透明方块
+   （已核对编译产物 wxml/wxss 确认，勿改回）。 */
+.status-mark.status-active { background: $verm; }
+.status-mark.status-thinking { background: $mauve; animation: pulse 1.2s infinite $ease-smooth; }
+.status-mark.status-done { background: $ash; }
+.status-text {
+  font-size: 22rpx;
+  color: $text-2;
+  font-weight: $weight-semibold;
+  letter-spacing: 0.5rpx;
+  line-height: 1.2;
+}
+/* 模式读数：微型等宽，是仪表条的第二行"副读数" */
+.meter-sub {
+  font-family: $font-mono;
+  font-size: 17rpx;
+  font-weight: $weight-bold;
+  color: $text-4;
+  letter-spacing: 1.4rpx;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
   overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
+}
+
+/* 计时 chip：凹槽小托座（与输入槽同一「凹」语言）。
+   它是这道题的节拍器，属于"读数"，所以留在仪表条的读数行里。 */
+.timer-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6rpx;
+  flex-shrink: 0;
+  margin-left: 10rpx;
+  padding: 4rpx 10rpx;
+  border-radius: $radius-xs;
+  background: $paper-sunken;
+  box-shadow: $emboss-1;
+}
+.timer-dot {
+  width: 8rpx;
+  height: 8rpx;
+  border-radius: 50%;
+  background: $verm;
+  display: inline-block;
+  flex-shrink: 0;
+  animation: pulse 1.2s infinite ease-in-out;
+}
+.timer-text {
+  font-family: $font-mono;
+  font-size: 22rpx;
+  color: $text-1;
+  font-weight: $weight-bold;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.6rpx;
+  line-height: 1;
+}
+
+/* ---- 进度轨：压印凹槽 + 刻度 ----
+   旧版是 6rpx 高的普通圆角进度条（看起来像加载控件）。
+   v35 改成一条**压进纸面的槽**：$paper-sunken 底 + $emboss-2 内阴影，
+   填充是墨色实心，上面压一道刻度（repeating-linear-gradient，零 DOM、可缩放）。
+   刻度让"还剩几轮"变成一个可数的量 —— 这是压迫感的真正来源。 */
+.meter-track {
+  position: relative;
+  /* ★ v35：10rpx → 12rpx。10rpx 在 2 倍屏下只有 5px 厚，1rpx 的刻度缝
+     几乎看不见，整条读作一根黑线；加高到 12rpx 后刻度才立得住。 */
+  height: 12rpx;
+  margin: 12rpx $page-padding 10rpx;
+  border-radius: $radius-xs;
+  background: $paper-sunken;
+  box-shadow: $emboss-2;
+  overflow: hidden;
+  box-sizing: border-box;
 }
 .progress-fill {
   height: 100%;
-  background: $accent;
-  border-radius: $radius-pill;
-  /* 时长收进动效刻度（原 0.4s 越界），缓动换全站 $ease-out */
+  background: $ink;
+  border-radius: $radius-xs;
+  /* 时长收进动效刻度，缓动换全站 $ease-out */
   transition: width $motion-slow $ease-out;
 }
-/* mono 轮次读数：数字是本页唯一需要精确读取的信息，
-   tabular-nums 防跳动，total 退一档色做层级 */
-.round-num {
-  font-family: $font-mono;
-  font-size: 22rpx;
-  font-weight: $weight-bold;
-  color: $ink;
-  font-variant-numeric: tabular-nums;
-  line-height: 1.2;
-  flex-shrink: 0;
+/* 刻度：每 26rpx 一道 2rpx 的纸色竖线，压在填充之上。
+   用「纸色」而不是深色：这样它既能在墨色填充上读作刻度，又能在空槽上读作凹痕。
+   ★ v35 调整：原来刻度宽 2rpx、间距 26rpx，在 340px 宽的槽里排出十几道
+   2rpx 的白缝，2 倍屏下看就是一排"虚线"，把填充读成了锯齿条。
+   改成 1rpx 细缝 + 34rpx 间距 —— 刻度还在，但退到背景层，填充读作连续的一段。 */
+.meter-ticks {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  pointer-events: none;
+  background-image: repeating-linear-gradient(
+    to right,
+    rgba(249, 246, 241, 0.75) 0rpx,
+    rgba(249, 246, 241, 0.75) 1rpx,
+    transparent 1rpx,
+    transparent 34rpx
+  );
 }
-.round-num-total { color: $text-4; font-weight: $weight-medium; }
+
+/* 齿孔撕线：仪表条是从考卷上撕下来的一联。
+   实现用 radial-gradient + background-size 平铺，零图片、可缩放
+   （与首页 .hero-perf 同一配方）。 */
+.bar-perf {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1rpx;
+  height: 8rpx;
+  z-index: 2;
+  pointer-events: none;
+  background-image: radial-gradient(
+    circle at 50% 0%,
+    $paper 0rpx,
+    $paper 3rpx,
+    transparent 3rpx
+  );
+  background-size: 20rpx 8rpx;
+  background-repeat: repeat-x;
+  background-position: center top;
+  opacity: 0.85;
+}
+
+/* 进度档位：20 档（每档 5%）。保留预定义宽度类而不是 :style 动态绑定 ——
+   mp-weixin 上动态 style 的数值拼接有过编译坑（见 <script> 里 clampRound 的注释）。 */
 .w1 { width: 5%; }
 .w2 { width: 10%; }
 .w3 { width: 15%; }
@@ -1570,46 +1840,14 @@ onUnmounted(() => {
 .w19 { width: 95%; }
 .w20 { width: 100%; }
 
-/* 状态指示：扁平小方块 + 文字（不再是马卡龙胶囊） */
-.status-mark {
-  width: 14rpx;
-  height: 14rpx;
-  border-radius: 50%;
-  flex-shrink: 0;
-  /* v29：裸 ease + 0.25s → 全站刻度（见 uni.scss $motion-base / $ease-out） */
-  transition: background-color $motion-base $ease-out;
-}
-.status-text {
-  font-size: 22rpx;
-  color: $text-3;
-  font-weight: $weight-medium;
-  letter-spacing: 0.5rpx;
-  line-height: 1.2;
-}
-/* 状态色：statusClass 返回的 status-active/-thinking/-done 与 status-mark
-   挂在【同一个元素】上（见模板 `class="status-mark" :class="statusClass"`），
-   所以必须用复合选择器，不能用后代选择器 `.status-active .status-mark`
-   —— 后者永远匹配不到，圆点会一直是没有 background 的透明方块
-   （已核对编译产物 wxml/wxss 确认）。 */
-/* v23 单色化：$blue 已是指向灰的兼容别名，"已完成"落灰与"中断"语义混淆。
-   三态改单色阶——进行中墨点、思考中灰点脉冲、已完成浅灰点，与全站 status-dot 口径一致。 */
-.status-mark.status-active { background: $ink; }
-.status-mark.status-thinking { background: $mauve; animation: pulse 1.2s infinite $ease-smooth; }
-.status-mark.status-done { background: $ash; }
-
 @keyframes pulse {
   0%, 100% { transform: scale(1); opacity: 1; }
   50% { transform: scale(1.25); opacity: 0.7; }
 }
 
-/* ===== 对话区 ===== */
-/* ===== 对话区：白画布 + 非对称语法（v12 重做）=====
-   参考 ChatGPT iOS：用户消息有气泡，AI 回复没有气泡——「非对称就是语法」。
-   上一版的灰画布（#EDEDED）+ 白泡 + 重投影是「对话双方都穿盔甲」，
-   既费眼神又让黑底回答泡显得过重。白画布上：
-   - AI 提问 = 纯文字 + 小头像，阅读像看一页稿子（Linear 的「画布即留白」）
-   - 用户回答 = 黑材质泡，是页面里唯一的深色实体，视觉重心自然落在「我的作答」
-   明度阶梯：白画布 → 灰填充控件(#F5F5F5) → 黑泡，三级，无需第四级。 */
+/* ============================================================
+   二、对话区：纸面
+   ============================================================ */
 .chat-area {
   position: relative;
   z-index: 1;
@@ -1617,163 +1855,185 @@ onUnmounted(() => {
   min-height: 0;
   height: 0;
   box-sizing: border-box;
-  /* 顶/底留白加大：消息不贴顶栏与输入托盘，呼吸感是「纸面」气质的底座 */
-  padding: 24rpx 24rpx 36rpx;
+  padding: 20rpx $page-padding 28rpx;
   overflow: hidden;
-  background: #FFFFFF;
+  background: transparent;
 }
-.round-block { margin-bottom: 40rpx; }
+.round-block { margin-bottom: 36rpx; }
 
-.empty-state {
+/* ---- 免责声明：纸边注脚 ----
+   合规标识必须真正可读（不能做成"几乎看不见"的形式合规），
+   但也不该在视觉上抢走题面 —— 所以给它一条虚线的立边，读作"印在页边的脚注"。 */
+.ai-disclaimer {
   display: flex;
-  flex-direction: column;
-  align-items: center;
-  padding: 140rpx 0;
+  align-items: stretch;
+  gap: 14rpx;
+  padding: 4rpx 0 22rpx;
 }
-.empty-mascot { width: 220rpx; height: 220rpx; margin-bottom: 36rpx; }
-.empty-title { font-size: 34rpx; font-weight: $weight-semibold; color: $text-1; margin-bottom: 14rpx; }
-.empty-tip { font-size: 26rpx; color: $text-3; }
-/* 恢复失败态的两个出口按钮：并排、等宽、不抢戏（这是错误分支，不是主流程） */
-.empty-actions {
-  display: flex;
-  gap: 20rpx;
-  margin-top: 40rpx;
+.disclaimer-rule {
+  width: 0;
+  border-left: 1rpx dashed $rule-strong;
+  flex-shrink: 0;
+  margin-left: 2rpx;
 }
-.empty-btn { min-width: 240rpx; }
+.disclaimer-text {
+  flex: 1;
+  min-width: 0;
+  font-size: 20rpx;
+  color: $text-3;
+  line-height: 1.62;
+  letter-spacing: 0.3rpx;
+}
 
-/* ===== 提问：无气泡，编辑式排版（v14「纸面与墨」）=====
-   非对称语法保留（ChatGPT iOS 的 model 侧无 bubble），但把「裸文字」
-   升级为「专栏式引文」：头像 + 一条上深下浅渐隐的墨色竖线，把整段
-   提问拢成一份「正在宣读的题面」。竖线 3rpx，只做存在感提示，
-   不与文字争夺注意。 */
-.q-bubble {
-  display: flex;
-  align-items: flex-start;
-  margin-bottom: 20rpx;
+/* ============================================================
+   三、面试官批注（AI 提问）
+   ============================================================
+   改版前：一块纯黑/空白大块（.q-bubble 里黑底 + 几乎无内容），
+   信息密度极低，且和「你的回答」抢同一个深色语义。
+   v35：不做气泡、不做底色 —— 它就是纸上的一段红笔批注。
+
+   结构（自上而下建立信息密度）：
+     抬头：等宽题号 Q1（朱砂）· 头像 · 署名 · 题型标签 · 通到右边缘的发丝线
+     正文：左批注线 + 题面文字（本页字号最大的内容）
+     动作：播报胶囊（描边，居正文下方）
+   抬头那三件套是"密度"的来源：它把「谁在问、第几题、什么题型」一次交代完，
+   而不是把所有这些都塞进一个气泡的顶部小字。 */
+.q-note {
+  position: relative;
+  margin-bottom: 22rpx;
   animation: msgIn 0.44s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 /* 首题正在打字时禁用入场动画：打字机已在逐字揭示，
    叠加位移+淡入会让从配置页进来的第一眼闪一下 */
-.q-bubble.no-anim { animation: none; }
-/* 头像：56rpx 描边小圆，是「发言人标记」而非「头像卡」
-   （ChatGPT 用 24pt 小黑点，同一思路：存在感让位给文字） */
-.q-avatar {
-  width: 56rpx;
-  height: 56rpx;
-  flex-shrink: 0;
-  margin-right: 16rpx;
+.q-note.no-anim { animation: none; }
+
+.note-head {
   display: flex;
   align-items: center;
-  justify-content: center;
-  overflow: hidden;
-  background: #FFFFFF;
-  border: 1rpx solid $border-glass;
+  gap: 10rpx;
+  margin-bottom: 10rpx;
+  padding-left: 2rpx;
+}
+/* 题号：朱砂等宽（与 uni.scss 的 @mixin mono-index 同源，
+   但这里要稍大一号 —— 它承担"第几题"的结构作用，不只是装饰）。 */
+.note-no {
+  font-family: $font-mono;
+  font-size: 22rpx;
+  font-weight: $weight-bold;
+  color: $verm;
+  letter-spacing: 1rpx;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+/* 署名头像：28rpx 太小认不出、56rpx 又变成"发言人头像卡"。
+   34rpx 配压痕环，读作"盖章的小圆标"而不是头像。 */
+.note-mascot {
+  width: 34rpx;
+  height: 34rpx;
   border-radius: 50%;
-  box-shadow: inset 0 1rpx 3rpx rgba(26, 26, 26, 0.05);
+  flex-shrink: 0;
+  background: $paper-card;
+  border: 1rpx solid $rule;
 }
-.q-avatar-img { width: 100%; height: 100%; display: block; }
-
-/* 提问主体：左侧墨色竖线把「这一整轮发言」拢成一段引文 */
-.q-body {
-  position: relative;
+.note-name {
+  font-size: 22rpx;
+  font-weight: $weight-semibold;
+  color: $text-2;
+  letter-spacing: 0.5rpx;
+  line-height: 1.2;
+  flex-shrink: 0;
+}
+/* 题型标签：徽章圆角 4rpx（v35：接近方形，像盖章）。
+   描边而非填充 —— 这一页的填充位留给"凹槽"。 */
+.note-type {
+  font-size: 19rpx;
+  color: $text-3;
+  letter-spacing: 0.4rpx;
+  line-height: 1.5;
+  padding: 2rpx 10rpx;
+  border: 1rpx solid $rule;
+  border-radius: $radius-xs;
+  flex-shrink: 0;
+}
+/* 追问标签：朱砂浅底 + 朱砂字，是"这一条是同一题链"的语义标记 */
+.follow-tag {
+  font-size: 19rpx;
+  color: $verm;
+  font-weight: $weight-bold;
+  letter-spacing: 0.6rpx;
+  line-height: 1.5;
+  padding: 2rpx 10rpx;
+  background: $verm-soft;
+  border: 1rpx solid $verm-line;
+  border-radius: $radius-xs;
+  flex-shrink: 0;
+}
+/* 通到右边缘的发丝线：这一笔把"抬头"钉在页面结构上
+   （没有它，抬头会飘在正文上方像一撮标签）。 */
+.note-line {
   flex: 1;
-  min-width: 0;
-  max-width: 92%;
-  padding-left: 22rpx;
+  min-width: 16rpx;
+  height: 1rpx;
+  background: $rule;
+  margin-left: 4rpx;
 }
-.q-body::before {
+
+.note-body {
+  position: relative;
+  padding-left: 24rpx;
+  /* 左边距与题号基线对齐：题号在 padding-left:2rpx 处，
+     正文批注线在 padding-left:24rpx 处，视觉上形成"编号 | 内容"的两栏。 */
+}
+/* 朱砂批注线：上深下浅渐隐。
+   为什么渐隐：批注是"人手写的"，笔压天然由重到轻；
+   一条等亮的实线会读成"分割线"，那是表格语言，不是批注语言。 */
+.note-body::before {
   content: '';
   position: absolute;
   left: 0;
-  top: 6rpx;
+  top: 4rpx;
   bottom: 6rpx;
   width: 3rpx;
   border-radius: 3rpx;
-  background: linear-gradient(180deg, rgba(26, 26, 26, 0.58) 0%, rgba(26, 26, 26, 0.20) 100%);
+  background: linear-gradient(180deg, $verm 0%, rgba(192, 57, 43, 0.14) 100%);
 }
 
-/* meta 行：名字 + 题型标签。
- * 2026-10-12 精致化：原 gap 10rpx 且 margin-bottom 10rpx，与正文的 30rpx/1.72
- * 行距挨在一起时「名字—标签—正文」三层的垂直节奏过密，读起来发散。 */
-.q-meta {
-  display: flex;
-  align-items: center;
-  gap: 8rpx;
-  flex-wrap: wrap;
-  margin-bottom: 14rpx;
+/* 追问：从属于上一题。
+   三个手段叠加（缩进 + 批注线变浅 + 头像变小降透明），
+   任何一种单独看都不够 —— 此前只有一枚 19rpx 的小标签，很容易被滚动跳过。
+   文字字号**不动**：追问仍是要认真作答的内容，缩小字号会削弱可读性。 */
+.q-note.is-follow {
+  margin-left: 24rpx;
+  margin-bottom: 18rpx;
 }
-.q-name {
-  font-size: 24rpx;
-  font-weight: $weight-semibold;
-  color: $text-2;
-  /* 字距 1rpx → 0.6rpx：小字号叠加字距会让名字显得"松散"，
-     收紧后更紧实（与正文的 0.4rpx 形成"标题略松、正文最紧"的合理阶梯） */
-  letter-spacing: 0.6rpx;
-}
-/* 题型/追问：描边与填充两种小标签，带一点「档案标签」的精密感
-   （Linear 的 badge 语言：浅描边/浅填充 + 字距） */
-.q-type {
-  font-size: 20rpx;
-  color: $text-3;
-  letter-spacing: 0.4rpx;
-  line-height: 1.4;
-  padding: 4rpx 14rpx;
-  border: 1rpx solid $border-glass;
-  border-radius: $radius-pill;
-}
-.q-follow-up {
-  font-size: 19rpx;
-  color: $ink;
-  font-weight: $weight-semibold;
-  letter-spacing: 1rpx;
-  line-height: 1.5;
-  padding: 3rpx 14rpx;
-  background: rgba(26, 26, 26, 0.05);
-  border-radius: $radius-pill;
-}
-
-/* ===== 追问气泡（v32）=====
- * 目标：一眼看出「这是对上一题的追问」，而不是又一道新题。
- * 三种手段是叠加的，任何一种单独看都不够（此前只有那枚 19rpx 标签）：
- *   ① 头像缩一档 + 降透明度 —— 同一位发言人，但退为次要发言
- *   ② 引文竖线调浅 —— 主问题是"正在宣读的题面"，追问是"顺带补问"
- *   ③ 整体左缩 20rpx —— 空间上的从属关系（不靠背景块，见模板处的说明）
- * 文字字号**不动**：追问仍是需要认真作答的内容，缩小字号会削弱可读性，
- * 而层级已经由上述三点建立，不必再牺牲阅读。 */
-.q-bubble.is-follow-up {
-  margin-left: 20rpx;
-  margin-bottom: 16rpx;
-}
-.q-bubble.is-follow-up .q-avatar {
-  width: 46rpx;
-  height: 46rpx;
+.q-note.is-follow .note-mascot {
+  width: 28rpx;
+  height: 28rpx;
   opacity: 0.72;
 }
-.q-bubble.is-follow-up .q-body::before {
-  background: linear-gradient(180deg, rgba(26, 26, 26, 0.34) 0%, rgba(26, 26, 26, 0.10) 100%);
+.q-note.is-follow .note-body::before {
+  background: linear-gradient(180deg, rgba(192, 57, 43, 0.34) 0%, rgba(192, 57, 43, 0.06) 100%);
 }
-.q-bubble.is-follow-up .q-name { color: $text-3; font-weight: $weight-medium; }
+.q-note.is-follow .note-name { color: $text-3; font-weight: $weight-medium; }
 
-/* 提问正文：没有气泡，就是排版良好的文字本身。
-   阅读节奏完全由字阶与间距承担——这正是 ChatGPT iOS「model 侧无 bubble」
-   的做法，长题干读起来最省力。
-   中文微开字距(+0.4rpx) + 宽行距(1.72)：Linear 式的排版纪律，
-   但中文是全宽方块字、正字距比负字距更松弛耐读。
-   题干是本页字号最大的文字（30rpx），用户回答小一档（28rpx）：
-   「问题大、回答小」的层级暗示——你的任务是把题答好。 */
+/* 结束语：不是"第几题"，而是一道收束线 */
+.q-note.is-ending .note-no { color: $mauve; letter-spacing: 1.4rpx; }
+.q-note.is-ending .note-body::before {
+  background: linear-gradient(180deg, $ink 0%, rgba(23, 19, 14, 0.08) 100%);
+}
+
+/* 题面正文：本页字号最大的内容（30rpx），用户回答小一档（28rpx）——
+   「问题大、回答小」的层级暗示：你的任务是把题答好。
+   中文微开字距 + 宽行距，长题干读起来像印在纸上。 */
 .q-content {
   position: relative;
   font-size: 30rpx;
   color: $text-1;
-  /* 2026-10-12 精致化：行距 1.72 → 1.78。
-     题干通常 2~3 行，1.72 在 30rpx 下略挤、加上 pre-wrap 保留的换行会显得"密"；
-     1.78 既保持紧凑又给中文字形留出呼吸位（中文行距的舒适区约 1.75~1.85）。 */
   line-height: 1.78;
   font-weight: $weight-medium;
-  /* 字距 0.4rpx → 0.2rpx：中文正文叠加字距会让词与词之间"散开"，
-     用户反馈"有些分散"的主因就在这；收紧后整段更像一个整体。 */
   letter-spacing: 0.2rpx;
-  padding: 2rpx 0 2rpx;
+  padding: 2rpx 0;
   word-break: break-word;
   white-space: pre-wrap;
   display: block;
@@ -1785,31 +2045,17 @@ onUnmounted(() => {
  *   行内字形的「墨迹宽度」参与排版。一行恰好填满时，末尾那个光标字形会把
  *   剩余空间挤爆 → 光标自己掉到下一行 → 气泡瞬间高出一行；下一个字到了，
  *   文字重新分配行宽、光标又缩回上一行 → 气泡缩回去。
- *   逐字揭示每到一个换行点就「长一下、缩回去」，滚动条跟着跳 —— 这是流式
- *   对话里最容易被用户描述为「页面在抖」的那类缺陷。
+ *   逐字揭示每到一个换行点就「长一下、缩回去」，滚动条跟着跳 ——
+ *   这是流式对话里最容易被用户描述为「页面在抖」的那类缺陷。
  *   零宽伪元素只用 border 画墨线，**不占任何 layout 宽度**，
- *   气泡高度于是只随文字单调增长，永不回跳。
- *
- * 形态：width:0 + border-right 2rpx（与旧 ▍ 的墨迹粗细一致），
- *   height 1em 随 fs- 字号档等比缩放；blink 走 1s 慢呼吸（不是硬闪烁），
- *   长时间盯着也不刺眼。 */
+ *   气泡高度于是只随文字单调增长，永不回跳。 */
 .q-content.is-typing::after {
   content: '';
   display: inline-block;
   width: 0;
   height: 1em;
   vertical-align: -0.14em;
-  border-right: 2rpx solid $ink;
-  margin-left: 3rpx;
-  opacity: 0.9;
-  animation: caretBreathe 1s ease-in-out infinite;
-}
-/* 旧 .q-caret 保留为兼容别名：模板已改用 .is-typing::after，
-   若将来有页面仍写 <text class="q-caret">，至少形态不至于全丢。 */
-.q-caret {
-  color: $ink;
-  font-size: 0.8em;
-  line-height: 1;
+  border-right: 2rpx solid $verm;
   margin-left: 3rpx;
   opacity: 0.9;
   animation: caretBreathe 1s ease-in-out infinite;
@@ -1819,233 +2065,275 @@ onUnmounted(() => {
   62%, 100% { opacity: 0.12; }
 }
 
-/* 字号档：三档的字距随字号反向微调 —— 小字要多一点字距才不糊，
-   大字要收一点才不散（与 .q-content 正文 0.2rpx 同源逻辑）。 */
-.q-content.fs-small  { font-size: 27rpx; line-height: 1.74; letter-spacing: 0.3rpx; }
-.q-content.fs-medium { font-size: 30rpx; line-height: 1.78; letter-spacing: 0.2rpx; }
-.q-content.fs-large  { font-size: 35rpx; line-height: 1.82; letter-spacing: 0.1rpx; }
-.a-content.fs-small  { font-size: 27rpx; line-height: 1.74; letter-spacing: 0.3rpx; }
-.a-content.fs-medium { font-size: 30rpx; line-height: 1.78; letter-spacing: 0.2rpx; }
-.a-content.fs-large  { font-size: 35rpx; line-height: 1.82; letter-spacing: 0.1rpx; }
+/* 字号档（设置页联动）：三档的字距随字号反向微调 —— 小字要多一点字距才不糊，
+   大字要收一点才不散（与正文 0.2rpx 同源逻辑）。 */
+.q-content.fs-small,  .a-content.fs-small  { font-size: 27rpx; line-height: 1.74; letter-spacing: 0.3rpx; }
+.q-content.fs-medium, .a-content.fs-medium { font-size: 30rpx; line-height: 1.78; letter-spacing: 0.2rpx; }
+.q-content.fs-large,  .a-content.fs-large  { font-size: 35rpx; line-height: 1.82; letter-spacing: 0.1rpx; }
 
-/* "播报"动作：描边小胶囊（与 meta 标签同语言），是题干下方的一个
-   「动作」而非装饰物。空闲态足够安静；播放时变黑材质，
-   成为页面里第二个深色实体（第一个是用户回答） */
-.q-actions { margin-top: 18rpx; display: flex; gap: 12rpx; flex-wrap: wrap; }
+.note-actions {
+  margin-top: 12rpx;
+  display: flex;
+  gap: 12rpx;
+  flex-wrap: wrap;
+  padding-left: 2rpx;
+}
+/* 「播报」胶囊：描边小徽章（与题型标签同语言），是题干下方的一个**动作**而非装饰。
+   播放中才变墨材质 —— 那时它是页面里唯一需要被看到的实体。 */
 .tts-pill {
   position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 8rpx;
-  padding: 10rpx 22rpx;
-  background: #FFFFFF;
-  border: 1rpx solid $border-glass;
-  border-radius: $radius-pill;
-  /* v29：Material 曲线 cubic-bezier(0.4,0,0.2,1) + 0.28s → 全站 $ease-out + 0.24s。
-     播放/暂停切换是本页最高频的一次性动画，曲线不一致时它会比周围的
-     打字机、光标呼吸明显"钝"一截。 */
+  gap: 7rpx;
+  padding: 7rpx 16rpx;
+  background: transparent;
+  border: 1rpx solid $rule-strong;
+  border-radius: $radius-xs;
   transition:
     background-color $motion-base $ease-out,
     border-color $motion-base $ease-out,
     box-shadow $motion-base $ease-out;
 }
-/* v32 热区：本体约 22+26(rpx 字高)+10×2 ≈ 58rpx（29pt），明显低于 44pt 建议值。
-   "播报"是本页高频且需要精准点中的小目标（用户常在走路/通勤时点它），
-   点偏一次就是"没反应"。用伪元素把热区补到 88rpx×接近整行宽，
-   **视觉尺寸一分不变**（与 .nav-end-btn::after 同一手法）。
-   ::after 属于本节点 → 点它等于点胶囊，不会穿过到下面的题面文字。 */
+/* v32 热区：本体约 50rpx 高（26pt），明显低于 44pt 建议值。
+   "播报"是本页高频且需要精准点中的小目标（用户常在通勤时点它），
+   点偏一次就是"没反应"。用伪元素把热区补到 88rpx，**视觉尺寸一分不变**。 */
 .tts-pill::after {
   content: '';
   position: absolute;
-  top: -15rpx;
-  bottom: -15rpx;
+  top: -19rpx;
+  bottom: -19rpx;
   left: -12rpx;
   right: -12rpx;
 }
-.tts-pill-icon { width: 26rpx; height: 26rpx; flex-shrink: 0; }
+.tts-pill-icon { width: 24rpx; height: 24rpx; flex-shrink: 0; }
 .tts-pill-text {
-  font-size: 22rpx;
-  font-weight: 600;
-  color: #3D3D3D;
+  font-size: 21rpx;
+  font-weight: $weight-bold;
+  color: $text-2;
   line-height: 1.3;
-  letter-spacing: 0.5rpx;
+  letter-spacing: 0.6rpx;
   transition: color $motion-base $ease-out;
 }
-/* 播放中：黑材质（与首页主按钮同语言），视觉锚点一眼可寻 */
+/* 播放中：墨材质（本页唯一允许"变深"的地方），视觉锚点一眼可寻 */
 .tts-pill.playing {
   border-color: transparent;
   background-image: $ink-gradient;
-  box-shadow: $ink-edge, 0 8rpx 20rpx rgba(26, 26, 26, 0.25);
+  box-shadow: $ink-edge, 0 6rpx 16rpx rgba(23, 19, 14, 0.22);
   animation: chipPop $motion-base $ease-bounce;
 }
 .tts-pill.playing .tts-pill-text { color: #FFFFFF; }
-/* 暂停态：白底但描边加深，与"可继续"语义区分。
-   v32：语义改为「本条正在播、且被暂停了」——模板的 paused 判定已与本条 tag 绑定，
+/* 暂停态：描边加深，与"可继续"语义区分。
+   v32：语义是「本条正在播、且被暂停了」—— 模板的 paused 判定已与本条 tag 绑定，
    .tts-pill.paused 不再会因为全局 audioPaused 命中全页所有胶囊。 */
-.tts-pill.paused { border-color: rgba(26, 26, 26, 0.12); }
+.tts-pill.paused { border-color: $mauve; }
 
 /* ===== 已播完（v32 第三态）=====
  * 播完不再整条回落成"从没点过"的样子 —— 那会让用户无法确认「这题我听完没有」。
  * 只改两处，都是最轻的语义变化，不新增任何色块：
- *   · 描边与文字提到"已读"档（$border-strong / $text-2）
- *   · 喇叭图标保持墨色（原本就是），文案换成「重播」
+ *   · 描边与文字提到"已读"档（$rule-strong / $text-2）
+ *   · 文案换成「重播」
  * 刻意**不加**对勾之类的完成标记：TTS 只是辅助通道，把它做成"任务清单"
  * 会误导用户以为必须听完才算作答。 */
-.tts-pill.played { border-color: $border-strong; }
-.tts-pill.played .tts-pill-text { color: $text-2; }
-/* 已播 + 正在播（重播中）：黑材质优先，避免两套描边同时生效时发灰 */
-.tts-pill.played.playing { border-color: transparent; }
-.tts-pill.played.playing .tts-pill-text { color: #FFFFFF; }
+.tts-pill.played { border-color: $ink-soft; border-style: dashed; }
+.tts-pill.played.playing { border-color: transparent; border-style: solid; }
 
-/* ===== 回答气泡（右对齐、墨材质，页面唯一的深色实体）=====
-   非对称语法的另一半：AI 侧是「纸面引文」，用户侧是「墨锭」实体。
-   v14 升级：斜向墨渐变（155°，左上偏亮 → 右下近黑）+ 更宽的内边距，
-   圆角不对称收尾（右下角 6rpx，指向发送者），
-   柔影压低、加一层贴地弥散，立体但不浮夸。
-   字号比题干小一档（28 vs 30）：问题是主角，作答是对问题的回应。 */
-
-.a-bubble {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  margin-bottom: 20rpx;
-  animation: msgIn 0.44s cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-.a-content {
-  background-image: $ink-gradient;
-  color: #FFFFFF;
-  /* 尾角收进刻度（6→$radius-xs），视觉无差、刻度合规 */
-  border-radius: $radius-md $radius-md $radius-xs $radius-md;
-  padding: $sp-3 $sp-4;
-  max-width: 82%;
-  font-size: 28rpx;
-  line-height: 1.78;
-  font-weight: $weight-medium;
-  letter-spacing: 0.2rpx;
-  box-sizing: border-box;
-  word-break: break-word;
-  white-space: pre-wrap;
-  box-shadow: $ink-edge, $ink-shadow;
-}
-/* 答题计时：mono 数字，与泡体拉开距离，是「这张泡」的注脚而非内容 */
-.a-meta {
-  margin-top: 10rpx;
-  margin-right: 8rpx;
-  font-size: 20rpx;
-  color: $text-3;
-  font-variant-numeric: tabular-nums;
-  letter-spacing: 0.5rpx;
-}
-
-/* ===== 本轮 AI 点评（v24）=====
-   白画布上「AI 刚给出了判断」的证据条。刻意比回答气泡轻得多：
-   - 不用黑材质泡（那是「我的作答」的专属身份），改用左竖线 + 浅填充
-   - 竖线取半透明墨色而非实心黑：它是「旁注」不是「发言人」
-   - 分数用 mono + tabular-nums，与全站读数语言一致
-   这一条把「AI 每轮都在评分」从后端日志变成用户可见的事实。 */
-.round-fb {
-  display: flex;
-  align-items: stretch;
-  margin: 0 0 20rpx 0;
-  padding: 18rpx 22rpx 18rpx 0;
-  background: #FAFAFA;
-  border-radius: $radius-md;
-  overflow: hidden;
-  /* 复用本页 msgIn，让「点评」读作面试官的一次发言 */
-  animation: msgIn 0.4s cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-.round-fb-mark {
-  width: 3rpx;
-  border-radius: 3rpx;
-  background: linear-gradient(180deg, rgba(26, 26, 26, 0.42) 0%, rgba(26, 26, 26, 0.14) 100%);
-  margin: 2rpx 18rpx 2rpx 16rpx;
-  flex-shrink: 0;
-}
-.round-fb-body { flex: 1; min-width: 0; }
-.round-fb-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12rpx;
-}
-.round-fb-label {
-  font-size: 20rpx;
-  font-weight: $weight-bold;
-  color: $text-3;
-  letter-spacing: 2rpx;
-}
-.round-fb-score {
-  font-family: $font-mono;
-  font-size: 32rpx;
-  font-weight: $weight-heavy;
-  color: $ink;
-  line-height: 1;
-  font-variant-numeric: tabular-nums;
-  letter-spacing: -0.5rpx;
-}
-.round-fb-score-max {
-  font-size: 20rpx;
-  font-weight: $weight-medium;
-  /* v29：原 $text-4(#C8C8C8) 白底上仅 1.67:1。这是"/10"的量程分母 ——
-     它是读数的一部分（"这轮 7 分，满分 10"），不是装饰性后缀，
-     不可读等于让这条评分失去量纲。提到 $text-3(3.54:1)。 */
-  color: $text-3;
-  letter-spacing: 0;
-}
-.round-fb-text {
-  display: block;
-  margin-top: 8rpx;
-  font-size: 25rpx;
-  color: $text-2;
-  line-height: 1.65;
-  letter-spacing: 0.3rpx;
-  word-break: break-word;
-}
-
-/* v14 入场：位移更克制(14rpx)、缓动更柔（cubic-bezier(0.22,1,0.36,1)），
-   弹性收尾不夸张——「内容稳稳落定」比「飞入」更符合纸面气质 */
-@keyframes msgIn {
-  0%   { opacity: 0; transform: translateY(14rpx) scale(0.985); }
-  100% { opacity: 1; transform: translateY(0) scale(1); }
-}
-
-/* 播报胶囊激活时的一次回弹（@keyframes 在 scoped 下不跨页复用，本页内自留一份） */
 @keyframes chipPop {
   0%   { transform: scale(0.93); }
   55%  { transform: scale(1.03); }
   100% { transform: scale(1); }
 }
 
-/* ===== 思考中：去卡片，就是一行小点 + 文字 =====
-   上一版是灰画布上的白卡，现在画布变白，白卡等于隐形卡；
-   且提问侧已经全面去气泡，思考态理应跟上同一语法。
-   v14：与提问文字左对齐（躲过头像与竖线引文），圆点改为更柔的
-   「呼吸波浪」——正弦式渐亮渐缩，不再是生硬的弹跳 */
+/* ============================================================
+   四、你的答题纸（用户回答）
+   ============================================================
+   v35 把「墨色实心泡」换成「纸上的答题格」：
+     · 浅凹槽（$paper-sunken + $emboss-1）—— 纸被按下去的一格
+     · 抬头一条虚线 + 朱砂点 + mono 用时读数
+     · 正文墨色、行距放宽，读长回答不累
+   为什么改掉黑泡：
+     ① 一屏出现两块深色实体（AI 与用户）会让"墨"失去专属性，
+        而墨在本设计系统里是"唯一强调"的意思；
+     ② 长回答白字压黑底是这一页最累的阅读段；
+     ③ 黑泡和首页 hero 撞材质，整站黑块太多就变成"通用深色 App"。 */
+.a-sheet {
+  margin: 0 0 22rpx 24rpx;
+  padding: 16rpx 20rpx 18rpx;
+  background: $paper-sunken;
+  border-radius: $radius-lg;
+  box-shadow: $emboss-1;
+  animation: msgIn 0.44s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.sheet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16rpx;
+  padding-bottom: 10rpx;
+  margin-bottom: 10rpx;
+  /* 虚线抬头：这一笔是"答题格"的关键 —— 它在凹槽里又切出一层，
+     让"谁的回答 / 用了多久"和"回答本身"分开。 */
+  border-bottom: 1rpx dashed $rule-strong;
+}
+.sheet-tag {
+  display: flex;
+  align-items: center;
+  gap: 7rpx;
+  min-width: 0;
+}
+.tag-dot {
+  width: 8rpx;
+  height: 8rpx;
+  border-radius: 50%;
+  background: $verm;
+  flex-shrink: 0;
+}
+.tag-text {
+  font-size: 20rpx;
+  font-weight: $weight-bold;
+  color: $text-3;
+  letter-spacing: 1.4rpx;
+  line-height: 1.2;
+}
+/* 用时：等宽读数 + tabular-nums（秒数跳动时不会左右抖）。
+   ⚠️ 可读性修复：旧写法的整个短语用 $text-4(#C2B8AC) 压在 $paper-sunken(#F1ECE3)
+   凹槽上，实测对比度 ≈1.5:1 —— 这不是"克制"，是**读不出来**。
+   现在拆三段：中文量词 $text-3（可读），数字走 mono + $text-1（是读数，要能读清），
+   「这是读数」这一点由等宽与 tabular-nums 表达，而不是靠压暗来表达次要。 */
+.sheet-meta {
+  display: flex;
+  align-items: baseline;
+  gap: 3rpx;
+  flex-shrink: 0;
+}
+.meta-cap {
+  font-size: 18rpx;
+  color: $text-3;
+  letter-spacing: 0.4rpx;
+  line-height: 1.2;
+}
+.meta-num {
+  font-family: $font-mono;
+  font-size: 21rpx;
+  font-weight: $weight-bold;
+  color: $text-2;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0;
+  line-height: 1.2;
+}
+.a-content {
+  font-size: 28rpx;
+  color: $text-1;
+  line-height: 1.78;
+  font-weight: $weight-regular;
+  letter-spacing: 0.2rpx;
+  word-break: break-word;
+  white-space: pre-wrap;
+  display: block;
+}
+
+/* ============================================================
+   五、AI 点评：批改章
+   ============================================================
+   改版前是一条浅灰细条 + 一个数字，克制到看不出"AI 刚给你打了分"。
+   v35 做成**批改章**：朱砂方章压住分数（等级色徽章圆角 4rpx，像盖章），
+   右边一句点评。它是本页唯一带"章"语义的元素。 */
+.fb {
+  display: flex;
+  align-items: flex-start;
+  gap: 16rpx;
+  margin: 0 0 22rpx 24rpx;
+  padding: 14rpx 18rpx;
+  background: $verm-soft;
+  border: 1rpx solid $verm-line;
+  border-radius: $radius-md;
+  animation: msgIn 0.4s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+/* 分数章：等宽巨号 + 量程分母。分数是"读数"，必须 mono + tabular-nums。 */
+.fb-badge {
+  flex-shrink: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 2rpx;
+  padding: 6rpx 10rpx;
+  border: 1rpx solid $verm-line;
+  border-radius: $radius-xs;
+  background: rgba(255, 255, 255, 0.6);
+}
+.fb-score {
+  font-family: $font-mono;
+  font-size: 34rpx;
+  font-weight: $weight-black;
+  color: $verm;
+  line-height: 1;
+  letter-spacing: -1.2rpx;
+  font-variant-numeric: tabular-nums;
+}
+.fb-max {
+  font-family: $font-mono;
+  font-size: 17rpx;
+  font-weight: $weight-medium;
+  /* 量程分母是读数的一部分（"这轮 7 分，满分 10"），不是装饰后缀，
+     不可读等于让评分失去量纲。$text-3 在朱砂浅底上仍有 3.5:1。 */
+  color: $text-3;
+  line-height: 1;
+  letter-spacing: 0;
+}
+.fb-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4rpx;
+}
+.fb-label {
+  font-family: $font-mono;
+  font-size: 17rpx;
+  font-weight: $weight-bold;
+  color: $verm;
+  letter-spacing: 1.6rpx;
+  line-height: 1.3;
+}
+.fb-text {
+  font-size: 24rpx;
+  color: $text-2;
+  line-height: 1.65;
+  letter-spacing: 0.2rpx;
+  word-break: break-word;
+}
+
+/* v14 入场：位移克制（14rpx）、缓动柔（cubic-bezier(0.22,1,0.36,1)），
+   弹性收尾不夸张 —— 「内容稳稳落定」比「飞入」更符合纸面气质。 */
+@keyframes msgIn {
+  0%   { opacity: 0; transform: translateY(14rpx) scale(0.985); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+/* ============================================================
+   六、思考中：一行小点 + 文字（去卡片）
+   ============================================================
+   提问侧已经全面去气泡，思考态理应跟上同一语法。
+   圆点是与提问文字左对齐（躲过题号与批注线）。
+   v32：改顶对齐 —— 长等待时会有第二行安抚文案，
+   居中会让三点波浪随着行数变化上下浮。 */
 .thinking-bubble {
   display: flex;
-  /* v32：改为顶对齐 —— 长等待时会有第二行安抚文案，
-     居中会让三点波浪随着行数变化上下浮，改为与首行字对齐。 */
   align-items: flex-start;
-  padding: 6rpx 0;
-  margin: 0 0 32rpx 94rpx;
+  padding: 4rpx 0;
+  margin: 0 0 28rpx 24rpx;
   width: fit-content;
-  max-width: calc(100% - 94rpx);
+  max-width: calc(100% - 24rpx);
   box-sizing: border-box;
   animation: msgIn 0.4s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
-/* 圆点相对第一行文字做光学齐平（11rpx 的圆在 25rpx/1.4 的行高中偏上一点最稳） */
-.thinking-dots { display: flex; gap: 10rpx; margin-right: 16rpx; padding-top: 12rpx; }
+.thinking-dots { display: flex; gap: 9rpx; margin-right: 14rpx; padding-top: 12rpx; }
 .thinking-body { display: flex; flex-direction: column; min-width: 0; }
 .dot {
-  width: 11rpx;
-  height: 11rpx;
+  width: 10rpx;
+  height: 10rpx;
   border-radius: 50%;
-  background: $ink;
-  /* v32 统一到全局 waveDot：原先本页自己写了一份 dotWave（scale 0.5→1、
-     峰值落在 30%），与 App.vue 的 waveDot（0.4→1、峰值 40%）是两个形状。
-     .skeleton 等全局用法走 waveDot，本页却走 dotWave —— 同一套"等待"语言
-     两种节奏。这里删掉本地副本、直接引用全局 keyframes（App.wxss 定义，
-     页面 WXSS 可直接 animation 引用，与 fadeUp/fadeIn 同一机制）。 */
+  background: $verm;
+  /* 走全局 waveDot（App.vue 定义，页面 WXSS 可直接引用，与 fadeUp/fadeIn 同一机制）。
+     本页不再自带一份 dotWave —— 那会造成"同一套等待语言两种节奏"。 */
   animation: waveDot 1.4s infinite ease-in-out both;
 }
 /* 相位错峰：-0.4/-0.2/0 让波峰从左向右扫过，读作"一条波在走"而不是"三颗一起闪" */
@@ -2053,207 +2341,142 @@ onUnmounted(() => {
 .dot:nth-child(2) { animation-delay: -0.2s; }
 .dot:nth-child(3) { animation-delay: 0s; }
 .thinking-text {
-  font-size: 25rpx;
+  font-size: 24rpx;
   color: $text-3;
-  letter-spacing: 1rpx;
+  letter-spacing: 0.8rpx;
   line-height: 1.5;
-  /* 文案三档切换时长度会变（5 字 → 7 字 → 10 字），给一个过渡避免"跳变" */
   transition: color $motion-base $ease-out;
 }
 /* 长等待安抚副行：比主行再轻一档，只交代"没卡住"，不解释技术原因 */
 .thinking-hint {
-  margin-top: 6rpx;
-  font-size: 22rpx;
+  margin-top: 4rpx;
+  font-size: 21rpx;
   color: $text-4;
   line-height: 1.4;
-  letter-spacing: 0.5rpx;
-  animation: fadeIn $motion-base $ease-out both;
+  letter-spacing: 0.4rpx;
 }
 
-/* ===== AI 免责声明 ===== */
-.ai-disclaimer {
+/* ============================================================
+   七、空态 / 恢复失败
+   ============================================================ */
+.empty-state {
   display: flex;
-  justify-content: center;
-  padding: 16rpx 40rpx 8rpx;
-  text-align: center;
+  flex-direction: column;
+  align-items: center;
+  padding: 120rpx 0;
 }
-.ai-disclaimer text {
-  /* v24：原 20rpx/$text-4(#C8C8C8) 在白底上仅 1.67:1 对比度、10px 字号 ——
-     这是 AI 生成内容的合规标识，做成"几乎看不见"会被判定为形式合规、实质规避。
-     改 24rpx/$text-3(#888888, 3.54:1)：视觉重量几乎不变，但真正可读。 */
-  font-size: 24rpx;
-  color: $text-3;
-  line-height: 1.5;
-  letter-spacing: 1rpx;
+.empty-mascot { width: 200rpx; height: 200rpx; margin-bottom: 32rpx; }
+.empty-title { font-size: 32rpx; font-weight: $weight-heavy; color: $text-1; margin-bottom: 12rpx; letter-spacing: -0.6rpx; }
+.empty-tip { font-size: 25rpx; color: $text-3; line-height: 1.6; text-align: center; }
+.empty-actions {
+  display: flex;
+  gap: 18rpx;
+  margin-top: 36rpx;
 }
+.empty-btn { min-width: 232rpx; }
 
-/* ===== 输入区域：浮岛输入栏（v14）=====
-   参考方向：iOS 26 浮动聊天条 / Telegram 输入岛——输入栏不再「贴死」底边，
-   而是从托盘上「浮」起来的一颗全圆角白色胶囊：通体柔影 + 顶沿高光，
-   与白托盘之间靠投影分层（不靠描边生硬切分）。
-   托盘只保留白底与一条发丝顶线，把视觉重量全部让给胶囊。 */
+/* ============================================================
+   八、输入托盘：压印槽
+   ============================================================
+   v35 的底线：**禁止胶囊**。
+   旧版是一个 48rpx 圆角的白色浮岛 + 三层投影（iOS 26 浮岛语言）。
+   那套语言属于"通用 App"，与纸本压印冲突 —— 一颗漂浮的胶囊不可能同时
+   是"被压进纸面的一条槽"。
+   v35：托盘 = 纸面 + 顶部发丝线；槽 = $paper-sunken + $emboss-2；
+   槽里的键是**凸起**的（白底 + 发丝描边），字段是**凹进去**的。
+   「凹槽里放凸键」就是这一整块的全部设计。 */
 .input-area {
   position: relative;
   z-index: 10;
   flex-shrink: 0;
   box-sizing: border-box;
-  background: #FFFFFF;
-  border-top: 1rpx solid $border-glass;
-  padding: 16rpx 24rpx;
-  padding-bottom: calc(16rpx + env(safe-area-inset-bottom));
+  background: $paper;
+  box-shadow: inset 0 1rpx 0 $rule;
+  padding: 12rpx $page-padding 0;
+  padding-bottom: calc(14rpx + env(safe-area-inset-bottom));
   display: flex;
   flex-direction: column;
   align-items: stretch;
 }
 
-/* ===== 回到底部浮标（v32）=====
- * 挂在 .input-area 内、bottom:100% —— 正好贴在输入托盘正上方。
- * 为什么不用 position:fixed：本页根节点已改为正常流 + overflow:hidden
- * （见 .interview-page 的 v30 说明），fixed 的包含块是视口、不跟随页面转场，
- * 会在切换页面的动画里"钉"在原地露出残影。相对 .input-area 定位既跟随转场，
- * 又自动避开键盘弹起（托盘整体上移，浮标跟着上移）。
- * 形态：白底 + hairline 描边 + $shadow-pop（浮层的下限刻度，不用重影），
- * 与全站的"次级浮层"同一语言；不压住文字 —— 对话区 padding-bottom 36rpx。 */
-.back-to-bottom {
-  position: absolute;
-  right: 24rpx;
-  bottom: 100%;
-  margin-bottom: 16rpx;
+/* 槽头：微型等宽标签 + 模式提示。
+   压印槽必须"有抬头"，否则它只是一块灰底 —— 抬头交代了这一格要你做什么。 */
+.composer-cap {
   display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8rpx;
-  height: 64rpx;
-  padding: 0 24rpx;
-  background: #FFFFFF;
-  border: 1rpx solid $border-glass;
-  border-radius: $radius-pill;
-  box-shadow: $shadow-pop;
-  box-sizing: border-box;
-  z-index: 3;
-  /* 出现不位移只淡入：滚动本身已经在动，再叠一个位移动画会读作"页面又抖了一下" */
-  animation: fadeIn $motion-fast $ease-out both;
-  transition: opacity $motion-fast $ease-out, transform $motion-fast $ease-out;
+  align-items: baseline;
+  gap: 10rpx;
+  padding: 0 4rpx 8rpx;
 }
-/* 热区补到 88rpx（44pt）：本体 64rpx 不动，视觉不抢戏 ——
-   与 .nav-end-btn::after 同一手法（伪元素属于本节点，点它等于点按钮）。 */
-.back-to-bottom::after {
-  content: '';
-  position: absolute;
-  top: -12rpx;
-  bottom: -12rpx;
-  left: -12rpx;
-  right: -12rpx;
-}
-.back-to-bottom-icon { width: 24rpx; height: 24rpx; display: block; flex-shrink: 0; }
-.back-to-bottom-text {
-  font-size: 24rpx;
-  font-weight: $weight-semibold;
-  color: $text-2;
-  letter-spacing: 0;
-  line-height: 1;
-}
-
-/* 计时器：mono 数字 + 跳动红点，收进凹陷小托座
-   它是「这道题的节拍器」，不该浮在空中，但也不能抢戏 */
-.timer-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 12rpx;
-  align-self: center;
-  margin: 0 auto 14rpx;
-  padding: 8rpx 24rpx;
-  background: $bg-fill;
-  border: 1rpx solid rgba(26, 26, 26, 0.05);
-  border-radius: $radius-pill;
-  box-shadow: inset 0 1rpx 3rpx rgba(26, 26, 26, 0.06);
-}
-.timer-dot {
-  width: 10rpx;
-  height: 10rpx;
-  border-radius: 50%;
-  /* 计时不是错误：红色在单色页是最高注目度孤岛，改墨点（与 thinking dots 同色） */
-  background: $ink;
-  display: inline-block;
-  animation: pulse 1.2s infinite ease-in-out;
-}
-.timer-text {
+.cap-label {
   font-family: $font-mono;
-  font-size: 24rpx;
-  color: $ink;
+  font-size: 17rpx;
   font-weight: $weight-bold;
-  font-variant-numeric: tabular-nums;
-  letter-spacing: 1rpx;
+  color: $verm;
+  letter-spacing: 1.8rpx;
+  line-height: 1;
+  flex-shrink: 0;
+}
+.cap-hint {
+  font-size: 19rpx;
+  color: $text-4;
+  letter-spacing: 0.3rpx;
+  line-height: 1.2;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-/* ===== 输入栏：浮岛胶囊 =====
-   质感来自「受光面 + 贴地柔影」，而不是堆投影：
-   - 白色胶囊体带极浅明度渐变（受光在顶），不是死白的塑料片
-   - 顶沿 1rpx 内亮边（光自上而下），底部近实远虚两层柔影托起整颗岛
-   - 聚焦时不靠描边变黑，而是整颗岛「抬起来」：阴影加深、扩散更广，
-     像键盘升起时的那一格触觉反馈（outline 在小程序不可靠，用阴影分层替代） */
+/* 槽本体 */
 .composer {
   display: flex;
   align-items: flex-end;
   gap: 10rpx;
-  min-height: 96rpx;
-  padding: 10rpx 10rpx 10rpx 14rpx;
-  background: linear-gradient(180deg, #FFFFFF 0%, #FCFCFC 100%);
-  border: 1rpx solid rgba(26, 26, 26, 0.07);
-  /* 48rpx = 单行(96rpx)的一半高 → 单行仍是胶囊观感；多行时退化为圆角矩形 */
-  border-radius: 48rpx;
+  min-height: 92rpx;
+  padding: 10rpx 10rpx 10rpx 12rpx;
+  background: $paper-sunken;
+  border: 1rpx solid rgba(23, 19, 14, 0.045);
+  border-radius: $radius-md;
   box-sizing: border-box;
-  box-shadow:
-    inset 0 1rpx 0 rgba(255, 255, 255, 1),
-    0 2rpx 8rpx rgba(26, 26, 26, 0.05),
-    0 14rpx 36rpx rgba(26, 26, 26, 0.07);
-  /* v29：裸 ease + 0.24/0.28 异速 → 全站 $motion-base + $ease-out 同速。
-     聚焦时描边与阴影必须同时到位，否则"灯亮"是两段而不是一次。 */
-  transition: border-color $motion-base $ease-out, box-shadow $motion-base $ease-out;
+  box-shadow: $emboss-2;
+  /* 聚焦时不靠描边变黑，而是整条槽"再压深一点"：内阴影加重 + 描边略深。
+     这与首页压印刻度同一语言 —— 反馈是"纸变了"，不是"控件亮了"。 */
+  transition: box-shadow $motion-base $ease-out, border-color $motion-base $ease-out;
 }
 .composer.focused {
-  /* 聚焦：岛屿抬升，阴影加深扩散，描边轻微加深——「灯打开了」 */
-  border-color: rgba(26, 26, 26, 0.16);
-  box-shadow:
-    inset 0 1rpx 0 rgba(255, 255, 255, 1),
-    0 2rpx 12rpx rgba(26, 26, 26, 0.07),
-    0 22rpx 52rpx rgba(26, 26, 26, 0.11);
+  border-color: rgba(23, 19, 14, 0.10);
+  box-shadow: $emboss-3;
 }
 
-/* 模式切换：凸起的白键圆钮（与发送键同语言）。
-   v14 胶囊体变白，按键描边相应加深一档，才「浮」得出来 */
+/* 模式切换：朱砂描边的圆形钮。
+   v35 用「等级色描边」给这颗键语义 —— 它管的是"声音"，
+   而朱砂（$grade-a）在本系统里正是强调/当下这一档。
+   圆形是刻意保留的例外（v35 允许 chip/头像/开关/圆形操作键用 999rpx）：
+   它是一颗**物理按键**，不是一块 UI 卡片。 */
 .mode-btn {
   width: 64rpx;
   height: 64rpx;
-  /* 底对齐下补偿：64+6=70，中心距底 38rpx，与文本块(76rpx)中心齐平 */
-  margin-bottom: 6rpx;
-  background: linear-gradient(180deg, #FFFFFF 0%, #F4F4F4 100%);
-  border: 1rpx solid rgba(26, 26, 26, 0.10);
-  border-radius: 50%;
-  box-shadow:
-    inset 0 1rpx 0 rgba(255, 255, 255, 1),
-    0 1rpx 3rpx rgba(26, 26, 26, 0.10),
-    0 3rpx 8rpx rgba(26, 26, 26, 0.06);
+  margin-bottom: 4rpx;
+  background: $paper-card;
+  border: 1.5rpx solid $verm-line;
+  border-radius: $radius-pill;
   display: flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
   box-sizing: border-box;
-  /* v29：时长收进刻度且同速。原先 background/border-color 走 0.2s、transform/box-shadow
-     走 0.15s —— 按下时"缩下去"比"变暗"先到位，视觉上是一顿而非一次按压。 */
+  box-shadow: 0 1rpx 0 rgba(255, 255, 255, 0.9), $emboss-1;
   transition: background-color $motion-fast $ease-out, transform $motion-fast $ease-out,
               border-color $motion-fast $ease-out, box-shadow $motion-fast $ease-out;
 }
-/* v29：删掉 .mode-btn:active —— 模板已挂 hover-class="hover-press"，
-   两套反馈会同时生效（0.975 叠加 0.94 = 0.9165），一次按下缩两段。
-   按下的"压回键面"感由 hover-press 的 scale + 本键的盒阴影静态差提供。 */
+/* v29：这里刻意**不写** :active —— 模板已挂 hover-class="hover-press"，
+   两套反馈会同时生效（0.975 叠加 0.94 = 0.9165），一次按下缩两段。 */
 .mode-btn.disabled {
   opacity: 0.45;
   pointer-events: none;
 }
 .mode-icon {
-  width: 34rpx;
-  height: 34rpx;
+  width: 32rpx;
+  height: 32rpx;
   display: block;
 }
 
@@ -2263,7 +2486,8 @@ onUnmounted(() => {
   padding: 0 6rpx;
   box-sizing: border-box;
 }
-/* 文本域：单行 18+40+18=76rpx（与发送键等高），随内容增高，超 5 行后内部滚动 */
+/* 文本域：单行 18+40+18=76rpx（与发送键等高），随内容增高，超 5 行后内部滚动。
+   透明底 —— 槽本身就是凹的，字段不该再凹一层（层次只有三招，用完就停）。 */
 .text-input {
   display: block;
   width: 100%;
@@ -2274,7 +2498,7 @@ onUnmounted(() => {
   font-size: 29rpx;
   color: $text-1;
   font-weight: $weight-medium;
-  letter-spacing: 0.4rpx;
+  letter-spacing: 0.3rpx;
   background: transparent;
   border: none;
   box-sizing: border-box;
@@ -2292,54 +2516,97 @@ onUnmounted(() => {
 }
 /* 自定义组件宿主节点（<voice-button>）才是 .voice-area 的真正 flex 子项，
    组件内部 .voice-btn 的 flex:1 作用不到宿主上（宿主默认 block、不伸展），
-   导致黑键缩成内容宽的"孤岛"漂在白胶囊中间。让宿主撑满，.voice-btn 再填满宿主。 */
+   导致语音键缩成内容宽的"孤岛"漂在槽里。让宿主撑满，.voice-btn 再填满宿主。 */
 .voice-area voice-button {
   display: block;
   width: 100%;
 }
 
-/* 发送键：凸起的圆键。未激活=白键灰箭头（还不能发），激活=墨材质白箭头。
-   未激活态必须与模式钮同语言（白键），否则在白岛上像一颗坏掉的灰圆 */
+/* 发送键：方形印章（v35 圆角收敛）。
+   未激活 = 空描边（还不能发）→ 激活 = 墨实底白箭头。
+   为什么不做成圆形：圆形已经给了「模式钮」（物理按键语义），
+   发送是一个**动作的确认**，在纸本语言里它该是一枚方章。 */
 .send-btn {
-  width: 76rpx;
-  height: 76rpx;
-  background: linear-gradient(180deg, #FFFFFF 0%, #F2F2F2 100%);
-  border: 1rpx solid rgba(26, 26, 26, 0.10);
-  border-radius: 50%;
+  width: 68rpx;
+  height: 68rpx;
+  margin-bottom: 4rpx;
+  background: transparent;
+  border: 1rpx solid $rule-strong;
+  border-radius: $radius-sm;
   flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: center;
-  box-shadow:
-    inset 0 1rpx 0 rgba(255, 255, 255, 1),
-    0 1rpx 3rpx rgba(26, 26, 26, 0.10),
-    0 4rpx 10rpx rgba(26, 26, 26, 0.07);
-  transition: opacity $motion-fast $ease-out, transform $motion-fast $ease-out,
-              background-image $motion-fast $ease-out, box-shadow $motion-fast $ease-out,
-              border-color $motion-fast $ease-out;
   box-sizing: border-box;
+  transition: opacity $motion-fast $ease-out, transform $motion-fast $ease-out,
+              background-color $motion-fast $ease-out, box-shadow $motion-fast $ease-out,
+              border-color $motion-fast $ease-out;
 }
 .send-icon {
-  width: 36rpx;
-  height: 36rpx;
+  width: 32rpx;
+  height: 32rpx;
   display: block;
 }
+/* 激活：墨实底 + 墨边。这是输入槽里唯一的主行动，也是本页第二个深色实体
+   （第一个是仪表条的进度填充）——
+   深色只给"正在发生的事"，不给"已经说完的话"。 */
 .send-btn.active {
-  /* 输入栏里唯一的主行动：墨材质圆钮（斜向受光，与回答气泡同一种「墨」） */
-  background-image: $ink-gradient;
-  border-color: rgba(0, 0, 0, 0.45);
-  box-shadow: $ink-edge, 0 4rpx 12rpx rgba(26, 26, 26, 0.28);
+  background: $ink;
+  border-color: $ink;
+  box-shadow: 0 2rpx 6rpx rgba(23, 19, 14, 0.20);
 }
-/* v29：删掉 .send-btn.active:active —— 模板已挂 hover-class="hover-press"。
-   两者同时生效时 scale 会叠成 0.92 × 0.975 ≈ 0.897，比模式键还多缩一档，
-   两颗圆键按下去的手感一深一浅。 */
+/* v29：刻意不写 .send-btn.active:active —— 模板已挂 hover-class="hover-press"。
+   两者同时生效时 scale 会叠成 0.92 × 0.975 ≈ 0.897，比模式键还多缩一档。 */
 .send-btn.loading {
-  opacity: 0.55;
+  opacity: 0.5;
 }
 
-/* ===== 语音识别结果 =====
-   不在这里做预览/校对层：识别文本直接进上面的输入框（见 onVoiceResult），
-   本页只保留 composer 那一套输入 + 发送。 */
-
-
+/* ============================================================
+   九、回到底部浮标（v32）
+   ============================================================
+   挂在 .input-area 内、bottom:100% —— 正好贴在输入托盘正上方。
+   为什么不用 position:fixed：本页根节点已改为正常流 + overflow:hidden
+   （见 .exam-page 的说明），fixed 的包含块是视口、不跟随页面转场，
+   会在切换页面的动画里"钉"在原地露出残影。相对 .input-area 定位既跟随转场，
+   又自动避开键盘弹起（托盘整体上移，浮标跟着上移）。
+   形态：白底 + 发丝描边 + 小圆角，不压住文字 —— 对话区 padding-bottom 28rpx。 */
+.back-to-bottom {
+  position: absolute;
+  right: $page-padding;
+  bottom: 100%;
+  margin-bottom: 14rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7rpx;
+  height: 60rpx;
+  padding: 0 20rpx;
+  background: $paper-card;
+  border: 1rpx solid $rule-strong;
+  border-radius: $radius-sm;
+  box-shadow: $shadow-pop;
+  box-sizing: border-box;
+  z-index: 3;
+  /* 出现不位移只淡入：滚动本身已经在动，再叠一个位移动画会读作"页面又抖了一下" */
+  animation: fadeIn $motion-fast $ease-out both;
+  transition: opacity $motion-fast $ease-out, transform $motion-fast $ease-out;
+}
+/* 热区补到 88rpx（44pt）：本体 60rpx 不动，视觉不抢戏。
+   （伪元素属于本节点 → 点它等于点按钮，不会穿过到下面的内容。） */
+.back-to-bottom::after {
+  content: '';
+  position: absolute;
+  top: -14rpx;
+  bottom: -14rpx;
+  left: -12rpx;
+  right: -12rpx;
+}
+.back-to-bottom-icon { width: 22rpx; height: 22rpx; display: block; flex-shrink: 0; }
+.back-to-bottom-text {
+  font-size: 22rpx;
+  font-weight: $weight-semibold;
+  color: $text-2;
+  letter-spacing: 0;
+  line-height: 1;
+}
 </style>

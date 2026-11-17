@@ -31,19 +31,25 @@ const t = (name, ok, detail = '') => results.push({ name, ok, detail })
 
 /* 1. 根节点：不再是 fixed */
 {
-  const r = ruleOf('interview-page')
-  t('根节点不再是 position:fixed（本次修复目标）', r && !/position:fixed/.test(r),
-    r ? r.slice(0, 80) : '未找到 .interview-page')
+  /* v35 基线（第十四批更新）：面试页整页重做后根节点改名 .exam-page，
+     材质从纯白换成 $paper 暖米白（#F9F6F1）+ 纸张纹理。守的事实不变：
+     非 fixed、100vh、纵向 flex、不透明底、overflow:hidden。 */
+  const r = ruleOf('exam-page')
+  t('根节点不再是 position:fixed（v35 类名 .exam-page）', r && !/position:fixed/.test(r),
+    r ? r.slice(0, 80) : '未找到 .exam-page')
   t('根节点用 height:100vh 撑满视口', /height:100vh/.test(r), r.slice(0, 80))
   t('根节点仍是纵向 flex 容器', /display:flex/.test(r) && /flex-direction:column/.test(r), '')
-  t('根节点有白底（防转场透明）', /background:#fff|background:#FFF/i.test(r), '')
+  t('根节点有不透明底（v35 $paper #f9f6f1，防转场透明）',
+    /background:#f9f6f1|background:#fff/i.test(r), '')
   t('根节点 overflow:hidden', /overflow:hidden/.test(r), '')
 }
 
 /* 2. 顶栏：不压缩 */
 {
-  const r = ruleOf('top-bar')
-  t('顶栏 flex-shrink:0（不被压缩）', /flex-shrink:0/.test(r), r.slice(0, 80) || '未找到 .top-bar')
+  /* v35 基线：顶栏改名 .exam-bar（考试仪表条） */
+  const r = ruleOf('exam-bar')
+  t('顶栏 flex-shrink:0（不被压缩；v35 类名 .exam-bar）',
+    /flex-shrink:0/.test(r), r.slice(0, 80) || '未找到 .exam-bar')
 }
 
 /* 3. 对话区：自适应 + 可滚动 */

@@ -20,6 +20,7 @@
          ⚠️ 副标题必须读**原始 stats**，不能读 interviewCount（那是滚动中的动画值），
          否则标题行会跟着数字从 0 一路改十几次。 -->
     <view class="nav">
+      <text class="nav-kicker">DATA OVERVIEW</text>
       <text class="nav-title">数据</text>
       <text class="nav-sub" v-if="navSubText">{{ navSubText }}</text>
     </view>
@@ -82,7 +83,7 @@
         </view>
         <view class="hero-top">
           <text class="hero-label">平均分</text>
-          <view class="hero-grade" :class="{ 'hero-grade-s': isSGrade }">
+          <view class="hero-grade" :class="['hero-grade-g-' + gradeKey, { 'hero-grade-s': isSGrade }]">
             <text class="hero-grade-letter">{{ gradeText }}</text>
           </view>
         </view>
@@ -128,42 +129,52 @@
         <view class="hero-rule-bottom"></view>
       </view>
 
-      <view class="strip anim-in d1">
-        <view class="strip-cell">
-          <text class="strip-num">{{ interviewCount }}</text>
-          <text class="strip-label">面试场次</text>
+      <!-- ===== Bento 指标网格（v35.2 第十六批）=====
+           旧版是四格等分带（和首页数据条一个模子）——这就是「千篇一律」的来源。
+           改成 2×2 bento：统一 gap / 统一圆角，**材质按格交替**
+           （白卡 / 墨面 / 白卡 / 暖纸），连续天数独占墨面瓦片成为全页唯一强调位。
+           参考手法定锚：Apple/Notion 式 bento——尺寸有层级、间距一个 token、
+           圆角一个值、拒绝装饰性空瓦片（每个格都装真实数据）。 -->
+      <view class="bento anim-in d1">
+        <view class="tile">
+          <text class="tile-label">SESSIONS</text>
+          <text class="tile-num">{{ interviewCount }}</text>
+          <text class="tile-name">面试场次</text>
         </view>
-        <view class="strip-cell">
-          <text class="strip-num">{{ questionCount }}</text>
-          <text class="strip-label">答题总数</text>
-        </view>
-        <view class="strip-cell">
-          <view class="strip-num-row">
-            <text class="strip-num">{{ practiceNum }}</text>
-            <text class="strip-unit">{{ practiceInfo.unit }}</text>
+        <view class="tile tile-ink">
+          <view class="tile-flame">
+            <image class="tile-flame-img" :src="ICONS['flame-white']" mode="aspectFit" />
           </view>
-          <text class="strip-label">练习时长</text>
+          <text class="tile-num tile-num-on-ink">{{ streakCount }}</text>
+          <text class="tile-name tile-name-on-ink">连续天数</text>
         </view>
-        <view class="strip-cell">
-          <text class="strip-num">{{ streakCount }}</text>
-          <text class="strip-label">连续天数</text>
+        <view class="tile">
+          <text class="tile-label">ANSWERED</text>
+          <text class="tile-num">{{ questionCount }}</text>
+          <text class="tile-name">答题总数</text>
+        </view>
+        <view class="tile tile-warm">
+          <text class="tile-label">MINUTES</text>
+          <view class="tile-num-row">
+            <text class="tile-num">{{ practiceNum }}</text>
+            <text class="tile-unit">{{ practiceInfo.unit }}</text>
+          </view>
+          <text class="tile-name">练习时长</text>
         </view>
       </view>
     </view>
 
-    <!-- 能力雷达 -->
-    <!-- v24：三个 section 原先无条件渲染，而它们的空态判据都基于 stats 的派生值。
-         冷启动接口往返期间 stats 为 null，于是首屏会同时打出三条「你没数据」——
-         「还没有有效评分」「暂无足够数据」「还没有练习记录」——对一个练了 20 场
-         的用户是事实错误，且整页被撑成 1000rpx 的空态版面后又要整体重排。
-         统一用 v-if="stats" 守住：数据到位后才可能命中各自的空态。 -->
-    <view class="section anim-in d2" v-if="stats">
-      <view class="section-head">
-        <text class="section-index">01</text>
-        <text class="section-title">能力雷达</text>
-        <view class="section-line"></view>
-      </view>
-      <view class="card">
+    <!-- ===== Bento 跨栏瓦片：雷达 / 趋势 / 日历（v35.2 第十六批）=====
+         旧的「01 标题线 + 白卡」三连是全站最千篇一律的节奏；现在收进 bento 网格，
+         每张图卡自带**内联瓦片头**（mono 编号 + 标题 + 英文角标），不再压一条
+         横贯全页的标题线 —— 页面从"三个同构 section"变成"一块有节奏的马赛克"。 -->
+    <view class="bento bento-stack anim-in d2" v-if="stats">
+      <view class="tile tile-span">
+        <view class="tile-head">
+          <text class="section-index">01</text>
+          <text class="section-title">能力雷达</text>
+          <text class="tile-head-en">RADAR</text>
+        </view>
         <!-- 图表为 SVG 渲染（纯网页内容、无原生层），弹窗/遮罩正常覆盖，无穿透 -->
         <score-radar v-if="radarHasData" :scores="radarData" show-value />
         <!-- 一次有效评分都没有时不画空雷达（一圈空网格会让人以为「能力全 0」），
@@ -171,60 +182,40 @@
         <view v-else class="radar-empty">
           <text class="radar-empty-title">还没有有效评分</text>
           <text class="radar-empty-desc">完成一场面试（至少作答一道正式题目）后，这里会生成你的五维能力图</text>
-          <!-- v32：空态补出口。
-               原来只有一句「完成一场面试…」，读完就断在这里 —— 用户认同了文案，
-               却还得自己想「那要去哪做」。空态的标准职责是「说明 + 下一步动作」，
-               只做前一半等于把用户丢在原地。CTA 走全局按钮语言（黑实底）。 -->
           <view class="empty-cta" hover-class="hover-press-strong" @click="goPractice">去练一场</view>
         </view>
-        <!-- 样本量脚注：贴在卡片内、与图表同属一块，读作「图表注释」。
-             原先挂在卡片外右对齐，像一行飘着的孤字（2026-10-08 真机反馈）。 -->
+        <!-- 样本量脚注：贴在瓦片内、与图表同属一块，读作「图表注释」 -->
         <view v-if="radarHasData" class="radar-foot">
           <text class="radar-foot-text">{{ radarSampleText }}</text>
         </view>
       </view>
-    </view>
 
-    <!-- 分数趋势：严格近30天。窗口内没数据时不回退历史，
-          但空态文案必须说清是「没练过」还是「练过但太久」——否则用户看着
-          上面的平均分有值、这里却说「暂无数据」，会以为是 bug。 -->
-    <view class="section anim-in d3" v-if="stats">
-      <view class="section-head">
-        <text class="section-index">02</text>
-        <text class="section-title">分数趋势 · 近30天</text>
-        <view class="section-line"></view>
-      </view>
-      <view class="card">
+      <view class="tile tile-span">
+        <view class="tile-head">
+          <text class="section-index">02</text>
+          <text class="section-title">分数趋势 · 近30天</text>
+          <text class="tile-head-en">TREND</text>
+        </view>
         <!-- 同上：SVG 渲染，无原生层，弹窗开关零影响。
              不传 height → 按实测宽度等比（高度随机型自适应，见 echart.vue 说明），
              小屏不会变窄高条、大屏不会变扁宽条。 -->
         <echart v-if="trendOption" :option="trendOption" />
         <view v-else class="empty">
           <text class="empty-text">{{ trendEmptyText }}</text>
-          <!-- v32：趋势空态同样补出口 —— 文案自己就在说「多完成几次面试」，
-               那就把那个动作直接放在它下面，而不是让用户自己去找入口。 -->
           <view class="empty-cta" hover-class="hover-press-strong" @click="goPractice">去练一场</view>
         </view>
       </view>
-    </view>
 
-    <!-- 练习日历 -->
-    <view class="section anim-in d4" v-if="stats">
-      <view class="section-head">
-        <text class="section-index">03</text>
-        <text class="section-title">练习日历 · {{ heatmapRangeLabel }}</text>
-        <view class="section-line"></view>
-      </view>
-      <view class="card">
+      <view class="tile tile-span">
+        <view class="tile-head">
+          <text class="section-index">03</text>
+          <text class="section-title">练习日历 · {{ heatmapRangeLabel }}</text>
+          <text class="tile-head-en">HEATMAP</text>
+        </view>
         <calendar-heatmap :data="heatmapData" :weeks="12" dark @select-day="openDayDetail" />
-        <!-- v32：空态判据从「有没有热力数据」改成「窗口内有几格有墨」。
-             改之前这里只判 hasHeatmapData（stats.heatmap 非空）——
-             而后端在「近 90 天没有练习」时会**回退成全部历史**（heatmap_range=全部记录）。
-             此时数据非空，但 12 周网格只覆盖最近 82 天，
-             于是所有日期都落在窗口之外：日历是一片空白，
-             而空态文案又因为 hasHeatmapData 为 true 不显示 ——
-             用户看到一张全空的日历 + 标题写着「全部记录」，没有任何解释。
-             现在按窗口内实际有墨的天数判断，并把两种情况分文案说清。 -->
+        <!-- 空态判据从「有没有热力数据」改成「窗口内有几格有墨」（历史注释见 git）：
+             后端在「近 90 天没有练习」时会回退成全部历史，此时所有日期都落在
+             12 周窗口之外 —— 日历一片空白而空态不显示。按窗口内实际有墨天数判断。 -->
         <view v-if="!heatmapVisibleDays" class="empty-sub">
           <text class="empty-sub-text">{{ heatmapEmptyText }}</text>
           <view class="empty-cta" hover-class="hover-press-strong" @click="goPractice">去练一场</view>
@@ -278,6 +269,7 @@ import CalendarHeatmap from '@/components/calendar-heatmap/calendar-heatmap.vue'
 import DayDetailSheet from '@/components/day-detail-sheet/day-detail-sheet.vue'
 import Echart from '@/components/echart/echart.vue'
 import { getLineOption } from '@/utils/charts'
+import { ICONS } from '@/utils/svg-icons'
 import LoginModal from '@/components/login-modal/login-modal.vue'
 
 const userStore = useUserStore()
@@ -570,6 +562,12 @@ const gradeText = computed(() => {
   return 'D'
 })
 const isSGrade = computed(() => avgScore.value !== null && avgScore.value >= 90)
+/* v35：等级 key（小写），供 .hero-grade-g-* 选色。
+   无数据时归到 d（石灰），配合 gradeText 的「—」占位是中性观感。 */
+const gradeKey = computed(() => {
+  const g = gradeText.value
+  return ['S', 'A', 'B', 'C', 'D'].includes(g) ? g.toLowerCase() : 'd'
+})
 
 /* 页头副标题（v32）：读**原始 stats**，不读滚动中的动画值
  * （interviewCount 是从 0 滚上去的，若挂到标题上，标题会被改写十几次）。
@@ -593,7 +591,7 @@ const navSubText = computed(() => {
  *   ① 一场都没做            → 这句文案是对的
  *   ② 做了 N 场但**一场都没拿到有效评分**
  *      （AI 评分全程失败 scoring_degraded=true，或报告压根没生成成功）
- * ② 时用户明明看到旁边写着「11 场次」，却被告���「完成一场面试」——
+ * ② 时用户明明看到旁边写着「11 场次」，却被告知「完成一场面试」——
  *    事实错误，而且会让人以为自己的练习记录丢了（截图里就是这个观感）。
  * 现在按场次区分：做过了就如实说明"做过了但没有评分"，并给出下一步动作。 */
 const avgEmptyReason = computed(() => {
@@ -725,26 +723,37 @@ watch(avgScore, (v) => {
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
-  height: 96rpx;
-  padding: 0 4rpx;
+  padding: 28rpx 0 30rpx;
+  border-bottom: 1rpx solid $rule;
   margin-bottom: 8rpx;
 }
-/* v32：与 history 页同一条配方（44rpx / 800 / -1rpx / $font-display）。
+/* v35：页头 kicker（等宽微型朱砂字），与历史页 .nav-kicker 同一配方。
+   四个 tab 页的页头现在共享同一套「KICKER + 巨标题 + 副文」节奏，
+   切页时标题不再跳档。 */
+.nav-kicker {
+  font-family: $font-mono;
+  font-size: 19rpx;
+  font-weight: $weight-bold;
+  color: $verm;
+  letter-spacing: 2.6rpx;
+  margin-bottom: 12rpx;
+}
+/* v35：与 history 页同一条配方（52rpx / 800 / -1.8rpx / $font-display）。
  * 两页是同级 tab，标题必须同号同位置，否则切页时标题会"跳一下"。 */
 .nav-title {
   font-family: $font-display;
-  font-size: 44rpx;
-  font-weight: 800;
-  color: #1A1A1A;
-  letter-spacing: -1rpx;
-  line-height: 1.15;
+  font-size: 52rpx;
+  font-weight: $weight-heavy;
+  color: $text-1;
+  letter-spacing: -1.8rpx;
+  line-height: 1.1;
 }
-/* 副标题：与 history 的 .nav-sub 同款（22rpx / #888 / 500 / 6rpx 上距） */
+/* 副标题：与 history 的 .nav-sub 同款 */
 .nav-sub {
   font-size: 22rpx;
-  color: #888888;
-  font-weight: 500;
-  margin-top: 6rpx;
+  color: $text-3;
+  font-weight: $weight-medium;
+  margin-top: 12rpx;
   letter-spacing: 0;
 }
 
@@ -790,28 +799,37 @@ watch(avgScore, (v) => {
   font-weight: $weight-semibold;
   letter-spacing: 2rpx;
 }
-/* 段位徽章：白底用描边胶囊（克制）；S 级才实心黑，是整页唯一的「奖励感」高光 */
+/* v35：段位徽章从「描边胶囊 + 灰黑」改为「方形印章 + 等级色」。
+   理由：
+     · 胶囊是移动端通用的"友好"语言；这里表达的是一枚**成绩印章**，
+       方角 + 细描边才像盖上去的章（与首页 hero 印章同源）。
+     · v34 五个等级全是黑/灰，扫一眼分不出 S 和 C —— 等级是核心语义，必须上色。
+   旋转 -6°：真盖章不会绝对水平，这一点点倾斜就是"人盖的"证据。 */
 .hero-grade {
-  padding: 6rpx 22rpx;
-  border-radius: $radius-pill;
-  border: 1rpx solid $border-strong;
-  background: $bg-card;
+  padding: 8rpx 20rpx;
+  border-radius: $radius-xs;
+  border: 2rpx solid currentColor;
   display: flex;
   align-items: center;
   justify-content: center;
+  transform: rotate(-6deg);
 }
 .hero-grade-letter {
-  font-size: 24rpx;
-  font-weight: $weight-heavy;
-  color: $ink;
-  line-height: 1.4;
+  font-family: $font-mono;
+  font-size: 28rpx;
+  font-weight: $weight-black;
+  line-height: 1.2;
+  letter-spacing: -0.5rpx;
 }
-.hero-grade-s {
-  background: $ink;
-  border-color: $ink;
-  /* v23：S 的奖励感已由"实心黑即高光"承担，删掉白底小徽章的违规落影 */
-}
-.hero-grade-s .hero-grade-letter { color: #FFFFFF; }
+/* 五个等级各取印泥色（浅底 + 描边 + 同色字） */
+.hero-grade-g-s { color: $grade-s; background: $grade-s-soft; }
+.hero-grade-g-a { color: $grade-a; background: $grade-a-soft; }
+.hero-grade-g-b { color: $grade-b; background: $grade-b-soft; }
+.hero-grade-g-c { color: $grade-c; background: $grade-c-soft; }
+.hero-grade-g-d { color: $grade-d; background: $grade-d-soft; }
+/* 兼容旧类名 .hero-grade-s（模板里 isSGrade 分支仍在用） */
+.hero-grade-s { color: $grade-s; background: $grade-s-soft; }
+.hero-grade-s .hero-grade-letter { color: $grade-s; }
 
 .hero-num-row {
   display: flex;
@@ -945,77 +963,109 @@ watch(avgScore, (v) => {
   margin-top: 32rpx;
 }
 
-/* 配角带：四个指标平铺，只靠细分隔线分区，不再各自套卡。
-   主角区已是开放式的编辑式排版，配角收进一张轻描边卡，一开一合，层级才立得住。 */
-.strip {
+/* ===== Bento 网格（v35.2 第十六批）=====
+ * 打破「四格等分带 + 三张同构 section 卡」的千篇一律节奏。
+ * bento 手法定锚（Apple/Notion 式）：
+ *   · 一个 gap token（16rpx）贯穿全网格；一个圆角（$radius-lg）贯穿全瓦片
+ *   · 尺寸层级：指标瓦片 1 格，图表瓦片跨 2 格 —— 主角（图）更大，而不是更花
+ *   · 材质节奏：白卡 / 墨面 / 白卡 / 暖纸 交替 —— 靠底色差而不是描边堆砌
+ *   · 每格必装真实数据（拒绝装饰性空瓦片）；墨面瓦片全页唯一 = 强调位 */
+.bento {
   display: flex;
-  align-items: stretch;
-  background: $bg-card;
-  border: 1rpx solid $border-glass;
-  border-radius: $radius-xl;
-  padding: 8rpx 0;
+  flex-wrap: wrap;
+  gap: 16rpx;
+  margin-bottom: 44rpx;
 }
-.strip-cell {
-  flex: 1;
+.tile {
+  width: calc(50% - 8rpx);
+  box-sizing: border-box;
   display: flex;
   flex-direction: column;
-  align-items: center;
-  gap: 10rpx;
-  padding: 16rpx 4rpx;
+  padding: 26rpx 26rpx 24rpx;
+  background: $paper-card;
+  border: 1rpx solid $rule;
+  border-radius: $radius-lg;
+  min-height: 172rpx;
 }
-.strip-cell + .strip-cell {
-  border-left: 1rpx solid $border-glass;
+.tile-span { width: 100%; min-height: 0; }
+.tile-label {
+  @include mono-label;
+  margin-bottom: 16rpx;
 }
-.strip-num-row {
+.tile-num {
+  @include readout(56rpx);
+  font-weight: $weight-black;
+  color: $text-1;
+  letter-spacing: -2rpx;
+}
+.tile-num-row {
   display: flex;
   align-items: baseline;
-  gap: 4rpx;
+  gap: 6rpx;
 }
-.strip-num {
-  font-size: 40rpx;
-  font-weight: $weight-heavy;
-  color: $ink;
-  line-height: 1;
-  font-variant-numeric: tabular-nums;
-  font-family: $font-mono;
-}
-.strip-unit {
-  font-size: 20rpx;
+.tile-unit {
+  font-size: 22rpx;
+  font-weight: $weight-semibold;
   color: $text-3;
-  font-weight: $weight-medium;
 }
-.strip-label {
-  font-size: 20rpx;
-  color: $text-3;
+.tile-name {
+  margin-top: auto;
+  padding-top: 14rpx;
+  font-size: 21rpx;
   font-weight: $weight-medium;
+  color: $text-3;
+  letter-spacing: 0.5rpx;
 }
 
-/* 区块 */
-.section { padding: 0 0 44rpx; }
-/* 分区标题：mono 编号 + 延伸线，与设置/帮助/关于/快速练习页同语言 */
-.section-head {
+/* 墨面瓦片：全页唯一深色格（连续天数）—— 火苗 + 白字读数 */
+.tile-ink {
+  background: $ink-gradient;
+  border-color: transparent;
+  box-shadow: $ink-edge;
+}
+.tile-flame {
+  width: 44rpx;
+  height: 44rpx;
+  border-radius: $radius-sm;
+  background: rgba(255, 255, 255, 0.08);
   display: flex;
   align-items: center;
-  gap: 14rpx;
-  margin-bottom: 20rpx;
+  justify-content: center;
+  margin-bottom: 14rpx;
 }
+.tile-flame-img { width: 26rpx; height: 26rpx; }
+.tile-num-on-ink { color: $on-ink-1; }
+.tile-name-on-ink { color: $on-ink-2; }
+
+/* 暖纸瓦片（练习时长）：票据/存根语义，与白卡靠底色差区分 */
+.tile-warm {
+  background: $paper-warm;
+  border-color: $rule;
+}
+
+/* 跨栏图卡瓦片：内联瓦片头（mono 编号 + 标题 + 英文角标），
+   不再压一条横贯全页的标题线 */
+.tile-head {
+  display: flex;
+  align-items: baseline;
+  gap: 14rpx;
+  margin-bottom: 22rpx;
+}
+.tile-head-en {
+  margin-left: auto;
+  @include mono-label;
+}
+
+/* 区块容器与 .card 已被 bento 瓦片取代（v35.2 第十六批）；
+   .section-index / .section-title 保留 —— 瓦片内联头沿用同一套 mono 语言。
+   ⚠️ 属性必须写进 .section-title 本体：拆成附属规则会被 minifier 分块，
+   产物断言（check_ui_polish_dist 按首条规则匹配）会假红灯。 */
 .section-index {
   @include mono-index;
 }
 .section-title {
   @include sec-heading;
   flex-shrink: 0;
-}
-.section-line {
-  flex: 1;
-  height: 1rpx;
-  background: #EBEBEB;
-}
-.card {
-  background: $bg-card;
-  border: 1rpx solid $border-glass;
-  border-radius: $radius-xl;
-  padding: 28rpx;
 }
 
 /* 练习日历（v27）：全 app 的黑卡已经饱和（首页/报告页/我的页），
@@ -1081,9 +1131,9 @@ watch(avgScore, (v) => {
   margin-bottom: 18rpx;
 }
 .sk-label { width: 96rpx; height: 24rpx; }
-.sk-pill { width: 92rpx; height: 52rpx; border-radius: $radius-pill; }
+.sk-pill { width: 92rpx; height: 52rpx; border-radius: $radius-sm; }
 .sk-hero-num { width: 320rpx; height: 96rpx; border-radius: $radius-sm; margin-bottom: 24rpx; }
-.sk-meter { width: 100%; height: 8rpx; border-radius: $radius-pill; margin-bottom: 32rpx; }
+.sk-meter { width: 100%; height: 8rpx; border-radius: $radius-sm; margin-bottom: 32rpx; }
 
 /* 四格指标带：外壳与真指标带同款（描边卡 + 内部分隔线由格子自身承担） */
 .sk-strip {

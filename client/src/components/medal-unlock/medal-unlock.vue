@@ -175,7 +175,7 @@ onUnmounted(() => clearTimeout(showTimer))
   width: 200rpx;
   height: 200rpx;
   border-radius: 50%;
-  background: linear-gradient(180deg, #333333 0%, #161616 100%);
+  background: linear-gradient(180deg, #2A251E 0%, #100D09 100%);
   box-shadow:
     inset 0 0 0 1rpx rgba(255, 255, 255, 0.14),
     inset 0 3rpx 0 rgba(255, 255, 255, 0.32),

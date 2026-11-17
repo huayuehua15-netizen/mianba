@@ -1,6 +1,6 @@
 <template>
   <view class="page" :style="pageStyle">
-    <!-- 导航栏：改用全局 .pg-nav（v32 跨页一致性收口，样式在 App.vue） -->
+    <!-- 导航栏：全局 .pg-nav（样式在 App.vue） -->
     <view class="pg-nav" :style="navBarStyle">
       <view class="pg-nav-side pg-nav-left">
         <view
@@ -27,50 +27,61 @@
     </view>
 
     <view class="content">
-      <!-- 品牌区：出版物封面式 —— 深色卡 + 居中徽标 + 大字号 + 溢出同心圆，
-           与「我的」页的深色锚点呼应，让关于页有自己的视觉记忆点 -->
+      <!-- 眉标：等宽英文小字，与首页 AI MOCK INTERVIEW / 历史页 INTERVIEW LOG
+           / 报告页 SCORE REPORT 同一套跨页语言。 -->
+      <text class="pg-kicker">ABOUT</text>
+
+      <!-- 品牌块：墨色面板（$ink-gradient + 双内亮边 + 接地投影三件套）。
+           全页唯一深色实体 —— 关于页的视觉锚点，其余内容全部落在纸面上。
+           溢出同心圆保留（与首页 hero 同一装饰语言），是纸上的压印。 -->
       <view class="brand">
         <view class="brand-ring r1"></view>
         <view class="brand-ring r2"></view>
         <image class="brand-logo" src="/static/ip_mianba_smile.png" mode="aspectFit" />
         <text class="brand-name">我的面试小屋</text>
         <text class="brand-slogan">AI 驱动的实时面试模拟</text>
-        <view class="brand-version">
-          <text class="version-text">v1.0.0</text>
-          <text class="version-tag" v-if="userStore.isLoggedIn">已登录</text>
+        <view class="brand-foot">
+          <text class="brand-ver">v1.0.0</text>
+          <view class="brand-seal" v-if="userStore.isLoggedIn">
+            <text class="brand-seal-text">已登录</text>
+          </view>
         </view>
       </view>
 
-      <!-- 介绍卡 -->
-      <view class="about-card">
-        <view class="about-head">
-          <text class="about-index">01</text>
-          <text class="about-title">我们是谁</text>
-        </view>
+      <!-- 长文区：与隐私政策 / 用户协议共用同一套「册子」排版 ——
+           朱砂等宽序号 → 大字标题 → 放松行高的正文。不上卡片：
+           一页小册子不该是两张白卡。 -->
+      <view class="about-section">
+        <text class="doc-num">01</text>
+        <text class="about-title">我们是谁</text>
         <text class="about-text">
           「我的面试小屋」是一款基于大语言模型的实时对话式 AI 面试模拟小程序。从岗位选取、模拟作答到五维评分报告，全流程由 AI 驱动，帮你随时随地进行面试练习，找到表达短板。
         </text>
       </view>
 
-      <!-- 评分维度 -->
-      <view class="about-card">
-        <view class="about-head">
-          <text class="about-index">02</text>
-          <text class="about-title">评分维度</text>
-        </view>
+      <view class="about-section">
+        <text class="doc-num">02</text>
+        <text class="about-title">评分维度</text>
+        <text class="about-text">总分由五个维度加权得出，权重越高，对最终分数的影响越大。</text>
+
+        <!-- 维度刻度：名称 + 轨道 + 等宽占比。
+             轨道用 $paper-sunken 凹槽、填充用墨 —— 靠**长度**表达高低，
+             圆点只是刻度起点（色值由数据内联给出，保留原语义）。 -->
         <view class="dim-list">
           <view v-for="(d, idx) in dimensions" :key="idx" class="dim-row">
-            <text class="dim-dot" :style="{ background: d.color }"></text>
-            <text class="dim-name">{{ d.name }}</text>
-            <view class="dim-bar">
+            <view class="dim-head">
+              <text class="dim-dot" :style="{ background: d.color }"></text>
+              <text class="dim-name">{{ d.name }}</text>
+              <text class="dim-weight">{{ d.weight }}%</text>
+            </view>
+            <view class="dim-track">
               <view class="dim-bar-fill" :style="{ width: d.weight + '%' }"></view>
             </view>
-            <text class="dim-weight">{{ d.weight }}%</text>
           </view>
         </view>
       </view>
 
-      <!-- 版权 -->
+      <!-- 页脚：发丝线之上的一段版权小字，册子的版权页 -->
       <view class="footer-info">
         <text class="footer-text">@2026 我的面试小屋 · 微信小程序开发大赛作品</text>
         <text class="footer-text">本应用为 AI 学习辅助工具</text>
@@ -92,13 +103,15 @@ const dimensions = [
      对比度只有 **1.10:1**，16rpx 的圆点**肉眼完全看不见**：
      5 行「评分维度」里只有 4 行有视觉标记，第 5 行（结构完整性）看起来像漏渲染。
      整套色阶是「权重越高颜色越深」的有意设计，但最浅一档不能浅到与底色同色。
-     改为 #DCDCDC（$border-strong 刻度，1.43:1）—— 仍是全组最浅、仍读作"最轻的维度"，
-     但已经能看见。四档之间的明度差（1.43 / 1.67 / 3.54 / 9.4 / 16.7）依然单调递增。 */
-  { name: '表达逻辑', weight: 25, color: '#1A1A1A' },
-  { name: '专业深度', weight: 30, color: '#3D3D3D' },
-  { name: '应变能力', weight: 20, color: '#888888' },
-  { name: '语言流畅度', weight: 15, color: '#C8C8C8' },
-  { name: '结构完整性', weight: 10, color: '#DCDCDC' }
+     改为 $rule-strong 刻度（1.43:1）—— 仍是全组最浅、仍读作"最轻的维度"，
+     但已经能看见。四档之间的明度差依然单调递增。
+     v35 第十四批：整套从中性灰换成暖墨阶（$ink / $ink-soft / $mauve / $ash / $rule-strong），
+     中性灰在暖米白纸面上会读作"脏"，暖墨阶才与纸是一个色系。 */
+  { name: '表达逻辑', weight: 25, color: '#17130E' },
+  { name: '专业深度', weight: 30, color: '#4A443C' },
+  { name: '应变能力', weight: 20, color: '#877D71' },
+  { name: '语言流畅度', weight: 15, color: '#C2B8AC' },
+  { name: '结构完整性', weight: 10, color: '#D2C8B8' }
 ]
 
 const goBack = () => {
@@ -152,131 +165,226 @@ const pageStyle = computed(() => ({
 </script>
 
 <style lang="scss" scoped>
+/* ============================================================================
+ * 关于 · 一本小册子（v34）
+ * ============================================================================
+ * 版面意图：这一页讲"我们是谁、分数怎么算"，本质是一篇短文 + 一张规格表。
+ *   · 等宽眉标 ABOUT 起头，与其余三篇长文页同语言
+ *   · 品牌块是全页唯一的墨色实体（深色例外的标准三件套）
+ *   · 正文区去卡片，改用「朱砂序号 → 标题 → 放松行高正文」的册子排版
+ *   · 评分维度做成**规格表**：名称 + 占比一行，行下一条细刻度表达权重长度
+ * ========================================================================== */
 .page {
   min-height: 100vh;
-  background: $bg-page;
+  background: $paper;
+  /* v35 纸张纹理（与首页同配方）：极淡斜向条纹，把纯色底"做旧"一点 */
+  background-image: repeating-linear-gradient(
+    92deg,
+    rgba(23, 19, 14, 0.014) 0rpx,
+    rgba(23, 19, 14, 0.014) 1rpx,
+    transparent 1rpx,
+    transparent 4rpx
+  );
   padding: 0 $page-padding calc(#{$safe-bottom-gap} + env(safe-area-inset-bottom));
   box-sizing: border-box;
 }
-.page::before { display: none; }
 
-/* 导航栏样式已收敛到 App.vue 的 .pg-nav（v32）—— 本页不再重复定义 */
-
-/* v32：底部留白只在 .page 上给一次（$safe-bottom-gap + env()），
-   .content 不再叠一层 48rpx —— 原先两处相加实际是 160rpx。 */
+/* v32：底部留白只在 .page 上给一次，.content 不再叠一层 */
 .content { padding: $sp-1 0 0; }
 
-/* 品牌区：深色封面卡。满底圆角 + 受光内亮边 + 落影，与「我的」页 Hero 同材质。
-   这里是关于页唯一的深色块，徽标与名字落在其上，第一眼就是品牌。 */
+/* ===== 眉标 =====
+ * 等宽全大写 + 大字距 + 朱砂：本设计系统"这是哪一册"的标记。 */
+.pg-kicker {
+  display: block;
+  font-family: $font-mono;
+  font-size: 19rpx;
+  font-weight: $weight-bold;
+  color: $verm;
+  letter-spacing: 2.8rpx;
+  padding: $sp-2 0 $sp-3;
+}
+
+/* ===== 品牌块（墨色面板）=====
+ * 材质：$ink-gradient（158° 三段暖黑）+ $ink-edge（双内亮边）+ $ink-shadow（接地投影）。
+ * 这是全站深色实体的唯一配方，与首页 hero / 报告页总分卡同源。 */
 .brand {
   position: relative;
   overflow: hidden;
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: 56rpx 32rpx $sp-6;
-  margin-bottom: $sp-4;
+  padding: 52rpx 32rpx $sp-6;
+  margin-bottom: $sp-7;
   border-radius: $radius-xl;
-  background: linear-gradient(180deg, #333333 0%, #161616 100%);
-  box-shadow:
-    inset 0 0 0 1rpx rgba(255, 255, 255, 0.13),
-    inset 0 2rpx 0 rgba(255, 255, 255, 0.30),
-    0 16rpx 40rpx rgba(26, 26, 26, 0.26);
+  background: $ink-gradient;
+  box-shadow: $ink-edge, $ink-shadow;
 }
-/* 溢出的同心圆：被 overflow 裁切，给纯色底加空间纵深 */
+/* 溢出同心圆：被 overflow 裁切，给纯色底加空间纵深（与首页 hero 同装饰） */
 .brand-ring {
   position: absolute;
   border-radius: 50%;
-  border: 1rpx solid rgba(255, 255, 255, 0.10);
+  border: 1rpx solid $on-ink-line;
   pointer-events: none;
-}
-.brand-ring.r1 { width: 480rpx; height: 480rpx; left: -180rpx; top: -220rpx; }
-.brand-ring.r2 { width: 680rpx; height: 680rpx; right: -280rpx; bottom: -380rpx; border-color: rgba(255, 255, 255, 0.05); }
-.brand-logo {
-  width: 180rpx;
-  height: 180rpx;
-  margin-bottom: 28rpx;
-  position: relative;
   z-index: 1;
 }
+.brand-ring.r1 { width: 460rpx; height: 460rpx; left: -170rpx; top: -210rpx; }
+.brand-ring.r2 { width: 660rpx; height: 660rpx; right: -270rpx; bottom: -370rpx; border-color: rgba(255, 255, 255, 0.05); }
+
+.brand-logo {
+  width: 168rpx;
+  height: 168rpx;
+  margin-bottom: 26rpx;
+  position: relative;
+  z-index: 2;
+}
 .brand-name {
+  font-family: $font-display;
   font-size: $font-3xl;
   font-weight: $weight-black;
-  color: #FFFFFF;
+  color: $on-ink-1;
   letter-spacing: -2rpx;
   line-height: 1.1;
   position: relative;
-  z-index: 1;
+  z-index: 2;
 }
-.brand-slogan { font-size: $font-sm; color: rgba(255, 255, 255, 0.55); margin-top: 14rpx; position: relative; z-index: 1; }
-.brand-version { display: flex; align-items: center; gap: 12rpx; margin-top: 26rpx; position: relative; z-index: 1; }
-.version-text { font-size: 22rpx; color: rgba(255, 255, 255, 0.5); }
-.version-tag {
-  font-size: 22rpx;
-  color: $text-1;
-  background: #FFFFFF;
-  padding: 4rpx 14rpx;
-  border-radius: $radius-pill;
+.brand-slogan {
+  font-size: $font-sm;
+  color: $on-ink-2;
+  margin-top: 14rpx;
+  letter-spacing: 0.2rpx;
+  position: relative;
+  z-index: 2;
+}
+.brand-foot {
+  display: flex;
+  align-items: center;
+  gap: 14rpx;
+  margin-top: 26rpx;
+  position: relative;
+  z-index: 2;
+}
+/* 版本号：等宽读数（"v1.0.0" 是数字，必须 tabular-nums） */
+.brand-ver {
+  font-family: $font-mono;
+  font-size: 21rpx;
+  font-weight: $weight-regular;
+  color: $on-ink-3;
+  letter-spacing: 0.6rpx;
+  font-variant-numeric: tabular-nums;
+}
+/* 已登录：墨面上的"小印章"——细描边小方标，不是白胶囊。
+   白胶囊在墨底上是 iOS 系统标签，纸本要的是压印。 */
+.brand-seal {
+  padding: 5rpx 12rpx;
+  border-radius: $radius-xs;
+  border: 1rpx solid rgba(255, 255, 255, 0.28);
+}
+.brand-seal-text {
+  font-size: 19rpx;
   font-weight: $weight-semibold;
+  color: $on-ink-1;
+  letter-spacing: 0.8rpx;
 }
 
-/* 内容卡 */
-.about-card {
-  background: $bg-card;
-  border: 1rpx solid $border-glass;
-  border-radius: $radius-xl;
-  padding: 32rpx;
-  margin-bottom: 20rpx;
+/* ===== 正文分节：与隐私 / 协议页同一套 .doc-* 语言 =====
+ * 序号（.doc-num，全局已定义）+ 标题 + 正文。
+ * 节与节之间只用 64rpx 留白分隔，不加线 —— 册子靠留白断章。 */
+.about-section {
+  margin-bottom: $sp-7;
 }
-/* 卡片标题：mono 编号 + 标题，与设置页/帮助页的眉标同语言 */
-.about-head {
-  display: flex;
-  align-items: baseline;
-  gap: 14rpx;
-  margin-bottom: 18rpx;
-}
-.about-index {
-  @include mono-index;
-}
+.about-section:last-of-type { margin-bottom: $sp-6; }
+
 .about-title {
-  font-size: $font-lg;
+  display: block;
+  margin-top: 8rpx;
+  font-family: $font-display;
+  font-size: 40rpx;
   font-weight: $weight-heavy;
   color: $text-1;
+  line-height: 1.24;
   letter-spacing: -1rpx;
-  line-height: 1.2;
 }
-/* v32：行高 1.75 改走 $reading-line（原为字面量 1.75，值不变），
-   与隐私政策/用户协议页的长文共用同一个令牌 —— 这三页是用户唯一
-   会连续读大段文字的页面，行高必须一处改、三页同时生效。 */
+/* 正文：$reading-line(1.78) 与法务页同档；颜色退到 $text-2。
+   ⚠️ 中文一律无衬线（宋体在小程序端回退 SimSun 会发脏）。 */
 .about-text {
+  display: block;
+  margin-top: $sp-3;
   font-size: $font-md;
-  color: $text-1;
+  color: $text-2;
   line-height: $reading-line;
 }
 
-/* 评分维度：圆点 + 条形 + 数字，把权重从「干列表」变成「数据图」 */
-.dim-list { margin-top: 4rpx; }
-.dim-row { display: flex; align-items: center; padding: $sp-2 0; }
-.dim-dot { width: 16rpx; height: 16rpx; border-radius: 50%; margin-right: $sp-2; flex-shrink: 0; }
-.dim-name { font-size: $font-md; color: $text-1; width: 144rpx; flex-shrink: 0; }
-.dim-bar {
+/* ===== 评分维度：规格表 =====
+ * 每项两行：上行「刻度点 + 名称 …… 占比」，下行一条 6rpx 凹槽刻度。
+ * 为什么不用横向进度条排一行：五个名字长度不一（最长 5 字），
+ * 横排时轨道起点参差、读数对不齐；改成上下结构后，
+ * 所有轨道同起同止，5 条刻度横向可比 —— 这张表才读得像尺子。 */
+.dim-list {
+  margin-top: $sp-5;
+  border-top: 1rpx solid $rule;
+}
+.dim-row {
+  padding: $sp-3 0;
+  border-bottom: 1rpx solid $rule;
+}
+.dim-head {
+  display: flex;
+  align-items: center;
+  margin-bottom: 14rpx;
+}
+/* 刻度点：极小方点（8rpx），是"这一档的位置标记"，不是装饰 */
+.dim-dot {
+  width: 10rpx;
+  height: 10rpx;
+  border-radius: $radius-xs;
+  margin-right: 14rpx;
+  flex-shrink: 0;
+}
+.dim-name {
   flex: 1;
-  height: 8rpx;
-  border-radius: $radius-pill;
-  background: $hint;
+  min-width: 0;
+  font-size: $font-md;
+  font-weight: $weight-semibold;
+  color: $text-1;
+  letter-spacing: -0.2rpx;
+}
+/* 占比：等宽读数（百分数是"仪器读数"，必须 tabular-nums） */
+.dim-weight {
+  @include readout(26rpx);
+  font-weight: $weight-bold;
+  color: $text-2;
+  flex-shrink: 0;
+  margin-left: $sp-3;
+}
+/* 刻度轨：凹槽底 + 压印 + 墨色填充，靠长度表达权重 */
+.dim-track {
+  height: 6rpx;
+  border-radius: 3rpx;
+  background: $paper-sunken;
+  box-shadow: $emboss-1;
   overflow: hidden;
-  margin: 0 20rpx;
 }
 .dim-bar-fill {
   height: 100%;
-  border-radius: $radius-pill;
+  border-radius: 3rpx;
   background: $ink;
   transition: width 0.8s $ease-smooth;
 }
-.dim-weight { font-size: 26rpx; color: $text-3; font-variant-numeric: tabular-nums; font-weight: $weight-semibold; width: 64rpx; text-align: right; }
 
-/* 页脚 */
-.footer-info { display: flex; flex-direction: column; align-items: center; padding: $sp-5 0 $sp-2; }
-.footer-text { font-size: $font-xs; color: $text-4; line-height: 2; }
-
+/* ===== 页脚 =====
+ * 一条发丝线之上的版权小字，像册子末页的版权页脚注。 */
+.footer-info {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8rpx;
+  padding-top: $sp-5;
+  border-top: 1rpx solid $rule;
+}
+.footer-text {
+  font-size: $font-xs;
+  color: $text-4;
+  line-height: 1.9;
+  letter-spacing: 0.2rpx;
+}
 </style>

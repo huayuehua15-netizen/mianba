@@ -706,7 +706,7 @@ const onScroll = (e) => {
   pointer-events: auto;
 }
 
-/* 关闭钮：右上角圆形填充钮（#F5F5F5 圆面 + 按压缩放） */
+/* 关闭钮：右上角圆形填充钮（#F2EEE7 圆面 + 按压缩放） */
 .dds-close {
   position: absolute;
   top: 10rpx;
@@ -731,8 +731,8 @@ const onScroll = (e) => {
 .dds-close-press { opacity: $press-opacity; }
 .dds-close-press .dds-close-btn { transform: scale($press-scale); }
 /* v28：原为文字字符 ✕（font-size 22rpx + color $mauve），换成 close 图标。
-   ⚠️ 图标色必须与按钮底色匹配：按钮底是 $bg-fill（浅灰 #F5F5F5），
-   故用墨色 close（#1A1A1A）—— 若误用 close-white 会在浅底上"隐身"。
+   ⚠️ 图标色必须与按钮底色匹配：按钮底是 $bg-fill（浅灰 $paper-sunken），
+   故用墨色 close（$ink）—— 若误用 close-white 会在浅底上"隐身"。
    尺寸 20rpx ≈ 原字符墨迹大小（字符 ✕ 在 22rpx 下墨迹约 15rpx，图标含留白故略放大）。 */
 .dds-close-icon {
   width: 20rpx;
@@ -974,7 +974,7 @@ const onScroll = (e) => {
   height: 16rpx;
   margin-top: -8rpx;
   border-radius: 1rpx;
-  background: #DCDCDC;
+  background: $rule-strong;
   animation: ddsFadeUp 0.3s 0.5s $ease-out backwards;
 }
 .dds-tl-node {
@@ -1053,7 +1053,7 @@ const onScroll = (e) => {
   transform: translateX(-50%);
   font-family: $font-mono;
   font-size: 18rpx;
-  /* $ash(#C8C8C8) 在白底仅 1.67:1，几乎不可读；提到 $text-3(#888) 3.54:1。
+  /* $ash(#C4BAAE) 在白底仅 1.67:1，几乎不可读；提到 $text-3(#888) 3.54:1。
      刻度是「读数」不是装饰，必须可辨认。 */
   color: $mauve;
   line-height: 1;
@@ -1178,7 +1178,7 @@ const onScroll = (e) => {
   from { opacity: 0; transform: translateY(14rpx); }
   to { opacity: 1; transform: none; }
 }
-/* 按压反馈：整行垫一层 #FAFAFA 圆角底（0.16s 同速进出），
+/* 按压反馈：整行垫一层 #F2EEE7 圆角底（0.16s 同速进出），
    比缩放更「列表项」；只给可点的行 —— 不可点的行不承诺交互，
    也不该有「按下去了」的错觉。
    v31：原先是 `.dds-row-link:active, .dds-row-press { ... }` 逗号组合，
@@ -1270,7 +1270,7 @@ const onScroll = (e) => {
 }
 
 /* ===== 票脚：一行票号，落在全幅承托带上 =====
- * #FAFAFA 浅灰带 + 发丝上缘，把「印刷物到此为止」收得稳稳的；
+ * #F2EEE7 浅灰带 + 发丝上缘，把「印刷物到此为止」收得稳稳的；
  * 负 margin 出血贴到卡缘，圆角由 body 裁切。
  * 两侧发丝线与明细栏头的「小标 + 延伸线」首尾呼应，是落款不是装饰。 */
 .dds-foot {

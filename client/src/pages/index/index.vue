@@ -3,21 +3,33 @@
     <!-- 状态栏占位 -->
     <view class="status-bar" :style="{ height: statusBar + 'px' }"></view>
 
-    <!-- 问候头部：右侧为胶囊让位（paddingRight = 胶囊宽度 + 边距） -->
+    <!-- ===== 页头：微型仪器顶部 =====
+         编辑式排版：问候语用巨字（承重），名字降为次级（不抢），
+         右侧是「连续天数」的仪表读数而不是一句话——把状态变成读数。 -->
     <view class="header anim-in" :style="{ paddingRight: capsuleGap + 'px' }">
       <view class="user-info" hover-class="hover-press" @click="onUserInfoTap">
-        <image class="avatar" :src="userStore.userInfo?.avatar_url || '/static/default-avatar.png'" mode="aspectFill" @error="onAvatarError" />
+        <view class="avatar-wrap">
+          <image
+            class="avatar"
+            :src="userStore.userInfo?.avatar_url || '/static/default-avatar.png'"
+            mode="aspectFill"
+            @error="onAvatarError"
+          />
+        </view>
         <view class="user-detail">
           <view class="greeting-row">
-            <text class="greeting">{{ greeting }}，</text>
+            <text class="greeting">{{ greeting }}</text>
+          </view>
+          <view class="name-row">
             <text class="username">{{ userStore.userInfo?.nickname || '同学' }}</text>
+            <!-- 连续天数：等宽读数 + 朱砂火苗，只在有数据时出现 -->
+            <view class="streak-chip" v-if="userStore.isLoggedIn && userStore.stats?.streak_days">
+              <image class="streak-icon" :src="ICONS.flame" mode="aspectFit" />
+              <text class="streak-num">{{ userStore.stats.streak_days }}</text>
+              <text class="streak-unit">天</text>
+            </view>
+            <text class="streak-hint" v-else-if="!userStore.isLoggedIn">未登录</text>
           </view>
-          <view class="streak-row" v-if="userStore.isLoggedIn">
-            <image class="streak-icon" :src="ICONS.flame" mode="aspectFit" v-if="userStore.stats?.streak_days" />
-            <text class="streak" v-if="userStore.stats?.streak_days">已连续练习 {{ userStore.stats.streak_days }} 天</text>
-            <text class="streak muted" v-else>今天也来练习一题吧</text>
-          </view>
-          <view class="streak muted" v-else>登录后同步面试记录与评分报告</view>
         </view>
       </view>
       <view class="header-settings" hover-class="hover-press" @click="goSettings">
@@ -25,23 +37,58 @@
       </view>
     </view>
 
-    <!-- HERO：全页视觉锚点。
-         黑材质大卡（与统计页/我的页同源的语言）+ 右上声波呼吸 + 右下溢出的同心圆，
-         让「开始面试」成为整页唯一的主角，而不是又一个扁平按钮。 -->
-    <view class="hero anim-in d1" hover-class="hero-press" @click="goToConfig">
-      <!-- 胶片颗粒层：把 CSS 渐变的"塑料感"变成有呼吸的材质（不拦截点击） -->
+    <!-- ===== HERO：评估单存根（Assessment Stub）=====
+         立意升级（v35）：v34 的 hero 是一张「黑色的卡片」——好看，但和所有
+         App 的深色 banner 长得一样。v35 把它做成**一张被撕下来的评估单存根**：
+
+           · 右侧是**朱砂等级印章**，旋转 -8°，压在纸边（本设计系统的签名元素）
+           · 底部是**撕裂/齿孔撕线**，暗示"这是从一张更大的表上撕下来的"
+           · 巨号读数（平均分）与微型等宽标签同屏，制造印刷品的比例张力
+           · 无数据时不是空着——显示"待填写"的虚线框，语义精确
+
+         材质仍是暖墨渐变 + 颗粒 + 扫描光（与报告页总分卡同源）。 -->
+
+    <!-- 有数据：成绩存根 -->
+    <view class="hero anim-in d1" hover-class="hero-press" @click="goToConfig" v-if="avgScore !== null">
       <image class="hero-grain" src="/static/grain.png" mode="aspectFill" :style="{ opacity: grainOpacity }" />
-      <!-- 扫描光：斜向白色光带缓慢巡游，是"高级黑"的标志性细节 -->
       <view class="hero-sheen"></view>
-      <!-- 溢出卡片的同心圆：被 overflow 裁掉一半，是"溢出几何"式的装饰 -->
+      <!-- 等级色环境光晕：印泥渗色（随等级变色，≤15% 透明度） -->
+      <view class="hero-glow" :style="{ background: heroGlow }"></view>
       <view class="hero-ring r1"></view>
       <view class="hero-ring r2"></view>
 
+      <!-- 等级印章：旋转压在右上，朱砂描边 + 等级色 -->
+      <view class="seal" :class="'seal-' + gradeText.toLowerCase()">
+        <text class="seal-letter">{{ gradeText }}</text>
+        <text class="seal-cap">GRADE</text>
+      </view>
+
       <view class="hero-inner">
-        <view class="hero-top">
-          <text class="hero-eyebrow">AI 模拟面试</text>
-          <!-- 声波：音量曲线（中间高两边低）+ 错峰呼吸，是语音面试产品最贴切的视觉隐喻。
-               delay / height 在 script 里预算好，不写在模板里（WXML 表达式能力有限） -->
+        <text class="hero-eyebrow">CURRENT LEVEL · 当前段位</text>
+
+        <!-- 巨号读数 + 单位 -->
+        <view class="hero-readout">
+          <text class="hero-num">{{ avgCountUp }}</text>
+          <text class="hero-unit">分</text>
+        </view>
+
+        <!-- 距下一级：细进度轨 + 等宽提示（C/D 级时"差距"转朱砂提亮） -->
+        <view class="hero-gap">
+          <view class="hero-gap-track">
+            <view class="hero-gap-fill" :style="{ width: meterPct, background: gradeInkLit }"></view>
+          </view>
+          <text class="hero-gap-text" :class="{ warn: gapWarn }">{{ gradeTip }}</text>
+        </view>
+
+        <!-- 存根底栏：撕线 + CTA -->
+        <view class="hero-foot">
+          <view class="hero-cta">
+            <image class="hero-cta-icon" :src="ICONS.mic" mode="aspectFit" />
+            <text class="hero-cta-text">再练一场</text>
+            <view class="hero-cta-arrow">
+              <image class="hero-cta-arrow-icon" :src="ICONS['arrow-up']" mode="aspectFit" />
+            </view>
+          </view>
           <view class="hero-wave">
             <view
               v-for="bar in waveBars"
@@ -51,100 +98,119 @@
             ></view>
           </view>
         </view>
+      </view>
+
+      <!-- 齿孔撕线：存根被撕下来的物理证据 -->
+      <view class="hero-perf"></view>
+    </view>
+
+    <!-- 无数据：待填写的空白评估单 -->
+    <view class="hero hero-blank anim-in d1" hover-class="hero-press" @click="goToConfig" v-else>
+      <image class="hero-grain" src="/static/grain.png" mode="aspectFill" :style="{ opacity: grainOpacity }" />
+      <view class="hero-sheen"></view>
+      <view class="hero-ring r1"></view>
+      <view class="hero-ring r2"></view>
+
+      <view class="hero-inner">
+        <text class="hero-eyebrow">ASSESSMENT SHEET · 评估单</text>
+
+        <!-- 虚线"待填写"框：空态即语义，不是留白 -->
+        <view class="blank-slot">
+          <text class="blank-dash">— — —</text>
+          <text class="blank-label">还没有成绩</text>
+        </view>
 
         <view class="hero-title">
-          <!-- 编辑式排版：小字轻量衬 + 巨字重量主角，负字距收紧才显精致 -->
           <text class="hero-title-line sub">开始一场</text>
           <text class="hero-title-line main">模拟面试</text>
         </view>
         <view class="hero-rule"></view>
-        <text class="hero-sub">AI 面试官实时追问 · 语音/文字作答 · 五维评分报告</text>
+        <text class="hero-sub">实时追问 · 语音/文字作答 · 五维评分报告</text>
 
-        <!-- v32：撤掉这一层的 hover-class。
-             整张 hero 卡才是点击目标（@click 在父级），而小程序里**触摸子节点会连带
-             触发父节点的 hover-class**。于是原写法会同时跑两套按压：父级 hero-press
-             （0.85/0.985）叠加子级 hover-press-strong（0.85/0.985）≈ 0.72/0.97，
-             按一下"缩两格"，且两层的时长不同（0.24s / 0.24s 但各自 transition 源不同）。
-             箭头右探的反馈改由父级的 .hero-press 驱动（见 style 里的
-             `.hero-press .hero-cta-arrow`），一次按压只有一个方向、一个幅度。 -->
-        <view class="hero-cta">
-          <image class="hero-cta-icon" :src="ICONS.mic" mode="aspectFit" />
-          <text class="hero-cta-text">立即开始</text>
-          <view class="hero-cta-arrow">
-            <image class="hero-cta-arrow-icon" :src="ICONS['arrow-up']" mode="aspectFit" />
+        <view class="hero-foot">
+          <view class="hero-cta">
+            <image class="hero-cta-icon" :src="ICONS.mic" mode="aspectFit" />
+            <text class="hero-cta-text">立即开始</text>
+            <view class="hero-cta-arrow">
+              <image class="hero-cta-arrow-icon" :src="ICONS['arrow-up']" mode="aspectFit" />
+            </view>
+          </view>
+          <view class="hero-wave">
+            <view
+              v-for="bar in waveBars"
+              :key="bar.i"
+              class="wave-bar"
+              :style="{ height: bar.h + 'rpx', animationDelay: bar.delay }"
+            ></view>
           </view>
         </view>
       </view>
+
+      <view class="hero-perf"></view>
     </view>
 
-    <!-- 数据区：左右分栏，拒绝四格横排的平庸。
-         左侧平均分做绝对主角（巨数字 + 段位徽章 + 仪表刻度条，把死数字变成方向感），
-         右侧三个配角指标竖排，靠一条竖细线与主角分区。段位口径与统计页一致。 -->
-    <view class="metrics anim-in d2">
-      <view class="metrics-main">
-        <view class="metrics-main-head">
-          <text class="metric-label">平均分</text>
-          <view class="grade-badge" v-if="gradeText">
-            <text class="grade-badge-text">{{ gradeText }}</text>
+    <!-- ===== 数据马赛克（v35.3 第十八批）：首页骨架第一次真正分栏 =====
+         旧版是「读数带 / 快练条」两条全宽横行纵叠 —— 首页骨架与其它页一个模子，
+         这就是"布局一点没改"的根源。现在左右分栏拼版：
+           · 左列 = 数据列：场次主格（SESSIONS 眉标 + 巨号读数）+ 答题/时长双联行
+           · 右列 = 一张全高**墨面「快速练习」大瓦**（zap + 玩法说明 + 立即开练）
+         布局层级从「行的堆叠」变成「块的拼版」，全宽行只剩有真实状态语义的
+         （进行中 resume / 区块 section）。 -->
+    <view class="mosaic anim-in d2">
+      <view class="mosaic-data">
+        <view class="tile-data">
+          <text class="tile-en">SESSIONS</text>
+          <text class="tile-num">{{ userStore.stats?.total_interviews || 0 }}</text>
+          <text class="tile-label">累计场次</text>
+        </view>
+        <view class="tile-pair">
+          <view class="tile-mini">
+            <text class="tile-mini-num">{{ userStore.stats?.total_questions_answered || 0 }}</text>
+            <text class="tile-mini-label">答题总数</text>
+          </view>
+          <view class="tile-mini-div"></view>
+          <view class="tile-mini">
+            <view class="tile-mini-num-row">
+              <text class="tile-mini-num">{{ practiceDuration.value }}</text>
+              <text class="tile-mini-unit">{{ practiceDuration.unit }}</text>
+            </view>
+            <text class="tile-mini-label">练习时长</text>
           </view>
         </view>
-        <view class="metric-hero-row">
-          <text class="metric-hero-num">{{ avgCountUp }}</text>
-          <text class="metric-hero-unit" v-if="avgScore !== null">分</text>
-        </view>
-        <!-- 仪表刻度条：0-100 的位置游标，比静态数字多一层"仪表"的精密感。
-             无数据时轨道保留但游标隐藏，不显示假的 0 -->
-        <view class="meter">
-          <view class="meter-cursor" :style="{ left: meterPct }" v-if="avgScore !== null"></view>
-        </view>
-        <text class="metric-tip">{{ gradeTip }}</text>
       </view>
-      <view class="metrics-side">
-        <view class="metric-item">
-          <text class="metric-side-num">{{ userStore.stats?.total_interviews || 0 }}</text>
-          <text class="metric-side-label">场次</text>
+      <view class="tile-go" hover-class="tile-go-press" @click="goToQuickPractice">
+        <view class="tile-go-icon">
+          <image class="tile-go-icon-img" :src="ICONS['zap-white']" mode="aspectFit" />
         </view>
-        <view class="metric-item">
-          <text class="metric-side-num">{{ userStore.stats?.total_questions_answered || 0 }}</text>
-          <text class="metric-side-label">答题</text>
-        </view>
-        <view class="metric-item">
-          <text class="metric-side-num">{{ practiceDuration.value }}<text class="metric-side-unit">{{ practiceDuration.unit }}</text></text>
-          <text class="metric-side-label">时长</text>
+        <text class="tile-go-title">快速练习</text>
+        <text class="tile-go-desc">随机一道题 · AI 即时点评</text>
+        <view class="tile-go-foot">
+          <text class="tile-go-foot-text">立即开练</text>
+          <image class="tile-go-foot-arrow" :src="ICONS['chevron-right-white']" mode="aspectFit" />
         </view>
       </view>
     </view>
 
     <!-- 有进行中的面试：脉冲点条目（弱化的存在感，但"进行中"是活的） -->
-    <view class="resume anim-in d3" v-if="resumeInfo" hover-class="hover-press" @click="goResume">
+    <view class="resume anim-in d4" v-if="resumeInfo" hover-class="hover-press" @click="goResume">
       <view class="resume-dot"></view>
       <view class="resume-main">
         <text class="resume-title">有进行中的面试</text>
         <text class="resume-sub">{{ resumeInfo.positionName || '模拟面试' }} · 已进行 {{ resumeInfo.roundCount || 1 }} 轮</text>
       </view>
-      <view class="resume-go">继续</view>
+      <view class="resume-go">
+        <text class="resume-go-text">继续</text>
+      </view>
     </view>
 
-        <!-- 快速练习：入口条而非按钮。左侧黑材质图标块与 Hero 呼应（大黑-小黑），
-         闪电图标语义贴切"快速"，副文案说明玩法，箭头与区块标题同语言。 -->
-    <view class="sub-action anim-in d4" hover-class="hover-press" @click="goToQuickPractice">
-      <view class="sub-icon">
-        <image class="sub-icon-img" :src="ICONS['zap-white']" mode="aspectFit" />
-      </view>
-      <view class="sub-text">
-        <text class="sub-title">快速练习</text>
-        <text class="sub-desc">随机一道题 · AI 即时点评</text>
-      </view>
-      <image class="sub-arrow" :src="ICONS['chevron-right-ash']" mode="aspectFit" />
-    </view>
-
-    <!-- 热门岗位 -->
-    <view class="section anim-in d5" v-if="hotPositions.length > 0">
+    <!-- 热门岗位：横向滑动的"索引卡"（index card）
+         序号用描边空心巨数字压在左上角，class 名沿用 hot-* 以兼容既有样式钩子 -->
+    <view class="section anim-in d6" v-if="hotPositions.length > 0">
       <view class="section-header">
         <view class="section-title-wrap">
-          <view class="section-title-mark"></view>
-          <text class="section-title">热门岗位</text>
           <text class="section-title-no">01</text>
+          <text class="section-title">热门岗位</text>
+          <view class="section-title-line"></view>
         </view>
         <view class="section-more" hover-class="hover-press" @click="goToPositions">
           <text class="section-more-text">岗位库</text>
@@ -161,8 +227,6 @@
             hover-start-time="0"
             @click="startFromHot(pos)"
           >
-            <!-- 编辑式序号：描边大数字压在卡角（no 在 script 里预算），
-                 描边比实心填充更"期刊"，且不与卡面抢重量 -->
             <text class="hot-index">{{ pos.no }}</text>
             <text class="hot-cat">{{ pos.category || '岗位' }}</text>
             <text class="hot-name">{{ pos.name }}</text>
@@ -175,13 +239,13 @@
       </scroll-view>
     </view>
 
-    <!-- 最近面试记录 -->
+    <!-- 最近面试 -->
     <view class="section anim-in d6" v-if="recentInterviews.length > 0">
       <view class="section-header">
         <view class="section-title-wrap">
-          <view class="section-title-mark"></view>
-          <text class="section-title">最近面试</text>
           <text class="section-title-no">02</text>
+          <text class="section-title">最近面试</text>
+          <view class="section-title-line"></view>
         </view>
         <view class="section-more" hover-class="hover-press" @click="goToHistory">
           <text class="section-more-text">查看全部</text>
@@ -196,17 +260,15 @@
       />
     </view>
 
-    <!-- v31 首屏骨架屏：此前本页只有 loading 布尔标记，加载期是完全空白的首页。
-         骨架屏按真实卡片的骨架排布（标题行 + 元信息 + 右侧分块），数据回来后原地替换，
-         视觉上是"内容长出来"而不是"突然出现"。
-         ⚠️ 用 v-if / v-else-if 与下方三个状态（loadError / needLogin / empty）串成一条链，
-         保证任意时刻只显示其中一种，不会出现"骨架屏和空态同时出现"。 -->
+    <!-- 首屏骨架屏：按真实卡片的骨架排布，数据回来后原地替换，不是"突然出现"。
+         ⚠️ 用 v-if / v-else-if 与下面三个状态（loadError / needLogin / empty）串成一条链，
+         保证任意时刻只显示其中一种。 -->
     <view v-else-if="loading && recentInterviews.length === 0" class="section sk-wrap">
       <view class="section-header">
         <view class="section-title-wrap">
-          <view class="section-title-mark"></view>
-          <text class="section-title">最近面试</text>
           <text class="section-title-no">02</text>
+          <text class="section-title">最近面试</text>
+          <view class="section-title-line"></view>
         </view>
       </view>
       <view v-for="i in 2" :key="'sk-' + i" class="sk-card">
@@ -233,14 +295,12 @@
     </view>
     <empty-state v-else-if="!loading && recentInterviews.length === 0" text="还没有面试记录，来一场真实的模拟面试吧" />
 
-    <!-- 成就解锁仪式：快速练习完回首页 / 下次打开时补播。
-         :visible 由页面传（组件里写 onShow 收不到分发，见宿主组件注释）。 -->
+    <!-- 成就解锁仪式：快速练习完回首屏 / 下次打开时补播 -->
     <medal-ceremony-host :visible="pageVisible" />
 
     <!-- 登录弹窗（2026-11-07）：替代 uni.showModal。
          原生 modal 放不了协议勾选，且「点登录没反应」时无从排查；
-         自建弹窗可控制视觉、可放勾选、失败有明确反馈。
-         wxFingerprint：上次由微信签发的 openid 指纹，用于向用户证明登录真实性。 -->
+         自建弹窗可控制视觉、可放勾选、失败有明确反馈。 -->
     <login-modal
       v-model:visible="loginVisible"
       :loading="loginLoading"
@@ -254,8 +314,8 @@
 import { ref, computed, onMounted } from 'vue'
 import { onShow, onHide, onPullDownRefresh, onShareAppMessage } from '@dcloudio/uni-app'
 import { useUserStore } from '@/store/modules/user'
-import InterviewCard from '@/components/interview-card/interview-card.vue'
 import EmptyState from '@/components/empty-state/empty-state.vue'
+import InterviewCard from '@/components/interview-card/interview-card.vue'
 import MedalCeremonyHost from '@/components/medal-ceremony-host/medal-ceremony-host.vue'
 import { getInterviewList } from '@/api/interview'
 import { getPositions } from '@/api/position'
@@ -271,7 +331,7 @@ const pageVisible = ref(false)
 
 const userStore = useUserStore()
 
-/* ===== 顶部几何：必须在**首帧就是真实值**（v30 修复）=====
+/* ===== 顶部几何：必须在**首帧就是真实值**（v30 修复）
  *
  * 症状（用户实锤）：从首页进「最近面试 → 详情页」，再点详情页的「继续这场面试」，
  * 转场瞬间顶部会露出一块本不属于该页的内容（首页的「平均分 / D / 段位 / 场次」）。
@@ -374,25 +434,40 @@ const avgScore = computed(() => {
  * 保证两个 tab 里这个数字的滚动节奏一模一样。
  *
  * 非数字（无数据时的占位「—」）由 useCountUp 内部直接透传（见其
- * Number.isNaN 分支），不需要在这里再判一次。
- * （原来那个 avgDisplay computed 已并入此处，删掉避免留一份死代码。） */
+ * Number.isNaN 分支），不需要在这里再判一次。 */
 const avgCountUp = useCountUp(
   computed(() => (avgScore.value === null ? '—' : avgScore.value)),
   { duration: 1000, decimals: 1, fps: 32, delay: 0 }
 )
-const gradeText = computed(() => {
-  if (avgScore.value === null) return ''
-  if (avgScore.value >= 90) return 'S'
-  if (avgScore.value >= 80) return 'A'
-  if (avgScore.value >= 70) return 'B'
-  if (avgScore.value >= 60) return 'C'
-  return 'D'
+/* v35 新增：等级色带进 CSS 变量。
+ * 为什么必须做：v34 里「91 分 S 级」与「64 分 C 级」在界面上都是黑徽章 + 黑数字，
+ * 一眼分不出好坏 —— 这是设计失职。等级是这个产品的核心语义，必须上色。
+ * 只用于印章描边 / 进度填充 / CTA 点缀，不大面积铺底（否则变成廉价彩色卡）。
+ * 第十四批：常量抽到 utils/grades.js（与 score-radar、uni.scss 三处同步改的坑就此收口）。
+ * v35.1（第十五批，真机实锤）：墨面板上的等级元素一律用 **提亮版** GRADE_INK_LIT ——
+ *   一级色压黑卡对比度只有 ~3:1，用户实测「D 级印章糊进黑卡里、5.9 分的首页灰上加灰」。
+ *   低分用户恰恰是最需要被鼓励的人，首页不能越考得差越没精神。 */
+import { GRADE_INK, GRADE_INK_LIT, gradeForScore } from '@/utils/grades'
+const gradeText = computed(() => gradeForScore(avgScore.value))
+const gradeInk = computed(() => GRADE_INK[gradeText.value] || GRADE_INK.D)
+const gradeInkLit = computed(() => GRADE_INK_LIT[gradeText.value] || GRADE_INK_LIT.D)
+
+/* 等级色环境光晕：像印泥渗进黑卡的纸纤维里。透明度 ≤15%，是氛围不是色块。 */
+const heroGlow = computed(() => {
+  const lit = gradeInkLit.value
+  return `radial-gradient(circle at 80% 20%, ${lit}26 0%, ${lit}14 34%, transparent 62%)`
 })
+
+/* 「距 C 级还差 X 分」是短板语义（$verm 注释里的"短板"用色）：
+   C/D 级时转朱砂提亮（黑卡上的一级朱砂只有 3:1，用 lit 版），
+   S/A/B 保持灰白 —— 差距提示只在真正"还差得远"时跳出来。 */
+const gapWarn = computed(() => ['C', 'D'].includes(gradeText.value))
+
 /* ⚠️ 2026-12-12 修正（与 stats 页同源，用户截图实锤）：
    avgScore === null 时**一律**回「完成一场面试后显示平均分」，但 counted===0 有两种成因：
      ① 一场都没做            → 这句文案对
      ② 做了 N 场但一场都没拿到有效评分（AI 评分失败 scoring_degraded / 报告没生成）
-   ② 时首页同一屏右侧就写着「N 场次」，却被告���「完成一场面试」——
+   ② 时首页同一屏右侧就写着「N 场次」，却被告知「完成一场面试」——
    事实错误，且会让人怀疑自己的练习记录丢了。按场次区分。 */
 const avgEmptyReason = computed(() => {
   const done = Number(userStore.stats?.total_interviews) || 0
@@ -596,29 +671,39 @@ onPullDownRefresh(async () => {
 </script>
 
 <style lang="scss" scoped>
+/* ============================================================================
+ * 首页 v35 —— 纸本朱砂 · 压印版
+ * ----------------------------------------------------------------------------
+ * 与 v34 的差别，一句话：**把"平"改成"有厚度"**。
+ *   · 读数带从「三根发丝线分隔的格子」→「一条压进纸面的槽」
+ *   · hero 从「黑色卡片」→「被撕下来的评估单存根」（带齿孔撕线）
+ *   · 等级从「黑徽章」→「旋转的朱砂印章 + 等级色」：S金 A朱 B青 C赭 D灰
+ *   · 页头从「问候 + 一句话」→「问候巨字 + 连续天数仪表读数」
+ * ============================================================================ */
+
 .page {
   min-height: 100vh;
   padding: 0 $page-padding $sp-6;
-  background: #FFFFFF;
+  background: $paper;
+  /* 纸张纹理：极淡的斜向条纹，只在放大时可见，作用是把纯色底"做旧"一点点。
+     用 repeating-linear-gradient 而不是图片，零请求、可直接调参。 */
+  background-image: repeating-linear-gradient(
+    92deg,
+    rgba(23, 19, 14, 0.014) 0rpx,
+    rgba(23, 19, 14, 0.014) 1rpx,
+    transparent 1rpx,
+    transparent 4rpx
+  );
 }
-.page::before { display: none; }
 .status-bar { width: 100%; flex-shrink: 0; }
 
-/* ===== 顶部问候（编辑式：问候放大做主角，名字退成次级） ===== */
+/* ===== 页头 ===== */
 .header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  /* v32：左右 4rpx 内缩删掉 —— 它让头像/问候落在 48+4=52rpx，
-     而同页 .metrics / .resume / .sub-action 的内容在 48rpx，
-     配置页的 .cfg-mark 也在 48rpx。同一屏出现两条左缘基线（差 2px），
-     切换页面时标题会"错半个像素"地横向抖一下。 */
   padding: 16rpx 0 32rpx;
 }
-/* v32：本行挂了 hover-class="hover-press"（scale + opacity 双改），
-   但此前**没有声明 transition** —— 按下去是"啪"地瞬切，松手也是瞬切。
-   同页头部的齿轮、快速练习入口条、热门岗位卡都有过渡，只有这个
-   "点头像"的主入口是硬的，手指能明显感觉到两种手感。 */
 .user-info {
   display: flex;
   align-items: center;
@@ -626,107 +711,115 @@ onPullDownRefresh(async () => {
   min-width: 0;
   transition: opacity $motion-fast $ease-out, transform $motion-fast $ease-out;
 }
-.avatar {
-  width: 88rpx;
-  height: 88rpx;
-  border-radius: 50%;
+/* 头像外圈：一圈极细的"压痕"环，让它像贴上去的圆形标签而不是漂浮的圆 */
+.avatar-wrap {
+  position: relative;
   margin-right: 22rpx;
-  background: #F5F5F5;
   flex-shrink: 0;
-  /* v23：3rpx 纯黑粗描边是全站孤例（像贴了圈黑胶带），改 hairline */
-  border: 1rpx solid $border-glass;
+  padding: 5rpx;
+  border-radius: 50%;
+  box-shadow: $emboss-2;
+  background: $paper-sunken;
+}
+.avatar {
+  width: 84rpx;
+  height: 84rpx;
+  border-radius: 50%;
+  background: #F5F5F5;
+  display: block;
+  border: 1rpx solid $rule;
 }
 .user-detail { display: flex; flex-direction: column; min-width: 0; flex: 1; }
-.greeting-row { display: flex; align-items: baseline; gap: 10rpx; max-width: 100%; }
-.greeting { font-size: 42rpx; font-weight: 800; color: #1A1A1A; letter-spacing: -1rpx; line-height: 1.15; flex-shrink: 0; }
+
+/* 问候：40rpx 重字，是页头承重块 */
+.greeting-row { display: flex; align-items: baseline; }
+.greeting {
+  font-size: 40rpx;
+  font-weight: $weight-heavy;
+  color: $text-1;
+  letter-spacing: -1.2rpx;
+  line-height: 1.12;
+}
+/* 名字行：名字 + 火苗读数 chip */
+.name-row { display: flex; align-items: center; gap: 12rpx; margin-top: 6rpx; min-width: 0; }
 .username {
-  font-size: 30rpx;
-  font-weight: 600;
-  color: #3D3D3D;
+  font-size: 26rpx;
+  font-weight: $weight-medium;
+  color: $text-3;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  max-width: 240rpx;
 }
-.streak-row { display: flex; align-items: center; margin-top: 10rpx; gap: 8rpx; }
-.streak-icon { width: 22rpx; height: 22rpx; flex-shrink: 0; }
-.streak { font-size: 23rpx; color: #3D3D3D; font-weight: 500; }
-.streak.muted { color: #888888; }
+/* 连续天数 chip：朱砂描边 + 等宽数字，是首页唯一常驻的朱砂元素（语义=活着的连续） */
+.streak-chip {
+  display: flex;
+  align-items: center;
+  gap: 5rpx;
+  padding: 2rpx 10rpx 2rpx 8rpx;
+  border-radius: $radius-xs;
+  border: 1rpx solid $verm-line;
+  background: $verm-soft;
+  flex-shrink: 0;
+}
+.streak-icon { width: 20rpx; height: 20rpx; flex-shrink: 0; }
+.streak-num {
+  font-family: $font-mono;
+  font-size: 22rpx;
+  font-weight: $weight-bold;
+  color: $verm;
+  line-height: 1.3;
+  font-variant-numeric: tabular-nums;
+}
+.streak-unit { font-size: 18rpx; color: $verm; opacity: 0.75; line-height: 1.3; }
+.streak-hint { font-size: 22rpx; color: $text-4; }
+
+/* 设置按钮：方形（不是圆形——圆形是"社交App"的语言，方形更像工具栏） */
 .header-settings {
-  transition: opacity $motion-fast $ease-out, transform $motion-fast $ease-out, background-color $motion-fast $ease-out;
-  width: 72rpx;
-  height: 72rpx;
-  border-radius: 50%;
-  background: #F5F5F5;
+  transition: opacity $motion-fast $ease-out, transform $motion-fast $ease-out;
+  width: 68rpx;
+  height: 68rpx;
+  border-radius: $radius-sm;
+  background: $paper-card;
   display: flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
   position: relative;
-  /* v30：热区 72→88rpx(36pt→44pt)，**圆形按钮仍是 72rpx**。
-     齿轮是首页右上唯一的常驻入口（每个 tab 页都有），却只有 36pt。
-     这里不能直接加到 88 —— 顶栏高度是跟着状态栏走的，
-     圆钮涨到 88 会把 header 顶出一块、破坏与其他 tab 页顶栏的对齐。
-     所以用透明 ::after 把热区撑出去：伪元素属于本节点，点它等于点按钮，
-     视觉尺寸与顶栏布局一分不变。 */
+  border: 1rpx solid $rule;
+  /* 热区 68→88rpx，视觉尺寸不变 */
   &::after {
     content: '';
     position: absolute;
-    top: -8rpx;
-    bottom: -8rpx;
-    left: -8rpx;
-    right: -8rpx;
+    top: -10rpx;
+    bottom: -10rpx;
+    left: -10rpx;
+    right: -10rpx;
   }
 }
-.settings-icon { width: 36rpx; height: 36rpx; }
+.settings-icon { width: 34rpx; height: 34rpx; }
 
-/* ===== HERO 黑材质大卡（Editorial Noir）=====
- * 与统计页 hero / 我的页段位卡同源的材质语言：
- * 纵向明度渐变 + 内亮边（受光面）+ 大落影（浮起来）。
- * 本页加三层质感：
- *   ① hero-grain 胶片颗粒——把渐变的"塑料感"变成有呼吸的材质
- *   ② hero-sheen 扫描光——斜向高光缓慢巡游，是"高级黑"的标志性细节
- *   ③ 编辑式字号对比——小字衬 + 巨字主角，杂志封面的层级感
- * 溢出的同心圆与声波让它"活着"，而不是一张死板的黑块。 */
+/* ===== HERO 共用材质 ===== */
 .hero {
   position: relative;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
   overflow: hidden;
-  padding: 36rpx 40rpx 34rpx;
-  /* v32：40 → 48rpx。基座第 4 条「区块间距 ≥48rpx」，hero 是首屏最大的块，
-     却比下方「栏与栏」的 48rpx 还紧，视觉上 hero 与数据区黏成一块。 */
+  padding: 38rpx 40rpx 0;
   margin-bottom: $sp-6;
   border-radius: $radius-xl;
-  background: linear-gradient(180deg, #333333 0%, #161616 100%);
-  box-shadow:
-    inset 0 0 0 1rpx rgba(255, 255, 255, 0.13),
-    inset 0 2rpx 0 rgba(255, 255, 255, 0.30),
-    0 24rpx 56rpx rgba(26, 26, 26, 0.32);
-  /* v29：落影随之收浅，做出「压下去」的物理感；scale/opacity 交回全局
-     $press-*-strong 刻度（原先写死 0.985，与 token 漂了两轮）。 */
+  background: $ink-gradient;
+  box-shadow: $ink-edge, $ink-shadow;
   transition: opacity $motion-base $ease-out, transform $motion-base $ease-out,
               box-shadow $motion-base $ease-out;
 }
-/* v29：按压幅度用 $press-*-strong 这组"大体量"刻度（0.85 / 0.985），
-   而不是行级的 0.72 / 0.975 —— 对一张占半屏的黑卡，行级值读作"界面顿了一下"。
-   写在本地 .hero-press 而不是靠两个 hover-class 并列：
-   **微信只保证 hover-class 绑定单个 class 名**（传 "a b" 在部分基础库上
-   整条失效，按压会毫无反应），且这也省掉一次样式解析。
-   我的页 hero 已改挂全局 .hover-press-strong，两边手感一致。 */
 .hero-press {
   opacity: $press-opacity-strong;
   transform: scale($press-scale-strong);
-  box-shadow:
-    inset 0 0 0 1rpx rgba(255, 255, 255, 0.13),
-    inset 0 2rpx 0 rgba(255, 255, 255, 0.30),
-    0 10rpx 28rpx rgba(26, 26, 26, 0.32);
+  box-shadow: $ink-edge, 0 8rpx 22rpx rgba(23, 19, 14, 0.26);
 }
 
-/* 胶片颗粒层：铺满卡片、不拦截点击（pointer-events），
- * 透明度由 JS 控制方便低端机降级。
- * 不用 mix-blend-mode（小程序 image 组件支持不稳定，会整块变白）——
- * 颗粒图本身就是"白点 + 透明"，以低透明度叠在黑卡上天然就是提亮的颗粒效果。 */
 .hero-grain {
   position: absolute;
   top: 0; left: 0;
@@ -737,7 +830,7 @@ onPullDownRefresh(async () => {
 }
 
 /* 扫描光：一道斜向白色光带，从左下到右上缓慢巡游。
- * 用绝对定位 + transform 动画（GPU 友好），不触发重排 */
+   用绝对定位 + transform 动画（GPU 友好），不触发重排 */
 .hero-sheen {
   position: absolute;
   top: -60%;
@@ -760,7 +853,19 @@ onPullDownRefresh(async () => {
   55%, 100% { transform: rotate(20deg) translateX(900rpx); }
 }
 
-/* 内容层置于颗粒与扫描光之上，避免文字被颗粒压暗 */
+/* ===== 等级色环境光晕（v35.1）=====
+   印泥渗进黑卡纸纤维的氛围光：radial 由 JS 内联注入（随等级变色）。
+   z-index 与 sheen 同层（都是 pointer-events:none 的氛围层），互不遮挡。 */
+.hero-glow {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  pointer-events: none;
+  z-index: 2;
+}
+
 .hero-inner { position: relative; z-index: 3; width: 100%; }
 
 /* 溢出卡片边缘的同心圆，被 overflow 裁切，是"溢出几何"装饰 */
@@ -774,25 +879,177 @@ onPullDownRefresh(async () => {
 .hero-ring.r1 { width: 440rpx; height: 440rpx; right: -150rpx; bottom: -210rpx; }
 .hero-ring.r2 { width: 680rpx; height: 680rpx; right: -280rpx; bottom: -340rpx; border-color: rgba(255, 255, 255, 0.05); }
 
-.hero-top {
-  position: relative;
-  width: 100%;
+/* ===== 齿孔撕线（v35 签名元素）=====
+   存根被撕下来的物理证据：一排白色小圆凹点压在卡片底边。
+   实现用 repeating-radial-gradient，零图片、可缩放。 */
+.hero-perf {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 14rpx;
+  z-index: 4;
+  pointer-events: none;
+  background-image: radial-gradient(
+    circle at 50% 100%,
+    rgba(249, 246, 241, 0.92) 0rpx,
+    rgba(249, 246, 241, 0.92) 5rpx,
+    transparent 5rpx
+  );
+  background-size: 24rpx 14rpx;
+  background-repeat: repeat-x;
+  background-position: center bottom;
+  opacity: 0.55;
+}
+
+.hero-eyebrow {
+  font-family: $font-mono;
+  font-size: 20rpx;
+  font-weight: $weight-bold;
+  color: rgba(255, 255, 255, 0.42);
+  letter-spacing: 2.4rpx;
+}
+
+/* ===== 等级印章（v35 核心视觉）=====
+   旋转 -8° 压在卡片右上，等级色描边 + 等级色字，像真盖上去的章。
+   为什么旋转：正正方方的徽章是 UI 组件；旋转的印章是"被人盖上去的动作留下的痕迹"。
+   为什么描边不均：真印章的边框油墨有断续 —— 用 border-style + 透明度做旧，
+   但小程序不支持 dash 动画，所以用「外框 + 内框 + 极轻底噪」三层模拟。 */
+.seal {
+  position: absolute;
+  top: 30rpx;
+  right: 30rpx;
+  z-index: 5;
+  width: 112rpx;
+  height: 112rpx;
+  border-radius: $radius-xs;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  transform: rotate(-8deg);
+  /* 内外双框：外 1.5rpx 实线 + 内 1rpx 虚线的组合更像真章 */
+  border: 2rpx solid currentColor;
+  box-shadow: inset 0 0 0 4rpx rgba(255, 255, 255, 0.05);
+  background: rgba(255, 255, 255, 0.02);
+  opacity: 0.92;
+}
+.seal-letter {
+  font-family: $font-mono;
+  font-size: 54rpx;
+  font-weight: $weight-black;
+  line-height: 1;
+  letter-spacing: -2rpx;
+}
+.seal-cap {
+  font-family: $font-mono;
+  font-size: 15rpx;
+  font-weight: $weight-bold;
+  letter-spacing: 2rpx;
+  margin-top: 4rpx;
+  opacity: 0.8;
+}
+/* 五个等级各自的印泥色 —— v35.1：黑卡上必须用提亮版（一级色只有 ~3:1 会糊掉） */
+.seal-s { color: $grade-s-lit; }
+.seal-a { color: $grade-a-lit; }
+.seal-b { color: $grade-b-lit; }
+.seal-c { color: $grade-c-lit; }
+.seal-d { color: $grade-d-lit; }
+
+/* ===== 巨号读数 ===== */
+.hero-readout {
+  display: flex;
+  align-items: baseline;
+  gap: 10rpx;
+  margin-top: 20rpx;
+}
+.hero-num {
+  font-family: $font-mono;
+  font-size: $font-6xl;
+  font-weight: $weight-black;
+  color: #FFFFFF;
+  line-height: 0.94;
+  letter-spacing: -5rpx;
+  font-variant-numeric: tabular-nums;
+}
+.hero-unit {
+  font-size: 26rpx;
+  font-weight: $weight-medium;
+  color: rgba(255, 255, 255, 0.5);
+}
+
+/* 距下一级的进度轨：细轨 + 等级色填充（v35.1 轨道提亮：0.12→0.18，低分时短填充不至于整条隐形） */
+.hero-gap { margin-top: 26rpx; }
+.hero-gap-track {
+  height: 6rpx;
+  border-radius: 3rpx;
+  background: rgba(255, 255, 255, 0.18);
+  overflow: hidden;
+}
+.hero-gap-fill {
+  height: 100%;
+  border-radius: 3rpx;
+  transition: width 0.6s $ease-out;
+}
+.hero-gap-text {
+  display: block;
+  margin-top: 12rpx;
+  font-size: 22rpx;
+  color: rgba(255, 255, 255, 0.55);
+  font-weight: $weight-medium;
+}
+/* 差距提示（C/D 级）：朱砂提亮 + 加粗 —— 短板语义在黑卡上要跳出来 */
+.hero-gap-text.warn {
+  color: $grade-a-lit;
+  font-weight: $weight-bold;
+}
+
+/* ===== 存根底栏 ===== */
+.hero-foot {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  margin-top: 30rpx;
+  padding-bottom: 34rpx;
 }
-.hero-eyebrow {
-  font-size: 22rpx;
-  font-weight: 600;
-  color: rgba(255, 255, 255, 0.55);
-  letter-spacing: 3rpx;
+
+/* CTA：白底黑字（墨底上唯一高对比实体）。v35.2 第十七批：去掉等级色左竖条
+   （用户实拍反馈「左侧边框不美观」）—— 印章已经是等级色的承载体，
+   按钮保持纯净的白块，两边等距。 */
+.hero-cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 14rpx;
+  padding: 18rpx 24rpx;
+  border-radius: $radius-btn;
+  background: #FFFFFF;
+  position: relative;
+  overflow: hidden;
+  transition: transform $motion-fast $ease-out;
 }
-/* 声波：音量曲线（中间高两边低）+ 从底部错峰呼吸，GPU 友好的 transform 缩放 */
+
+.hero-cta-icon { width: 28rpx; height: 28rpx; flex-shrink: 0; }
+.hero-cta-text { font-size: 29rpx; font-weight: $weight-bold; color: $ink; letter-spacing: -0.4rpx; }
+.hero-cta-arrow {
+  width: 42rpx;
+  height: 42rpx;
+  border-radius: $radius-xs;
+  background: $ink;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  transition: transform $motion-fast $ease-out;
+}
+.hero-press .hero-cta-arrow { transform: translateX(4rpx); }
+.hero-cta-arrow-icon { width: 20rpx; height: 20rpx; transform: rotate(45deg); }
+
+/* 声波：音量曲线（中间高两边低）+ 从底部错峰呼吸 */
 .hero-wave { display: flex; align-items: flex-end; gap: 6rpx; height: 42rpx; }
 .wave-bar {
   width: 4rpx;
   border-radius: 4rpx;
-  background: rgba(255, 255, 255, 0.85);
+  background: rgba(255, 255, 255, 0.8);
   transform-origin: center bottom;
   animation: waveBar 1.1s $ease-smooth infinite;
 }
@@ -801,8 +1058,29 @@ onPullDownRefresh(async () => {
   50% { transform: scaleY(1); opacity: 1; }
 }
 
-/* 编辑式标题：两行字号字重对比——
- * 「开始一场」轻量小字做衬，「模拟面试」重量巨字做主角，是杂志封面的层级语言 */
+/* ===== 空态 hero：待填写的评估单 ===== */
+.blank-slot {
+  margin-top: 22rpx;
+  height: 108rpx;
+  border-radius: $radius-sm;
+  border: 2rpx dashed rgba(255, 255, 255, 0.16);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6rpx;
+  width: 100%;
+}
+.blank-dash {
+  font-family: $font-mono;
+  font-size: 34rpx;
+  font-weight: $weight-bold;
+  color: rgba(255, 255, 255, 0.22);
+  letter-spacing: 6rpx;
+  line-height: 1;
+}
+.blank-label { font-size: 20rpx; color: rgba(255, 255, 255, 0.34); letter-spacing: 1rpx; }
+
 .hero-title { margin-top: 26rpx; display: flex; flex-direction: column; position: relative; }
 .hero-title-line {
   font-family: $font-display;
@@ -810,458 +1088,375 @@ onPullDownRefresh(async () => {
   line-height: 1.08;
 }
 .hero-title-line.sub {
-  font-size: 32rpx;
-  font-weight: 500;
-  color: rgba(255, 255, 255, 0.62);
+  font-size: 30rpx;
+  font-weight: $weight-medium;
+  color: rgba(255, 255, 255, 0.58);
   letter-spacing: 0;
 }
 .hero-title-line.main {
-  font-size: 64rpx;
-  font-weight: 900;
-  letter-spacing: -2rpx;
-  margin-top: 6rpx;
+  font-size: 66rpx;
+  font-weight: $weight-black;
+  letter-spacing: -2.4rpx;
+  margin-top: 4rpx;
 }
-/* 标题下的短规则线：编辑式"句号"，比直接接正文更有节奏 */
 .hero-rule {
   width: 56rpx;
   height: 4rpx;
   border-radius: 2rpx;
   background: rgba(255, 255, 255, 0.28);
-  margin-top: 24rpx;
+  margin-top: 22rpx;
 }
 .hero-sub {
   display: block;
-  margin-top: 18rpx;
-  font-size: 24rpx;
-  color: rgba(255, 255, 255, 0.55);
-  font-weight: 500;
+  margin-top: 16rpx;
+  font-size: 23rpx;
+  color: rgba(255, 255, 255, 0.5);
+  font-weight: $weight-medium;
   line-height: 1.5;
   position: relative;
 }
-/* 白色胶囊 CTA：黑卡上唯一的高对比实体，"可以按"的暗示明确。
- * 按下时整卡 scale、箭头跟随右探，是"活的按钮" */
-.hero-cta {
-  display: inline-flex;
-  align-items: center;
-  gap: 14rpx;
-  margin-top: 34rpx;
-  padding: 19rpx 22rpx 19rpx 38rpx;
-  border-radius: $radius-pill;
-  background: #FFFFFF;
-  position: relative;
-  overflow: hidden;
-  /* v32：transform/box-shadow 两条过渡保留（.hero-press 后代选择器只改子元素
-     .hero-cta-arrow 的 transform，本节点自身的 transition 已无承载物，
-     但留着无害：将来若给胶囊单独加位移，不必再补一次声明）。 */
-  transition: transform $motion-fast $ease-out, box-shadow $motion-fast $ease-out;
-}
-/* v29：scale 0.97 → $press-scale-strong。这颗白胶囊是黑卡上唯一的高对比实体，
-   体量接近按钮，原值比全站刻度更深，按下去会明显"缩一格"。 */
-/* v29 注：此处原有 `.hero-cta:active { transform: scale(...); box-shadow: ... }`，
-   已按 v31「小程序不支持 :active 伪类」统一改为 hover-class 驱动。
-   ⚠️ v32：那颗 hover-class 已从胶囊上撤掉 —— 点击目标是整张 hero 卡，
-   小程序里触摸子节点会连带触发父节点的 hover-class，两层 0.85/0.985 叠加
-   ≈ 0.72/0.97，按一下"缩两格"。现在按压统一由父级的 hero-press 承担。
-   下方这条 .hero-cta-icon 是此前同批误删的，现在补回 —— 缺了它 <image> 没有显式
-   尺寸，会被 flex 拉伸成整张卡片大小（真机截图：话筒糊满 hero、"立即开始"被挤成竖排）。 */
-.hero-cta-icon { width: 30rpx; height: 30rpx; flex-shrink: 0; }
-.hero-cta-text { font-size: 30rpx; font-weight: 700; color: #1A1A1A; }
-/* CTA 箭头小圆点：黑底白箭头，与主按钮的"实心黑"语言呼应，
- * 按下时箭头右探 4rpx，给出方向性反馈 */
-.hero-cta-arrow {
-  width: 44rpx;
-  height: 44rpx;
-  border-radius: 50%;
-  background: #1A1A1A;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  transition: transform $motion-fast $ease-out;
-}
-/* v31：原先是 `.hero-cta:active .hero-cta-arrow { transform: translateX(4rpx) }`，
-   依赖已被删掉的父级 :active 规则 → 箭头右探的反馈实际上从未生效过。
-   v32：父级 .hero-cta 的 hover-class 已撤掉（避免与 .hero 双套按压叠加），
-   改由**整卡**的 .hero-press 驱动 —— 用户按的是整张黑卡，箭头就跟着整卡一起反馈。 */
-.hero-press .hero-cta-arrow { transform: translateX(4rpx); }
-.hero-cta-arrow-icon { width: 22rpx; height: 22rpx; transform: rotate(45deg); }
+/* 空态 hero 底边内缩：撕线由 .hero-perf 承担，这里只留呼吸空间 */
+.hero-blank .hero-foot { padding-bottom: 38rpx; }
 
-/* ===== 数据区：左右分栏，主次分明 =====
- * 左侧平均分是主角：64rpx 巨数字 + 黑底段位徽章 + 目标文案。
- * 右侧三个配角竖排，一条竖细线分区。打破了"四格横排"的报表感。 */
-.metrics {
+/* ===== 数据马赛克（v35.3 第十八批）=====
+ * 首页骨架从「全宽行堆叠」改为「左右分栏拼版」：
+ *   · 左列 mosaic-data：场次主格（SESSIONS + 巨号读数）+ 答题/时长双联行
+ *   · 右列 tile-go：全高墨面「快速练习」大瓦 —— 全页第二块墨面（与 hero 呼应：
+ *     大墨在上、小墨在下），也是页面上除了 hero 唯一的动作入口
+ * 两条全宽行（读数带 / 快练条）就此消失。 */
+.mosaic {
   display: flex;
   align-items: stretch;
-  gap: 36rpx;
-  padding-top: 30rpx;
-  margin-bottom: 32rpx;
-  border-top: 1rpx solid #EBEBEB;
+  gap: 16rpx;
+  margin-bottom: $sp-5;
 }
-.metrics-main { display: flex; flex-direction: column; flex-shrink: 0; }
-.metrics-main-head { display: flex; align-items: center; gap: 14rpx; }
-.grade-badge {
-  width: 44rpx;
-  height: 44rpx;
-  /* 圆角收进刻度（13 是全站唯一野生值） */
-  border-radius: $radius-sm;
-  background: #1A1A1A;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-}
-.grade-badge-text {
-  font-family: $font-display;
-  font-size: 26rpx;
-  font-weight: 900;
-  color: #FFFFFF;
-  line-height: 1;
-}
-.metric-hero-row { display: flex; align-items: baseline; gap: 8rpx; margin-top: 16rpx; }
-.metric-hero-num {
-  font-family: $font-mono;
-  font-size: 72rpx;
-  font-weight: $weight-heavy;
-  color: #1A1A1A;
-  line-height: 1;
-  letter-spacing: -3rpx;
-  font-variant-numeric: tabular-nums;
-}
-.metric-hero-unit {
-  font-size: 22rpx;
-  font-weight: 500;
-  color: #888888;
-}
-/* 仪表刻度条：凹槽轨道 + 白色游标。轨道用更深的灰，游标用纯黑，
- * 是"精密仪表"的语言，把一个死数字变成一个有位置的读数 */
-.meter {
-  position: relative;
-  width: 240rpx;
-  height: 6rpx;
-  border-radius: 4rpx;
-  background: #EBEBEB;
-  margin-top: 24rpx;
-  overflow: visible;
-}
-/* v32：仪表游标的 left 过渡原本挂 $motion-slow（0.36s），而这张卡是首屏骨架屏
-   原地替换出来的 —— 数据到达那一刻游标要**凭空跳到**目标位置。0.36s 的缓出在这里
-   读作"卡了一下才滑过去"，比数据本身到得还慢。改用 $motion-base 与 hero 入场同速，
-   让"数字出现 + 游标就位"是同一次动作。 */
-.meter-cursor {
-  position: absolute;
-  top: 50%;
-  width: 18rpx;
-  height: 18rpx;
-  border-radius: 50%;
-  background: #1A1A1A;
-  border: 3rpx solid #FFFFFF;
-  /* 游标投影减半（18rpx 小点扛不住重影） */
-  box-shadow: 0 1rpx 4rpx rgba(26, 26, 26, 0.16);
-  transform: translate(-50%, -50%);
-  transition: left $motion-base $ease-out;
-}
-.metric-tip {
-  display: block;
-  margin-top: 14rpx;
-  font-size: 22rpx;
-  color: #888888;
-  font-weight: 500;
-}
-/* 配角竖排：竖细线分区，数字与标签同行 baseline 对齐 */
-.metrics-side {
+.mosaic-data {
   flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 16rpx;
+}
+/* 主格：场次 */
+.tile-data {
+  flex: 1.25;
   display: flex;
   flex-direction: column;
   justify-content: center;
-  gap: 20rpx;
-  padding-left: 36rpx;
-  border-left: 1rpx solid #EBEBEB;
+  gap: 10rpx;
+  padding: 24rpx 26rpx;
+  background: $paper-card;
+  border: 1rpx solid $rule;
+  border-radius: $radius-lg;
+  box-sizing: border-box;
+}
+.tile-en {
+  @include mono-label;
+}
+.tile-num {
+  font-family: $font-mono;
+  font-size: 64rpx;
+  font-weight: $weight-black;
+  color: $text-1;
+  line-height: 0.94;
+  letter-spacing: -3rpx;
+  font-variant-numeric: tabular-nums;
+}
+.tile-label {
+  font-size: 21rpx;
+  color: $text-3;
+  font-weight: $weight-medium;
+  letter-spacing: 0.5rpx;
+}
+/* 双联行：答题 / 时长 */
+.tile-pair {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  padding: 18rpx 26rpx;
+  background: $paper-card;
+  border: 1rpx solid $rule;
+  border-radius: $radius-lg;
+  box-sizing: border-box;
+}
+.tile-mini {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 6rpx;
   min-width: 0;
 }
-.metric-item { display: flex; align-items: baseline; gap: 12rpx; }
-.metric-side-num {
-  font-family: $font-display;
-  font-size: 36rpx;
-  font-weight: 800;
-  color: #1A1A1A;
+.tile-mini-div {
+  width: 1rpx;
+  align-self: stretch;
+  background: $rule;
+  margin: 0 22rpx;
+}
+.tile-mini-num-row {
+  display: flex;
+  align-items: baseline;
+  gap: 4rpx;
+}
+.tile-mini-num {
+  font-family: $font-mono;
+  font-size: 34rpx;
+  font-weight: $weight-black;
+  color: $text-1;
   line-height: 1;
+  letter-spacing: -1.5rpx;
   font-variant-numeric: tabular-nums;
-  letter-spacing: -1rpx;
 }
-.metric-side-unit { font-size: 18rpx; font-weight: 500; color: #888888; }
-.metric-side-label {
+.tile-mini-unit {
   font-size: 20rpx;
-  color: #888888;
-  font-weight: 500;
-  letter-spacing: 1rpx;
+  font-weight: $weight-semibold;
+  color: $text-3;
 }
+.tile-mini-label {
+  font-size: 20rpx;
+  color: $text-3;
+  font-weight: $weight-medium;
+}
+/* 右列：全高墨面「快速练习」大瓦 */
+.tile-go {
+  width: 44%;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  padding: 24rpx 26rpx 22rpx;
+  background: $ink-gradient;
+  border-radius: $radius-lg;
+  box-shadow: $ink-edge, 0 10rpx 26rpx rgba(23, 19, 14, 0.22);
+  transition: opacity $motion-fast $ease-out, transform $motion-fast $ease-out;
+}
+.tile-go-press {
+  opacity: $press-opacity-strong;
+  transform: scale($press-scale-strong);
+}
+.tile-go-icon {
+  width: 44rpx;
+  height: 44rpx;
+  border-radius: $radius-sm;
+  background: rgba(255, 255, 255, 0.08);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.tile-go-icon-img { width: 26rpx; height: 26rpx; }
+.tile-go-title {
+  margin-top: 20rpx;
+  font-size: 30rpx;
+  font-weight: $weight-bold;
+  color: $on-ink-1;
+  letter-spacing: -0.4rpx;
+}
+.tile-go-desc {
+  margin-top: 8rpx;
+  font-size: 20rpx;
+  color: $on-ink-2;
+  line-height: 1.55;
+}
+.tile-go-foot {
+  margin-top: auto;
+  padding-top: 18rpx;
+  display: flex;
+  align-items: center;
+  gap: 8rpx;
+}
+.tile-go-foot-text {
+  font-size: 24rpx;
+  font-weight: $weight-bold;
+  color: $on-ink-1;
+}
+.tile-go-foot-arrow { width: 20rpx; height: 20rpx; }
 
-/* ===== 进行中的面试（脉冲点条目） ===== */
+/* ===== 进行中：脉冲点 ===== */
 .resume {
   display: flex;
   align-items: center;
-  padding: 26rpx 32rpx;
-  margin-bottom: 24rpx;
+  gap: 18rpx;
+  padding: 24rpx 26rpx;
   border-radius: $radius-lg;
-  background: #FAFAFA;
+  background: $paper-card;
+  border: 1rpx solid $rule;
+  margin-bottom: $sp-4;
   transition: opacity $motion-fast $ease-out, transform $motion-fast $ease-out;
 }
-/* 脉冲点：黑点 + 向外扩散的波纹，是"进行中"最直观的状态语言 */
 .resume-dot {
-  position: relative;
-  width: 16rpx;
-  height: 16rpx;
+  width: 14rpx;
+  height: 14rpx;
   border-radius: 50%;
-  background: #1A1A1A;
+  background: $verm;
   flex-shrink: 0;
-  margin-right: 24rpx;
+  animation: resumePulse 1.8s $ease-smooth infinite;
 }
-/* 波纹走伪元素：只动 transform + opacity（全在合成层）。
-   v31：原实现直接把 box-shadow 挂 .resume-dot 上 —— box-shadow 的 spread
-   变化会触发 paint，而这个点位于 tabBar 首屏且无限循环播放，等于持续重绘。 */
-.resume-dot::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  border-radius: 50%;
-  background: rgba(26, 26, 26, 0.30);
-  animation: pulseDot 1.8s $ease-out infinite;
+@keyframes resumePulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.4; transform: scale(0.82); }
 }
-@keyframes pulseDot {
-  0%   { transform: scale(1);   opacity: 0.55; }
-  70%  { transform: scale(2.4); opacity: 0; }
-  100% { transform: scale(2.4); opacity: 0; }
-}
-.resume-main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
-.resume-title { font-size: 28rpx; font-weight: 700; color: #1A1A1A; }
+.resume-main { flex: 1; display: flex; flex-direction: column; gap: 5rpx; min-width: 0; }
+.resume-title { font-size: 27rpx; font-weight: $weight-bold; color: $text-1; }
 .resume-sub {
   font-size: 22rpx;
-  color: #888888;
-  margin-top: 6rpx;
-  /* v32：岗位名是自由文本（后端 78 个岗位里有「专升本-计算机科学与技术」这类长名）。
-     原样换行会把这条 60rpx 高的条撑成两行，右侧「继续」被推得上下不居中。
-     单行截断，长名交给用户点进去看。 */
+  color: $text-3;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .resume-go {
-  flex-shrink: 0;
-  padding: 11rpx 30rpx;
-  border-radius: $radius-pill;
-  background: #FFFFFF;
-  color: #1A1A1A;
-  font-size: 26rpx;
-  font-weight: 700;
-}
-
-/* ===== 快速练习入口条 ===== */
-.sub-action {
-  display: flex;
-  align-items: center;
-  gap: 20rpx;
-  padding: 20rpx 28rpx;
-  margin-bottom: 40rpx;
-  border-radius: $radius-lg;
-  background: $bg-card;
-  border: 1rpx solid $border-glass;
-  transition: opacity $motion-fast $ease-out, transform $motion-fast $ease-out;
-}
-/* v32：呼吸光晕重写。
- * 原实现直接对 .sub-icon 的 box-shadow 做 keyframes —— box-shadow 的 blur/spread
- * 变化每帧都要重新 rasterize，而这段动画是 **3.6s 无限循环、挂在 tabBar 首屏**
- * 上的，等于首屏常驻一个持续重绘源。本文件里 .resume-dot 早就因为同一个原因
- * 被改成伪元素方案（见其注释），这里漏改了一处。
- * 现在：光晕挪到伪元素上，box-shadow 本身**静态不变**，只动 opacity ——
- * opacity 在合成层运算，不触发重排/重绘，视觉上仍是"光晕一呼一吸"。 */
-.sub-icon {
-  position: relative;
-  width: 64rpx;
-  height: 64rpx;
-  border-radius: $radius-md;
-  background-image: $ink-gradient;
-  /* 静/暗态落影：更强的那一层在伪元素上叠加 */
-  box-shadow:
-    inset 0 0 0 1rpx rgba(255, 255, 255, 0.13),
-    inset 0 2rpx 0 rgba(255, 255, 255, 0.30),
-    0 6rpx 16rpx rgba(26, 26, 26, 0.16);
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  padding: 8rpx 18rpx;
+  border-radius: $radius-xs;
+  background: $verm;
   flex-shrink: 0;
 }
-.sub-icon::before {
-  content: '';
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  border-radius: inherit;
-  /* 只画到盒外，所以不会盖住图标本体 */
-  box-shadow: 0 10rpx 26rpx rgba(26, 26, 26, 0.26);
-  animation: iconGlow 3.6s $ease-out infinite;
-  pointer-events: none;
-}
-@keyframes iconGlow {
-  0%, 100% { opacity: 0; }
-  50%      { opacity: 1; }
-}
-.sub-icon-img { width: 32rpx; height: 32rpx; }
-.sub-text { flex: 1; display: flex; flex-direction: column; gap: 4rpx; min-width: 0; }
-.sub-title { font-size: 30rpx; font-weight: 700; color: #1A1A1A; line-height: 1.2; }
-.sub-desc { font-size: 22rpx; color: #888888; font-weight: 500; }
-.sub-arrow { width: 17rpx; height: 17rpx; flex-shrink: 0; }
-/* ===== 区块通用 ===== */
-/* v30：28 → 48rpx。本页 .section 只用于「热门岗位」与「最近面试」两个块，
-   所以这 28rpx 就是**两个栏目之间的实际间距** —— 而 uni.scss 的基座铁律
-   第 4 条写着「区块间距 ≥48rpx，宁可空不可挤」。首页是全站唯一破例的一处，
-   两个栏目挤在一起，与统计页/设置页/帮助页同样的两栏并置手感不一致。
-   注：.section 上方的 resume / sub-action 已各自带 margin-bottom，
-   它们的间距是另算的，不受这条影响。 */
-.section { margin-bottom: 48rpx; }
-.section-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 18rpx; padding: 0; }
+.resume-go-text { font-size: 22rpx; font-weight: $weight-bold; color: #FFFFFF; }
 
-/* ===== v31 首屏骨架屏 =====
- * 排布对齐 interview-card 的真实结构（左侧 岗位名+元信息 / 右侧 分数徽章），
- * 让数据回来时的替换是"原地填充"而不是"版式跳变"。
- * 骨架块尺寸刻意做成真实卡片的近似值，避免出现"骨架很矮、真卡很高"的落差。 */
-.sk-card {
+/* 快速练习入口条已被数据马赛克的墨面大瓦取代（v35.3 第十八批） */
+
+/* ===== 区块 ===== */
+.section { margin-bottom: $sp-6; }
+.section-header {
   display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: 16rpx;
-  padding: 28rpx 32rpx;
-  margin-bottom: 16rpx;
-  background: $bg-muted;
-  border-radius: $radius-lg;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: $sp-4;
 }
-.sk-row { display: flex; align-items: center; justify-content: space-between; gap: 20rpx; }
-.sk-row-foot { margin-top: 8rpx; }
-.sk-title { width: 240rpx; height: 30rpx; }
-.sk-badge { width: 96rpx; height: 40rpx; border-radius: $radius-sm; }
-.sk-meta  { width: 100%; height: 22rpx; }
-.sk-meta-sm { width: 160rpx; }
-.sk-dot   { width: 72rpx; height: 22rpx; border-radius: $radius-sm; }
-.section-title-wrap { display: flex; align-items: center; gap: 14rpx; }
-/* 标题左侧小竖条：编辑式眉标，是"刊物栏目"的质感来源 */
-.section-title-mark { width: 8rpx; height: 28rpx; border-radius: 4rpx; background: #1A1A1A; flex-shrink: 0; }
-.section-title { @include sec-heading; }
-/* 栏目编号：mono 小字、极淡，是"期刊栏目"的质感，不与标题抢重量。
-   v29 字重 600 → $weight-bold，与统计/设置/帮助/关于页的同角色编号对齐
-   （此前全站并存 600 / 700 / bold 三档，编号是栏目记号，不该比标题还轻）。 */
+.section-title-wrap { display: flex; align-items: center; gap: 12rpx; flex: 1; min-width: 0; }
 .section-title-no {
-  @include mono-index;
-  margin-left: 2rpx;
+  font-family: $font-mono;
+  font-size: 21rpx;
+  font-weight: $weight-bold;
+  color: $verm;
+  letter-spacing: 0.5rpx;
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
 }
-/* 区块「更多」入口：v28 由 `<text>岗位库 ›</text>` 改为 label + chevron 图标。
-   箭头尺寸 13rpx 按"字符墨迹等高"标定（原 font-size 24rpx 下字符墨迹仅 8.6rpx，
-   见 _tools/arrow_size_calibration.py）；图标与文字基线靠 align-items:center 对齐。 */
-.section-more {
-  display: flex;
-  align-items: center;
-  gap: 6rpx;
-  /* v29：两个「更多」入口补 hover-press，配套的 transition 也在这里 */
-  transition: opacity $motion-fast $ease-out, transform $motion-fast $ease-out;
+.section-title {
+  font-size: 33rpx;
+  font-weight: $weight-heavy;
+  color: $text-1;
+  letter-spacing: -0.8rpx;
+  flex-shrink: 0;
 }
-.section-more-text { font-size: 24rpx; color: #888888; }
-.section-more-arrow { width: 13rpx; height: 13rpx; flex-shrink: 0; }
+.section-title-line { flex: 1; height: 1rpx; background: $rule; margin-left: 8rpx; }
+.section-more { display: flex; align-items: center; gap: 4rpx; flex-shrink: 0; margin-left: 16rpx; }
+.section-more-text { font-size: 23rpx; color: $text-3; }
+.section-more-arrow { width: 22rpx; height: 22rpx; }
 
-/* ===== 热门岗位横滑 ===== */
+/* ===== 热门岗位：索引卡 ===== */
 .hot-scroll { width: 100%; }
-/* v32：左右内缩 4rpx 撤掉（上下保留）—— 它把这排横滑卡片的左缘推到 52rpx，
-   与上方 .metrics / .resume / .sub-action 的 48rpx 差半格，同一屏两条左缘基线。
-   横滑区不需要左右呼吸位：卡片按压用的是 scale(0.985) 向内缩，不会溢出裁切，
-   卡片本身也没有外阴影。 */
-.hot-inner { display: flex; gap: 16rpx; padding: 4rpx 0 8rpx; }
+.hot-inner { display: flex; gap: 16rpx; padding-right: 8rpx; }
 .hot-card {
   position: relative;
-  overflow: hidden;
-  transition: opacity $motion-fast $ease-out, transform $motion-fast $ease-out, background-color $motion-fast $ease-out;
   flex-shrink: 0;
-  width: 220rpx;
-  padding: 28rpx 24rpx;
-  border: 1rpx solid $border-glass;
-  border-radius: $radius-xl;
-  background: $bg-card;
-  display: flex;
-  flex-direction: column;
-}
-/* 编辑式序号：描边大数字压在右上角，描边比实心更"期刊"，且不与卡面抢重量。
-   -webkit-text-stroke 在小程序 iOS 稳定、部分 Android 版本不渲染描边——
-   所以保留一个极淡的填充色作兜底：有描边时描边为主、填充近乎不可见；
-   无描边时退回淡灰填充，序号仍在，不会"消失"。 */
-.hot-index {
-  position: absolute;
-  top: 18rpx;
-  right: 20rpx;
-  font-family: $font-mono;
-  font-size: 64rpx;
-  font-weight: 900;
-  line-height: 1;
-  color: rgba(26, 26, 26, 0.10);
-  -webkit-text-stroke: 2rpx rgba(26, 26, 26, 0.22);
-}
-.hot-cat {
-  align-self: flex-start;
-  font-size: 20rpx;
-  color: #1A1A1A;
-  background: $bg-fill;
-  padding: 4rpx 14rpx;
-  border-radius: $radius-pill;
-  font-weight: 500;
-}
-.hot-name {
-  font-size: 30rpx;
-  font-weight: 700;
-  color: #1A1A1A;
-  margin-top: 16rpx;
-  line-height: 1.3;
-  /* v32：长岗位名截断到 2 行。
-     卡片是定宽 220rpx 的横滑卡，`.hot-index` 又绝对定位压在右上角；
-     不截断时「专升本-计算机科学与技术」会撑到 4 行，同一排卡片高度被最高的那张
-     拉齐，短名卡片下半截全是空白 —— 一排里出现三种卡高。 */
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
+  width: 232rpx;
+  padding: 26rpx 24rpx 22rpx;
+  border-radius: $radius-lg;
+  background: $paper-card;
+  border: 1rpx solid $rule;
   overflow: hidden;
-}
-/* 底部 CTA：文字 + 自适应短横线，比"去练习 ›"更克制、更编辑 */
-.hot-foot {
-  display: flex;
-  align-items: center;
-  gap: 10rpx;
-  margin-top: 18rpx;
-}
-.hot-go { font-size: 22rpx; color: #1A1A1A; font-weight: 600; }
-.hot-go-line { width: 20rpx; height: 2rpx; background: #1A1A1A; border-radius: 1rpx; }
-
-/* ===== 加载失败重试 ===== */
-.load-error {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 48rpx 0;
-  /* v32：整块是重试热区，挂了 hover-class 却没有任何 transition ——
-     按下去是瞬切，且与 .user-info 是同一类漏网。 */
   transition: opacity $motion-fast $ease-out, transform $motion-fast $ease-out;
 }
-.load-error-text { font-size: 26rpx; color: #888888; }
+/* 描边空心巨序号压角：编辑式排版，是"索引卡"的编号 */
+.hot-index {
+  position: absolute;
+  top: 8rpx;
+  right: 14rpx;
+  font-family: $font-mono;
+  font-size: 64rpx;
+  font-weight: $weight-black;
+  line-height: 1;
+  letter-spacing: -3rpx;
+  color: transparent;
+  -webkit-text-stroke: 1rpx rgba(23, 19, 14, 0.14);
+  pointer-events: none;
+}
+.hot-cat {
+  display: block;
+  font-size: 19rpx;
+  color: $text-4;
+  letter-spacing: 1rpx;
+  margin-bottom: 12rpx;
+}
+.hot-name {
+  display: block;
+  font-size: 29rpx;
+  font-weight: $weight-bold;
+  color: $text-1;
+  line-height: 1.3;
+  letter-spacing: -0.5rpx;
+  min-height: 76rpx;
+}
+.hot-foot { display: flex; align-items: center; gap: 10rpx; margin-top: 6rpx; }
+.hot-go { font-size: 21rpx; color: $verm; font-weight: $weight-semibold; }
+.hot-go-line { flex: 1; height: 1rpx; background: $rule; }
 
-/* ===== 未登录引导（与统计 / 历史页的登录入口同语言） =====
-   .btn-retry 是 App.vue 的全局类（黑底白字、88rpx 高、$radius-btn），
-   这里只负责把「说明 + 按钮」排成一列，不另造按钮样式。 */
+/* ===== 骨架屏 ===== */
+.sk-wrap { }
+.sk-card {
+  padding: 26rpx 24rpx;
+  border-radius: $radius-lg;
+  background: $paper-card;
+  border: 1rpx solid $rule;
+  margin-bottom: 16rpx;
+}
+.sk-row { display: flex; align-items: center; justify-content: space-between; gap: 16rpx; }
+.sk-row-foot { margin-top: 16rpx; }
+.skeleton {
+  border-radius: $radius-xs;
+  background: linear-gradient(90deg, $paper-sunken 0%, #F7F3EC 50%, $paper-sunken 100%);
+  background-size: 200% 100%;
+  animation: skShimmer 1.4s $ease-smooth infinite;
+}
+@keyframes skShimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+.sk-title { width: 45%; height: 32rpx; }
+.sk-badge { width: 84rpx; height: 40rpx; }
+.sk-meta { width: 100%; height: 20rpx; margin-top: 16rpx; }
+.sk-meta-sm { width: 35%; margin-top: 0; }
+.sk-dot { width: 60rpx; height: 20rpx; }
+
+/* ===== 状态块 ===== */
+.load-error {
+  padding: 48rpx 24rpx;
+  text-align: center;
+  border-radius: $radius-lg;
+  background: $paper-card;
+  border: 1rpx dashed $rule-strong;
+}
+.load-error-text { font-size: 25rpx; color: $text-3; }
+
 .login-guide {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: $sp-4;
-  padding: $sp-7 0;
+  gap: 22rpx;
+  padding: 56rpx 24rpx;
+  border-radius: $radius-lg;
+  background: $paper-card;
+  border: 1rpx dashed $rule-strong;
 }
-.login-guide-tip {
-  font-size: 26rpx;
-  color: $text-3;
-  text-align: center;
-  line-height: 1.6;
+.login-guide-tip { font-size: 25rpx; color: $text-3; text-align: center; }
+.btn-retry {
+  padding: 20rpx 48rpx;
+  border-radius: $radius-btn;
+  background: $ink;
+  font-size: 27rpx;
+  font-weight: $weight-bold;
+  color: #FFFFFF;
+}
+
+/* ===== 入场动画：错峰上浮（位移 + 透明度，只动 transform/opacity） ===== */
+.anim-in { animation: fadeUp 0.5s $ease-out both; }
+.anim-in.d1 { animation-delay: 0.04s; }
+.anim-in.d2 { animation-delay: 0.08s; }
+.anim-in.d3 { animation-delay: 0.12s; }
+.anim-in.d4 { animation-delay: 0.16s; }
+.anim-in.d5 { animation-delay: 0.20s; }
+.anim-in.d6 { animation-delay: 0.24s; }
+@keyframes fadeUp {
+  from { opacity: 0; transform: translateY(18rpx); }
+  to { opacity: 1; transform: translateY(0); }
 }
 </style>

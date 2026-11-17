@@ -251,7 +251,8 @@ const noop = () => {}
 .cs-handle {
   width: 64rpx;
   height: 8rpx;
-  border-radius: $radius-pill;
+  /* v35：把手不占胶囊名额；8rpx 高 + 10rpx 圆角渲染仍为全圆，视觉零变化 */
+  border-radius: $radius-sm;
   background: $track;
   margin: 0 auto 28rpx;
 }

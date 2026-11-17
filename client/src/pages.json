@@ -103,15 +103,15 @@
   "globalStyle": {
     "navigationBarTextStyle": "black",
     "navigationBarTitleText": "我的面试小屋",
-    "navigationBarBackgroundColor": "#FFFFFF",
-    "backgroundColor": "#FFFFFF",
-    "backgroundColorTop": "#FFFFFF",
+    "navigationBarBackgroundColor": "#F9F6F1",
+    "backgroundColor": "#F9F6F1",
+    "backgroundColorTop": "#F9F6F1",
     "backgroundTextStyle": "dark"
   },
   "tabBar": {
     "color": "#8C8C8C",
     "selectedColor": "#1A1A1A",
-    "backgroundColor": "#FFFFFF",
+    "backgroundColor": "#F9F6F1",
     "borderStyle": "black",
     "list": [
       { "pagePath": "pages/index/index", "text": "首页", "iconPath": "static/tabbar/home.png", "selectedIconPath": "static/tabbar/home_on.png" },

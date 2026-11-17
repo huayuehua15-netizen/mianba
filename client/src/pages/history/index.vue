@@ -3,10 +3,14 @@
     <!-- 状态栏占位 -->
     <view class="status-bar" :style="{ height: statusBar + 'px' }"></view>
 
-    <!-- 自定义导航栏：编辑式左对齐大标题 + 场次概览 -->
+    <!-- 编辑式页头：左对齐大标题 + 等宽场次概览 -->
     <view class="nav">
+      <text class="nav-kicker">INTERVIEW LOG</text>
       <text class="nav-title">面试记录</text>
-      <text class="nav-sub" v-if="listTotal > 0">共 {{ listTotal }} 场</text>
+      <view class="nav-meta" v-if="listTotal > 0">
+        <text class="nav-count">{{ listTotal }}</text>
+        <text class="nav-unit">场</text>
+      </view>
     </view>
 
     <!-- 未登录（主动退出过）：给登录入口，而不是「加载失败」死循环 -->
@@ -22,19 +26,12 @@
     </view>
 
     <template v-else>
+      <!-- 列表：纸本账本。发丝线分隔、等宽读数、段位小印章。
+           错峰入场 40ms/项、位移 12rpx（走全局 fadeUp 刻度，上限 8 项）。 -->
       <view class="list">
-        <!-- v32：列表项错峰入场。
-             改之前整列「啪」地一次出现（整页除了 nav 没有任何入场动效），
-             而这是用户每次切到「历史」tab 都会看到的一屏。
-             错峰 40ms/项、位移 12rpx、单行 0.24s —— 全部走全局 fadeUp 的刻度，
-             不新增时长。上限 8 项（第 8 项之后不再后延）：条目再多也不该让
-             用户等动画播完才能开始扫读。
-             延迟值在 JS 里预算好（rows 的 enterStyle），模板只做绑定 ——
-             WXML 表达式里不做运算，与全项目「模板只取值」的既有做法一致。
-             hover-start-time="0" 维持原样：滚动列表里若用默认 50ms，
-             手指划过时会有一串行被"点亮"，那是误触，不是反馈。 -->
         <view
           class="record"
+          :class="'lv-' + item.gradeKey.toLowerCase()"
           v-for="item in rows"
           :key="item._id"
           hover-class="hover-press"
@@ -43,24 +40,23 @@
           :style="item.enterStyle"
           @click="goDetail(item._id)"
         >
+          <!-- 档案编号：描边幽灵数字（账本语言，行序号而非分组） -->
+          <text class="record-no">{{ item.no }}</text>
           <view class="record-left">
-            <!-- v32：标题截断补上——.record-pos 早就有 ellipsis 三件套，
-                 但它所在的 .record-left 是 flex 列容器，子项默认 min-width:auto，
-                 在「长岗位名 + 右侧分数」的组合下会先撑宽父容器再被整体裁掉，
-                 表现为文字顶到分数上、或末尾那个"…"根本不出现。
-                 给 .record-left 显式 min-width:0（已有）之外，标题自身也需要
-                 max-width:100% 才能真正在 flex 内收缩。 -->
-            <text class="record-pos">{{ item.position_name }}</text>
-            <text class="record-meta">{{ item.interview_type }} · {{ item.completed_rounds }}/{{ item.total_rounds }} 轮 · {{ formatDate(item.started_at) }}</text>
+            <view class="record-title-row">
+              <text class="record-pos">{{ item.position_name }}</text>
+              <text class="type-seal" v-if="item.interview_type">{{ item.interview_type }}</text>
+            </view>
+            <text class="record-meta">{{ item.completed_rounds }}/{{ item.total_rounds }} 轮 · {{ formatDate(item.started_at) }}</text>
           </view>
-          <!-- 有分数：巨数字 + 段位方块徽章（与首页最近面试卡同款） -->
+          <!-- 有分数：等宽分数 + 段位印章 -->
           <view class="record-result" v-if="item.total_score != null">
             <text class="result-num">{{ item.total_score }}</text>
             <view class="grade-badge" :class="'g-' + (item.grade || 'D')">
               <text class="grade-badge-text">{{ item.grade || 'D' }}</text>
             </view>
           </view>
-          <!-- 无分数：状态点（进行中脉冲，与首页同语言） -->
+          <!-- 无分数：状态点（进行中朱砂脉冲） -->
           <view class="record-state" v-else>
             <view class="state-dot" :class="item.status"></view>
             <text class="state-text">{{ statusText(item.status) }}</text>
@@ -69,16 +65,10 @@
       </view>
 
       <empty-state v-if="!loading && list.length === 0" text="还没有面试记录">
-        <!-- v32：空态给出口。
-             改之前这里是一张面霸君 + 一句「还没有面试记录」就结束 ——
-             用户认同了，但还得自己回想「那去哪开始」。
-             空态的标准职责是「说明 + 下一步动作」，只做前一半等于把人丢在原地。
-             复用全局 .btn-retry（黑实底 / 88rpx），与本项目其余错误态同一套按钮语言。 -->
+        <!-- 空态给出口：说明 + 下一步动作 -->
         <view class="btn-retry" hover-class="hover-press" @click="goPractice">开始第一场</view>
       </empty-state>
-      <!-- v32：加载中由一行文字换成骨架行 —— 本页首屏是一列等高长条，
-           数据到达时整页从一行小字长高一屏、滚动位置重排，观感是"闪了一下"。
-           骨架行先把版面按真实行高撑起来，数据到达时是填空而不是重排。 -->
+      <!-- 骨架行按真实行高撑起版面，数据到达时是填空而不是重排 -->
       <view v-if="loading && list.length === 0" class="sk-list sk-wrap">
         <view v-for="i in 5" :key="'skr-' + i" class="sk-row">
           <view class="sk-row-left">
@@ -88,8 +78,8 @@
           <view class="skeleton sk-score"></view>
         </view>
       </view>
-      <view v-if="loadingMore" class="loading">加载更多...</view>
-      <view v-else-if="list.length > 0 && !hasMore" class="end-tip">没有更多了</view>
+      <view v-if="loadingMore" class="loading">加载更多…</view>
+      <view v-else-if="list.length > 0 && !hasMore" class="end-tip">END</view>
     </template>
 
     <!-- 登录弹窗（全站统一，含协议勾选） -->
@@ -252,7 +242,16 @@ const ENTER_MAX_INDEX = 8
 const rows = computed(() =>
   list.value.map((item, i) => ({
     ...item,
-    enterStyle: { animationDelay: `${Math.min(i, ENTER_MAX_INDEX) * ENTER_STEP_S}s` }
+    /* v35.3 第十九批：档案编号（页内顺序 01/02…），幽灵描边数字压在行首 ——
+       账本/档案的语言：每一场都是编过号的记录。注意是**行序号**不是分组。 */
+    no: String(i + 1).padStart(2, '0'),
+    enterStyle: { animationDelay: `${Math.min(i, ENTER_MAX_INDEX) * ENTER_STEP_S}s` },
+    /* v35：等级归一化后给行挂 class，用于左侧等级色竖条。
+       只做大小写与空值归集，**不推断等级** —— 分数→等级的映射属后端口径。 */
+    gradeKey: (() => {
+      const g = String(item.grade || '').toUpperCase()
+      return ['S', 'A', 'B', 'C', 'D'].includes(g) ? g : 'D'
+    })()
   }))
 )
 
@@ -292,61 +291,83 @@ onPullDownRefresh(async () => { await loadData(true); uni.stopPullDownRefresh() 
 </script>
 
 <style lang="scss" scoped>
+/* ============================================================================
+ * 面试记录 · 纸本账本（v34）
+ * ============================================================================
+ * 这张页面的气质应该是「一本批注过的记录册」：
+ *   · 通栏发丝线分隔，不用卡片（卡片会把"账本"变成"列表"）
+ *   · 每条记录左侧一行标题 + 一行等宽元信息；右侧分数是仪器读数
+ *   · 招聘类型用朱砂描边小方标做"属性印章"
+ * ========================================================================== */
 .page {
+  display: flex;
+  flex-direction: column;
   min-height: 100vh;
-  background: #FFFFFF;
-  /* v32：底部补安全区，并改用全站统一的 $safe-bottom-gap（112rpx）。
-     tabBar 会占掉底部安全区，但列表滚到底时「没有更多了」这条发丝线
-     在 iPhone 上离 Home 条太近，收尾像被顶住；用基座变量与其它页对齐。 */
+  background: $paper;
+  /* 底部留白走基座变量，与其它页对齐 */
   padding: 0 48rpx calc(#{$safe-bottom-gap} + env(safe-area-inset-bottom));
   box-sizing: border-box;
 }
-.page::before { display: none; }
 .status-bar { width: 100%; }
 
-/* 编辑式左对齐大标题 + 场次概览 */
+/* ===== 编辑式页头 =====
+ * 三行：等宽小字眉标 → 大标题 → 等宽场次概览。
+ * 眉标是英文等宽（INTERVIEW LOG），与首页的 AI MOCK INTERVIEW 同语言。 */
 .nav {
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
-  height: 96rpx;
-  padding: 0 4rpx;
+  padding: 28rpx 0 30rpx;
+  border-bottom: 1rpx solid $rule;
+  margin-bottom: 8rpx;
+}
+.nav-kicker {
+  font-family: $font-mono;
+  font-size: 19rpx;
+  font-weight: $weight-bold;
+  color: $verm;
+  letter-spacing: 2.6rpx;
+  margin-bottom: 12rpx;
 }
 .nav-title {
   font-family: $font-display;
-  font-size: 44rpx;
-  font-weight: 800;
-  color: #1A1A1A;
-  letter-spacing: -1rpx;
-  line-height: 1.15;
+  font-size: 52rpx;
+  font-weight: $weight-heavy;
+  color: $text-1;
+  letter-spacing: -1.8rpx;
+  line-height: 1.1;
 }
-.nav-sub {
-  font-size: 22rpx;
-  color: #888888;
-  font-weight: 500;
-  margin-top: 6rpx;
+.nav-meta {
+  display: flex;
+  align-items: baseline;
+  gap: 5rpx;
+  margin-top: 12rpx;
+}
+.nav-count {
+  @include readout(26rpx);
+  font-weight: $weight-bold;
+  color: $text-2;
+}
+.nav-unit {
+  font-size: 21rpx;
+  color: $text-3;
+  font-weight: $weight-medium;
 }
 
-/* 列表：去掉白盒，通栏细线分隔的编辑式列表 */
-.list {
-  border-top: 1rpx solid #EBEBEB;
-}
+/* ===== 列表：通栏发丝线 ===== */
+.list { border-top: 1rpx solid $rule; }
 .record {
   display: flex;
   align-items: center;
   gap: 20rpx;
-  padding: 34rpx 4rpx;
-  border-bottom: 1rpx solid #EBEBEB;
+  padding: 30rpx 0;
+  border-bottom: 1rpx solid $rule;
   transition: opacity $motion-fast $ease-out, transform $motion-fast $ease-out;
-  /* v32：错峰入场（延迟由模板内联给出）。
+  /* 错峰入场（延迟由模板内联给出）。
      用 backwards 而非 both：结束帧不占 transform，
-     否则 hover-press 的 scale 会被动画终态按死，整列行没有按压反馈。
-     基准态 = 终态（不透明、无位移），减弱动效关掉 animation 时列表依然完整。 */
+     否则 hover-press 的 scale 会被动画终态按死，整列行没有按压反馈。 */
   animation: fadeUp $motion-base $ease-out backwards;
 }
-/* v31：删掉 .record:active —— 小程序 WXSS 不支持 :active 伪类，
-   这条规则真机永不匹配，整个历史列表行此前零按压反馈。
-   已改挂 hover-class="hover-press" + hover-start-time="0"（滚动列表即时响应）。 */
 
 .record-left {
   flex: 1;
@@ -355,37 +376,52 @@ onPullDownRefresh(async () => { await loadData(true); uni.stopPullDownRefresh() 
   flex-direction: column;
   gap: 10rpx;
 }
+.record-title-row {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+  min-width: 0;
+}
 .record-pos {
   font-family: $font-display;
   font-size: 32rpx;
-  font-weight: 700;
-  color: #1A1A1A;
+  font-weight: $weight-bold;
+  color: $text-1;
   line-height: 1.3;
   letter-spacing: -0.5rpx;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  /* v32：截断真正生效需要的三件套 + 宽度约束。
-     .record-left 上已有 min-width:0（父级可收缩），但 <text> 是块级子项，
-     在无宽度约束时会先按内容撑开再被父级裁掉 —— 结果是
-     ①末尾的"…"不出现（被裁在父容器之外）；②长标题把右侧分数挤到边缘。
-     max-width:100% 让它老老实实在可用宽度内收缩，由自己出省略号。 */
+  /* 截断真正生效需要的宽度约束：flex 子项默认 min-width:auto，
+     长标题会先撑宽父容器再被整体裁掉（末尾"…"不出现）。 */
   max-width: 100%;
   box-sizing: border-box;
 }
+/* 招聘类型：朱砂描边小方标（"属性印章"），与首页卡同款 */
+.type-seal {
+  font-family: $font-mono;
+  font-size: 19rpx;
+  font-weight: $weight-bold;
+  color: $verm;
+  border: 1rpx solid $verm-line;
+  border-radius: $radius-xs;
+  padding: 3rpx 9rpx;
+  flex-shrink: 0;
+  letter-spacing: 0.4rpx;
+}
+/* 元信息走等宽：轮次与日期都是读数，滚动时不会左右微抖 */
 .record-meta {
-  font-size: 22rpx;
-  color: #888888;
-  font-weight: 500;
+  font-family: $font-mono;
+  font-size: 21rpx;
+  color: $text-3;
+  font-weight: $weight-regular;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  /* v29：这行含「共 x/y 轮」「2026-10-08」等数字。列表滚动时若不用等宽数字，
-     数字宽度会随内容变化让整行左右微抖 —— 统计页 .strip-num 早已加，这里补齐。 */
   font-variant-numeric: tabular-nums;
 }
 
-/* 有分数：巨数字 + 段位方块徽章（与首页最近面试卡同款，整站统一） */
+/* ===== 右侧分数：等宽巨数字 + 段位印章 ===== */
 .record-result {
   display: flex;
   align-items: center;
@@ -393,46 +429,74 @@ onPullDownRefresh(async () => { await loadData(true); uni.stopPullDownRefresh() 
   flex-shrink: 0;
 }
 .result-num {
-  font-family: $font-display;
-  font-size: 46rpx;
-  font-weight: 900;
-  color: #1A1A1A;
-  line-height: 1;
-  letter-spacing: -1.5rpx;
-  font-variant-numeric: tabular-nums;
+  @include readout(46rpx);
+  font-weight: $weight-heavy;
+  color: $text-1;
 }
 .grade-badge {
-  width: 38rpx;
-  height: 38rpx;
-  /* 圆角收进刻度（11 是野生值），38rpx 方块上 12rpx 方圆感与 icon-tile 同源 */
-  border-radius: 12rpx;
-  background: #1A1A1A;
+  width: $grade-badge-size;
+  height: $grade-badge-size;
+  border-radius: $radius-badge;
   display: flex;
   align-items: center;
   justify-content: center;
+  /* v35：描边 + 浅底取代纯灰填充。
+     单色灰阶在米白纸面上区分度太低（S/A 同色、C 几乎看不见），
+     改用等级色后「91 S / 86 A / 78 B / 64 C」一眼扫得出好坏。 */
+  border: 1.5rpx solid currentColor;
 }
 .grade-badge-text {
-  font-family: $font-display;
-  font-size: 22rpx;
-  font-weight: 900;
-  color: #FFFFFF;
+  font-family: $font-mono;
+  font-size: 21rpx;
+  font-weight: $weight-black;
   line-height: 1;
 }
-/* 段位灰阶：S 纯黑最重，依次变淡。
- * v24 对比度修复：B(白字 #888=3.54:1)、C(白字 #C8C8C8=1.67:1) 双双击穿 AA 4.5:1，
- * C 级在真机上看就是「白字落在浅灰块上」＝像渲染错误。
- * 解法：灰阶递到足够浅时翻转文字色（深字），靠底色深浅继续表达段位高低——
- * 这是单色体系里唯一能同时保住「递减语义」与「可读性」的写法。
- * 同一份样式在 components/interview-card 也有一份，两处必须同步。 */
-.grade-badge.g-S { background: $ink; }
-.grade-badge.g-A { background: $ink-soft; }
-.grade-badge.g-B { background: #6B6B6B; }
-.grade-badge.g-C { background: $ash; }
-.grade-badge.g-C .grade-badge-text { color: $ink; }
-.grade-badge.g-D { background: $hint; }
-.grade-badge.g-D .grade-badge-text { color: $ink; }
+.grade-badge.g-S { color: $grade-s; background: $grade-s-soft; }
+.grade-badge.g-A { color: $grade-a; background: $grade-a-soft; }
+.grade-badge.g-B { color: $grade-b; background: $grade-b-soft; }
+.grade-badge.g-C { color: $grade-c; background: $grade-c-soft; }
+.grade-badge.g-D { color: $grade-d; background: $grade-d-soft; }
 
-/* 无分数：状态点（进行中脉冲，与首页 resume/最近面试卡同语言） */
+/* v35 新增：记录行左侧等级色竖条。
+   贴在行首（不是卡片边缘，因为本页是"账本"而不是卡片列表），
+   宽度 5rpx —— 够扫读、不喧宾夺主。 */
+.record { position: relative; }
+.record::before {
+  content: '';
+  position: absolute;
+  left: -20rpx;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 5rpx;
+  height: 46rpx;
+  border-radius: 3rpx;
+  background: $rule;
+  transition: background $motion-fast $ease-out;
+}
+/* 按等级取色：模板里给行加了 class，见下方 v35 规则 */
+.record.lv-s::before { background: $grade-s; }
+.record.lv-a::before { background: $grade-a; }
+.record.lv-b::before { background: $grade-b; }
+.record.lv-c::before { background: $grade-c; }
+
+/* v35.3 第十九批：档案编号幽灵数字 —— 描边空心等宽两位数压在行首。
+   账本/档案的语言："每一场都是编过号的记录"。透明填充 + 极淡描边，
+   只提供节奏不抢分数的主角地位。 */
+.record-no {
+  font-family: $font-mono;
+  font-size: 40rpx;
+  font-weight: $weight-black;
+  line-height: 1;
+  letter-spacing: -1rpx;
+  color: transparent;
+  -webkit-text-stroke: 1rpx rgba(23, 19, 14, 0.17);
+  flex-shrink: 0;
+  pointer-events: none;
+  font-variant-numeric: tabular-nums;
+}
+.record.lv-d::before { background: $grade-d; }
+
+/* ===== 无分数：状态点 ===== */
 .record-state {
   display: flex;
   align-items: center;
@@ -444,23 +508,21 @@ onPullDownRefresh(async () => { await loadData(true); uni.stopPullDownRefresh() 
   width: 12rpx;
   height: 12rpx;
   border-radius: 50%;
-  background: #C8C8C8;
+  background: $text-4;
 }
-.state-dot.completed { background: #1A1A1A; }
-.state-dot.interrupted { background: #C8C8C8; }
-.state-dot.in_progress { background: #1A1A1A; }
-/* v31：波纹移到伪元素，只动 transform + opacity。
-   原实现用 box-shadow spread 扩散 → 触发 paint；历史列表里
-   进行中的卡片会一直播，是持续重绘源。 */
+.state-dot.completed { background: $ink; }
+.state-dot.interrupted { background: $ash; }
+.state-dot.in_progress { background: $verm; }
+/* 波纹走伪元素，只动 transform + opacity（不触发 paint）。 */
 .state-dot.in_progress::after {
   content: '';
   position: absolute;
-  inset: 0;
+  top: 0; left: 0; right: 0; bottom: 0;
   border-radius: 50%;
-  background: rgba(26, 26, 26, 0.30);
+  background: rgba(192, 57, 43, 0.32);
   animation: pulseDot 1.8s $ease-out infinite;
 }
-.state-text { font-size: 22rpx; font-weight: 500; color: #888888; }
+.state-text { font-size: 22rpx; font-weight: $weight-medium; color: $text-3; }
 
 @keyframes pulseDot {
   0%   { transform: scale(1);   opacity: 0.55; }
@@ -468,19 +530,23 @@ onPullDownRefresh(async () => { await loadData(true); uni.stopPullDownRefresh() 
   100% { transform: scale(2.6); opacity: 0; }
 }
 
-.loading { text-align: center; padding: 60rpx; color: $text-3; font-size: 24rpx; }
+.loading {
+  text-align: center;
+  padding: 60rpx;
+  color: $text-3;
+  font-size: 24rpx;
+}
 
-/* ===== 首屏骨架行（v32）=====
- * 行高照抄 .record 的真实构成（上下 padding 34rpx + 两行文字约 76rpx ≈ 148rpx），
- * 骨架 → 真内容的高度差控制在几 rpx 内，切换时列表不会整体跳一下。
- * 扫光质感来自 App.vue 的 .skeleton::after，这里只排版，不重复定义。 */
-.sk-list { border-top: 1rpx solid #EBEBEB; }
+/* ===== 骨架行 =====
+ * 行高照抄 .record 的真实构成（上下 padding 30rpx + 两行文字 ≈ 140rpx），
+ * 骨架 → 真内容的高度差控制在几 rpx 内，切换时列表不会整体跳一下。 */
+.sk-list { border-top: 1rpx solid $rule; }
 .sk-row {
   display: flex;
   align-items: center;
   gap: 20rpx;
-  padding: 34rpx 4rpx;
-  border-bottom: 1rpx solid #EBEBEB;
+  padding: 30rpx 0;
+  border-bottom: 1rpx solid $rule;
 }
 .sk-row-left {
   flex: 1;
@@ -491,22 +557,25 @@ onPullDownRefresh(async () => { await loadData(true); uni.stopPullDownRefresh() 
 }
 .sk-pos { width: 62%; height: 30rpx; }
 .sk-meta { width: 84%; height: 22rpx; }
-.sk-score { width: 76rpx; height: 44rpx; border-radius: $radius-sm; flex-shrink: 0; }
-/* 到底提示：细线夹文字，编辑式收尾 */
+.sk-score { width: 76rpx; height: 44rpx; border-radius: $radius-xs; flex-shrink: 0; }
+
+/* 到底提示：发丝线夹等宽小字，账本收尾 */
 .end-tip {
   display: flex;
   align-items: center;
   gap: 20rpx;
-  padding: 44rpx 40rpx;
-  color: #C8C8C8;
-  font-size: 20rpx;
-  letter-spacing: 2rpx;
+  padding: 44rpx 0;
+  color: $text-4;
+  font-family: $font-mono;
+  font-size: 19rpx;
+  font-weight: $weight-bold;
+  letter-spacing: 3rpx;
 }
 .end-tip::before, .end-tip::after {
   content: '';
   flex: 1;
   height: 1rpx;
-  background: #EBEBEB;
+  background: $rule;
 }
 
 .error-block {
@@ -515,6 +584,5 @@ onPullDownRefresh(async () => { await loadData(true); uni.stopPullDownRefresh() 
   align-items: center;
   padding: 120rpx 40rpx;
 }
-.error-tip { font-size: 26rpx; color: #888888; margin-bottom: 32rpx; }
-/* 重试按钮已改用全局 .btn-retry（见 App.vue），此处不再重复定义 */
+.error-tip { font-size: 26rpx; color: $text-3; margin-bottom: 32rpx; }
 </style>

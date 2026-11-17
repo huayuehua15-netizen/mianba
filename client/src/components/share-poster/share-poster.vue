@@ -173,23 +173,33 @@ const draw = (canvas) => {
   ctx.scale(dpr, dpr)
   ctx.clearRect(0, 0, W, H)
 
-  // 色板：单色三级灰阶（与全站 ink 体系一致）
-  const INK = '#1A1A1A'
-  const INK_HI = '#3A3A3A'
-  const SUB = '#666666'
-  const MUTED = '#9B9B9B'
-  const FAINT = '#BFBFBF'
-  const TRACK = '#F2F2F2'
-  const BAND = '#F7F7F7'
-  const LINE = '#EFEFEF'
+  // 色板：与全站 v35 纸本朱砂体系对齐。
+  // ⚠️ canvas 绘制不吃 CSS 变量，只能写字面量 —— 所以这里的每个值
+  // 都必须与 uni.scss 的同名令牌保持一致，改令牌时这里也要跟着改。
+  //   INK   ← $ink        #17130E 暖墨
+  //   INK_HI ← $ink-gradient 亮端 #2E2822
+  //   SUB   ← $ink-soft   #4A443C
+  //   MUTED ← $mauve      #877D71
+  //   FAINT ← $ash        #C2B8AC
+  //   TRACK ← $paper-sunken #F1ECE3
+  //   BAND  ← $paper      #F9F6F1
+  //   LINE  ← $rule       #E4DCD0
+  const INK = '#17130E'
+  const INK_HI = '#2E2822'
+  const SUB = '#4A443C'
+  const MUTED = '#877D71'
+  const FAINT = '#C2B8AC'
+  const TRACK = '#F1ECE3'
+  const BAND = '#F9F6F1'
+  const LINE = '#E4DCD0'
   const M = 24 // 统一左右页边距
 
   ctx.textBaseline = 'middle'
 
   // ===== 1. 头部品牌带（黑）：渐变 + 内亮边 + 右上角受光，与全站黑材质同源 =====
   const headGrad = ctx.createLinearGradient(0, 0, W, 90)
-  headGrad.addColorStop(0, '#3A3A3A')
-  headGrad.addColorStop(1, '#161616')
+  headGrad.addColorStop(0, '#2A251E')
+  headGrad.addColorStop(1, '#100D09')
   ctx.fillStyle = headGrad
   ctx.fillRect(0, 0, W, 90)
   // 顶沿内亮边（受光面），是黑材质「不塑料」的关键 1px
@@ -259,7 +269,7 @@ const draw = (canvas) => {
     const start = -Math.PI / 2
     // 进度弧用纵向渐变（深→浅），单一光源在上的语言
     const arcGrad = ctx.createLinearGradient(0, cy - r, 0, cy + r)
-    arcGrad.addColorStop(0, '#3A3A3A')
+    arcGrad.addColorStop(0, '#2A251E')
     arcGrad.addColorStop(1, INK)
     ctx.beginPath()
     ctx.arc(cx, cy, r, start, start + Math.PI * 2 * pct)
@@ -345,7 +355,7 @@ const draw = (canvas) => {
 
   // ===== 7. 底部信息带：浅渐变 + 品牌方块 + 引导文案 =====
   const bandGrad = ctx.createLinearGradient(0, 506, 0, H)
-  bandGrad.addColorStop(0, '#FAFAFA')
+  bandGrad.addColorStop(0, '#F2EEE7')
   bandGrad.addColorStop(1, BAND)
   ctx.fillStyle = bandGrad
   ctx.fillRect(0, 506, W, H - 506)
@@ -635,7 +645,7 @@ const saveToAlbum = async () => {
   align-items: center;
   justify-content: center;
   gap: 20rpx;
-  background: #FAFAFA;
+  background: $paper-sunken;
   border-radius: 16rpx;
 }
 /* 图片已就绪 → 占位视觉淡出。
@@ -686,7 +696,8 @@ const saveToAlbum = async () => {
 .pa-btn.save {
   background: $ink;
   color: #fff;
-  border-radius: $radius-pill;
+  /* v35：按钮 = $radius-btn，海报浮层也不例外 */
+  border-radius: $radius-btn;
   font-size: 32rpx;
   font-weight: $weight-semibold;
   line-height: 2.6;

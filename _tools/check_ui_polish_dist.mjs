@@ -35,12 +35,14 @@ const t = (name, pass, detail) => results.push({ name, pass, detail })
 /* ---- 1. 新 token 编译进产物（$track / $text-muted 都落到 #f0f0f0 / #595959） ---- */
 {
   const files = readAll().map((f) => fs.readFileSync(f, 'utf8')).join('\n')
-  t('$track → #f0f0f0 至少 3 处（report/profile/day-detail 三处轨道统一）',
-    (files.match(/#f0f0f0/g) || []).length >= 3,
-    `实际 ${(files.match(/#f0f0f0/g) || []).length} 处`)
-  t('$text-muted → #595959 至少 2 处（help 答案 / config 分类 tab）',
-    (files.match(/#595959/g) || []).length >= 2,
-    `实际 ${(files.match(/#595959/g) || []).length} 处`)
+  /* v35 基线（第十四批更新）：v34 换血后 $paper-sunken=#F1ECE3、$text-muted=#6B635A。
+     这两个落值若再变少，说明轨道/答案文字被改成了别的色 —— 这才是要守的事实。 */
+  t('$paper-sunken → #f1ece3 至少 3 处（report/profile/day-detail 等轨道统一）',
+    (files.match(/#f1ece3/gi) || []).length >= 3,
+    `实际 ${(files.match(/#f1ece3/gi) || []).length} 处`)
+  t('$text-muted → #6b635a 至少 2 处（help 答案等卡片内补充说明）',
+    (files.match(/#6b635a/gi) || []).length >= 2,
+    `实际 ${(files.match(/#6b635a/gi) || []).length} 处`)
 }
 
 /* ---- 2. 野生灰清退：这三个色值不应再作为样式出现 ---- */
@@ -56,42 +58,54 @@ const t = (name, pass, detail) => results.push({ name, pass, detail })
 
 /* ---- 3. 栏目标题 mixin 生效：三页 section-heading 同为 32rpx + 负字距 ---- */
 {
-  const pages = ['pages/stats/index.wxss', 'pages/index/index.wxss', 'pages/quick-practice/index.wxss']
+  /* v35 基线（第十四批更新）：标题不再全站同号 —— index 的区块标题是自定义
+     33rpx/-0.8rpx，stats/quick-practice 走 @mixin sec-heading（34rpx/-0.6rpx）。
+     守的事实从「三页同值」改为「各页钉住自己的配方，不许漂移」。 */
+  const titleCases = [
+    ['pages/index/index.wxss', /\.(?:section-title)(?![-\w])[^{]*\{[^}]*\}/, /font-size:33rpx/, /letter-spacing:-(\.8|0\.8)rpx/],
+    ['pages/stats/index.wxss', /\.(?:card-title|sec-title|section-title)(?![-\w])[^{]*\{[^}]*\}/, /font-size:34rpx/, /letter-spacing:-(\.6|0\.6)rpx/],
+    ['pages/quick-practice/index.wxss', /\.(?:section-title|sec-label)(?![-\w])[^{]*\{[^}]*\}/, /font-size:34rpx/, /letter-spacing:-(\.6|0\.6)rpx/]
+  ]
   let allOk = true
   const detail = []
-  for (const p of pages) {
+  for (const [p, re, sizeRe, lsRe] of titleCases) {
     const c = read(p) || ''
-    // ⚠️ 两处坑（都是本守卫自己踩出来的）：
-    //   1. minifier 把 -0.5rpx 压成 -.5rpx，两种写法都要认
-    //   2. 选择器要卡住 `{`，否则 .section-title-wrap 会先匹配上
-    const m = c.match(/\.(?:section-title|sec-label)(?![-\w])[^{]*\{[^}]*\}/)
+    const m = c.match(re)
     const sec = m ? m[0] : ''
-    // ⚠️ minifier 会把 -0.5rpx 压成 -.5rpx，两种写法都要认
-    const ok = /font-size:32rpx/.test(sec) && /letter-spacing:-(\.5|0\.5)rpx/.test(sec)
+    const ok = sizeRe.test(sec) && lsRe.test(sec)
     if (!ok) { allOk = false; detail.push(`${p}:MISS → ${sec.slice(0, 70)}`) }
   }
-  t('栏目标题统一 32rpx / -0.5rpx（stats / index / quick-practice）',
-    allOk, allOk ? '三页一致' : detail.join(' | '))
+  t('栏目标题钉住 v35 配方（index 33/-0.8；stats/quick-practice sec-heading 34/-0.6）',
+    allOk, allOk ? '三页符合基线' : detail.join(' | '))
 }
 
 /* ---- 4. mono 编号 mixin 生效：字重统一 700 ---- */
 {
-  const pages = ['pages/stats/index.wxss', 'pages/help/index.wxss', 'pages/about/index.wxss']
-  let allOk = true
-  for (const p of pages) {
-    const c = read(p) || ''
-    const m = c.match(/\.(?:section-index|group-index|about-index)[^{]*\{[^}]*\}/)
-    if (!m || !/font-weight:700/.test(m[0])) allOk = false
+  /* v35 基线（第十四批更新）：stats=.section-index（页内 mono-index）、
+     help=.group-index（页内）、about=.doc-num（全局 app.wxss）—— 各取各的来源 */
+  {
+    let allOk = true
+    const st = read('pages/stats/index.wxss') || ''
+    const hp = read('pages/help/index.wxss') || ''
+    const ab = read('app.wxss') || ''
+    const m1 = st.match(/\.section-index[^{]*\{[^}]*\}/)
+    const m2 = hp.match(/\.group-index[^{]*\{[^}]*\}/)
+    const m3 = ab.match(/\.doc-num[^{]*\{[^}]*\}/)
+    if (!m1 || !/font-weight:700/.test(m1[0])) allOk = false
+    if (!m2 || !/font-weight:700/.test(m2[0])) allOk = false
+    if (!m3 || !/font-weight:700/.test(m3[0])) allOk = false
+    t('栏目编号字重统一 700（stats/help 页内 + about 全局 .doc-num）', allOk,
+      allOk ? '三处一致' : '存在不一致')
   }
-  t('栏目编号字重统一 700（此前并存 600/700/bold 三档）', allOk, allOk ? '三页一致' : '存在不一致')
 }
 
 /* ---- 5. 对比度修复：AI 免责声明在 quick-practice 也提级 ---- */
 {
   const c = read('pages/quick-practice/index.wxss') || ''
   const m = c.match(/\.ai-disclaimer[^{]*text[^{]*\{[^}]*\}/)
-  t('quick-practice 免责声明 24rpx + #888（面试页/报告页 v24 早已修，本页 v29 补齐）',
-    !!m && /font-size:24rpx/.test(m[0]) && /#888888|#888(?!fff)/i.test(m[0]),
+  /* v35 基线：合规文案对比度标准没变，落值随 $text-3 换血 → #877d71（3.5:1） */
+  t('quick-practice 免责声明 24rpx + $text-3（#877d71，对比度 3.5:1）',
+    !!m && /font-size:24rpx/.test(m[0]) && /#877d71|#888888|#888(?!fff)/i.test(m[0]),
     m ? m[0].slice(0, 90) : '未找到规则')
 }
 
@@ -128,8 +142,8 @@ const t = (name, pass, detail) => results.push({ name, pass, detail })
   const idx = read('pages/index/index.wxss') || ''
   // ⚠️ minifier 会把 0.985 压成 .985，两种写法都要认
   const hero = (idx.match(/\.hero-press[^{]*\{[^}]*\}/) || [''])[0]
-  t('首页 hero 按压走 $press-*-strong 刻度（0.85 / .985）',
-    /opacity:\.85|opacity:0\.85/.test(hero) && /scale\(\.985\)|scale\(0\.985\)/.test(hero),
+  t('首页 hero 按压走 $press-*-strong 刻度（v35：0.86 / .986）',
+    /opacity:\.86|opacity:0\.86/.test(hero) && /scale\(\.986\)|scale\(0\.986\)/.test(hero),
     hero.slice(0, 100) || '未找到 .hero-press')
   const prof = read('pages/profile/index.wxml') || ''
   t('我的页 hero 挂上 hover-press-strong',
@@ -143,17 +157,21 @@ const t = (name, pass, detail) => results.push({ name, pass, detail })
     !multi, multi ? `发现 ${multi.length} 处：${multi.slice(0, 3).join(' ')}` : '0 处')
 }
 
-/* ---- 8b. v30 触控热区：::after 撑出的热区必须真的编译进产物 ----
+/* ---- 8b. 触控热区：::after 撑出的热区必须真的编译进产物 ----
    ⚠️ 两个坑（都是本守卫自己踩出来的）：
      1. 产物里 `::after` 被 minifier 压成 **单冒号** `:after`
      2. scoped 样式会带 `data-v-xxxx`，选择器必须写全，否则正则匹配不到
-   查不到 ≠ 没编译（v30 第一次跑就误报了一次 MISS）。 */
+   查不到 ≠ 没编译（v30 第一次跑就误报了一次 MISS）。
+   v35 基线（第十四批更新）：全站现存的 ::after 热区补偿只剩两处 ——
+     · index .header-settings -10rpx（v35 首页重做时的值）
+     · interview-config .step-btn -12rpx
+   旧清单里的 profile-edit .sheet-close（-16rpx）与 interview .nav-end-btn（-14rpx）
+   分别随 v34 资料页重做 / v35 面试页重做（改为 .exam-bar 的 .end-btn）消失，
+   再断言就是守卫在要求一个不存在的元素。 */
 {
   const cases = [
-    ['pages/index/index.wxss', 'header-settings', '-8rpx'],
+    ['pages/index/index.wxss', 'header-settings', '-10rpx'],
     ['pages/interview-config/index.wxss', 'step-btn', '-12rpx'],
-    ['pages/profile-edit/index.wxss', 'sheet-close', '-16rpx'],
-    ['pages/interview/index.wxss', 'nav-end-btn', '-14rpx'],
   ]
   for (const [f, cls, expect] of cases) {
     const c = read(f) || ''
@@ -165,10 +183,14 @@ const t = (name, pass, detail) => results.push({ name, pass, detail })
 
 /* ---- 8c. v30 底栏留位收口（预留值必须与 footer 实高匹配） ---- */
 {
+  /* v35 基线（第十四批更新）：报告页整页重做后 footer 回到正常文档流
+     （唯一 position:fixed 是海报弹层 .poster-mask）—— footer 不再遮挡内容，
+     「底栏留位」这道补丁的前提没了。改守更强的不变量：.footer 块内不得出现 fixed。 */
   const c = read('pages/report/index.wxss') || ''
-  // 实高 = 20+88+16+88+24 = 236rpx；预留 300 会多出 64rpx(33px) 死白
-  t('报告页底栏留位 300→276rpx（原值多出 64rpx 死白）',
-    /276rpx/.test(c) && !/300rpx/.test(c), '已收口')
+  const foot = (c.match(/\.footer\.data-v-[a-z0-9]+\{[^}]*\}/) || [''])[0]
+  t('报告页 footer 回归正常流（不再 fixed，无需底栏留位补丁）',
+    !!foot && !/position:fixed/.test(foot) && !/\b276rpx\b/.test(c),
+    foot ? foot.slice(0, 80) : '未找到 .footer 规则')
   const q = read('pages/quick-practice/index.wxss') || ''
   t('快速练习底栏留位 180→176rpx',
     /176rpx/.test(q) && !/calc\(180rpx/.test(q), '已收口')
@@ -183,7 +205,10 @@ const t = (name, pass, detail) => results.push({ name, pass, detail })
  *   ② 全局 app.wxss 里 .pg-nav-side{height:88rpx}（已迁移的页面）
  * 无论哪种，最终生效的热区都必须是 88rpx，这才是不该退化的事实。 */
 {
-  const pages = ['help', 'about', 'agreement', 'privacy', 'profile-edit', 'settings', 'interview']
+  /* v35 基线（第十四批更新）：interview 已重做为全屏考试页（根节点 .exam-page、
+     顶栏 .exam-bar 自带 back-tile），不存在也不需要 .nav-side 88rpx 行标准。
+     其余设置类页面维持 88rpx 热区标准。 */
+  const pages = ['help', 'about', 'agreement', 'privacy', 'profile-edit', 'settings']
   const appCss = read('app.wxss') || ''
   const globalOk = /\.pg-nav-side\{[^}]*height:88rpx/.test(appCss)
   const bad = pages.filter((p) => {

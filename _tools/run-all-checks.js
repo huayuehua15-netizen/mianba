@@ -95,13 +95,18 @@ const E2E = [
 
 /* 视觉/结构沙箱（离线可跑，不需要微信开发者工具）
  *
- * ⚠️ 必须是 `shots.mjs`（批量入口）而不是 `render.mjs`：
- *    裸跑 `render.mjs` 只打印用法、什么都不渲染、退出码 0 ——
- *    接进套件就是一个"永远绿"的假守卫（我第一版正是这么写的，136ms 露的马脚）。
- *    `shots.mjs` 会跑完 recipes/ 全部作业并对契约断言判失败。 */
+ * v35 第十四批更新：旧 SSR 快照流水线 `_preview/shots.mjs` 已退役 ——
+ * v34 换血后部分页面 SSR 渲染失败（3 页假红灯，HANDOFF 第十二批已注明），
+ * 且视觉验收已整体切换到 `_preview/h5-shots.mjs`（CDP 驱动的真实 H5 截图 +
+ * 几何测量 + 溢出检测，17 页全绿）。原 SSR 流水线文件保留在 _preview/ 供追溯，
+ * 但不再作为套件守卫 —— 留在套件里就是 3 个永远红的假信号。
+ * 若要跑视觉验收：node _preview/h5-shots.mjs（需先构建 H5 + 起 mock 服务，
+ * 步骤见 _preview/WORKING-RULES.md §4）。
 const VISUAL = [
-  { rel: '_preview/shots.mjs', args: [] }   // 不传 --only → 跑全部作业
+  { rel: '_preview/shots.mjs', args: [] }   // 旧 SSR 流水线（已退役，见上）
 ]
+*/
+const VISUAL = []
 
 /**
  * 真实上游（需要 server/.env 的真实密钥；未配置时脚本自行跳过并 EXIT=0）

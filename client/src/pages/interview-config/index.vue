@@ -1,22 +1,32 @@
 <template>
   <view class="page">
-    <!-- 面试类型 -->
+    <!-- 页头：等宽英文眉标 + 大标题 + 说明。
+         眉标（INTERVIEW SETUP）与首页 AI MOCK INTERVIEW / 历史页 INTERVIEW LOG /
+         报告页 SCORE REPORT 同一语言，是跨页统一感的关键。 -->
+    <view class="pg-head">
+      <text class="pg-kicker">INTERVIEW SETUP</text>
+      <text class="pg-title">面试配置</text>
+      <text class="pg-sub">填好这张表，AI 面试官按岗位与难度发问</text>
+    </view>
+
+    <!-- 01 面试类型：凹槽底方格 + 选中墨底白字。
+         纸本的选择语言是「方格纸上的勾选」，不是胶囊（胶囊是移动端通用语言）。 -->
     <view class="cfg-section">
       <view class="cfg-head">
-        <view class="cfg-mark"></view>
-        <text class="cfg-label">面试类型</text>
         <text class="cfg-no">01</text>
+        <text class="cfg-label">面试类型</text>
+        <view class="cfg-rule"></view>
       </view>
-      <view class="type-tabs">
+      <view class="type-grid">
         <view
           v-for="item in interviewTypes"
           :key="item.value"
-          class="type-tab"
+          class="type-tile"
           hover-class="tab-press"
           :class="{ active: form.interview_type === item.value }"
           @click="form.interview_type = item.value"
         >
-          {{ item.label }}
+          <text class="type-tile-text">{{ item.label }}</text>
         </view>
       </view>
     </view>
@@ -24,12 +34,17 @@
     <!-- 目标岗位：单套选择机制：点击选择器展开分类标签，点标签即选中 -->
     <view class="cfg-section">
       <view class="cfg-head">
-        <view class="cfg-mark"></view>
-        <text class="cfg-label">目标岗位/专业</text>
-        <text class="cfg-tag" v-if="!form.position_name">必选</text>
         <text class="cfg-no">02</text>
+        <text class="cfg-label">目标岗位/专业</text>
+        <view class="cfg-rule"></view>
+        <text class="cfg-tag" v-if="!form.position_name">必选</text>
       </view>
-      <view class="position-selector" hover-class="hover-press" @click="toggleExpand">
+      <view
+        class="position-selector"
+        :class="{ 'is-filled': !!form.position_name }"
+        hover-class="hover-press"
+        @click="toggleExpand"
+      >
         <text :class="['position-text', { placeholder: !form.position_name, 'just-picked': positionJustPicked }]">
           {{ form.position_name || '请选择岗位' }}
         </text>
@@ -50,7 +65,7 @@
       </view>
       <!-- 展开的岗位分类 + 全部岗位 -->
       <view v-if="expanded" class="position-expanded">
-        <!-- 分类分段控件：底条内嵌浮起白块，与下方岗位胶囊在形态上拉开层级 -->
+        <!-- 分类分段控件：凹槽底条内嵌浮起白块（与全局 .seg-bar 同一语言） -->
         <view class="cat-tabs-wrap">
           <scroll-view scroll-x class="cat-tabs" :show-scrollbar="false">
             <view class="cat-tabs-inner">
@@ -101,24 +116,29 @@
       </view>
     </view>
 
-    <!-- 难度选择 -->
+    <!-- 03 难度等级：纵向单选行组，不是三张等重卡片。
+         三张等宽卡并排在纸本语言里三颗同权，读者先看到的是"三张卡"而不是"我选了哪档"；
+         整行变墨之后，"被选中的那一档"成为唯一的深色实体，层级立刻清楚。 -->
     <view class="cfg-section">
       <view class="cfg-head">
-        <view class="cfg-mark"></view>
-        <text class="cfg-label">难度等级</text>
         <text class="cfg-no">03</text>
+        <text class="cfg-label">难度等级</text>
+        <view class="cfg-rule"></view>
       </view>
-      <view class="difficulty-options">
+      <view class="diff-group">
         <view
           v-for="item in difficulties"
           :key="item.value"
-          class="difficulty-option"
+          class="diff-row"
           hover-class="hover-press"
-          :class="{ active: form.difficulty === item.value }"
+          :class="['lv-' + item.value, { active: form.difficulty === item.value }]"
           @click="form.difficulty = item.value"
         >
-          <text class="diff-label">{{ item.label }}</text>
-          <text class="diff-desc">{{ item.desc }}</text>
+          <view class="diff-main">
+            <text class="diff-label">{{ item.label }}</text>
+            <text class="diff-desc">{{ item.desc }}</text>
+          </view>
+          <view class="diff-mark"></view>
         </view>
       </view>
     </view>
@@ -127,9 +147,9 @@
     <view class="cfg-section">
       <view class="cfg-toggle-row">
         <view class="cfg-head-inline">
-          <view class="cfg-mark"></view>
-          <text class="cfg-label">面试官音色</text>
           <text class="cfg-no">04</text>
+          <text class="cfg-label">面试官音色</text>
+          <view class="cfg-rule"></view>
         </view>
         <view class="voice-picker" hover-class="hover-press" @click="voiceSheetVisible = !voiceSheetVisible">
           <text class="voice-current">{{ voiceOptions[voiceIndex].label }}</text>
@@ -169,9 +189,9 @@
     <view class="cfg-section">
       <view class="cfg-toggle-row">
         <view class="cfg-head-inline">
-          <view class="cfg-mark"></view>
-          <text class="cfg-label">面试轮次</text>
           <text class="cfg-no">05</text>
+          <text class="cfg-label">面试轮次</text>
+          <view class="cfg-rule"></view>
         </view>
         <view class="stepper">
           <!-- v32：到达边界时给明确的禁用态。
@@ -199,15 +219,17 @@
     <view class="cfg-section">
       <view class="cfg-toggle-row">
         <view class="cfg-head-inline">
-          <view class="cfg-mark"></view>
-          <text class="cfg-label">默认语音作答</text>
           <text class="cfg-no">06</text>
+          <text class="cfg-label">默认语音作答</text>
+          <view class="cfg-rule"></view>
         </view>
+        <!-- 开关的开态色是原生属性，取不到 SCSS 变量，只能写字面值：
+             与基座 $ink(#14110D) 同值，保证它与全站墨色是同一个黑。 -->
         <switch
           :checked="form.answer_mode === 'voice'"
           :disabled="!voiceAvailable"
           @change="toggleAnswerMode"
-          color="#1A1A1A"
+          color="#14110D"
         />
       </view>
       <text class="form-hint">
@@ -219,32 +241,34 @@
     <view class="cfg-section">
       <view class="cfg-toggle-row">
         <view class="cfg-head-inline">
-          <view class="cfg-mark"></view>
-          <text class="cfg-label">每题计时</text>
           <text class="cfg-no">07</text>
+          <text class="cfg-label">每题计时</text>
+          <view class="cfg-rule"></view>
         </view>
         <!-- 必须以事件回传的 e.detail.value 为准：
              用 !form.timer_enabled 取反会因连续快速切换而与真实开关状态失同步 -->
-        <switch :checked="form.timer_enabled" @change="onTimerSwitch" color="#1A1A1A" />
+        <switch :checked="form.timer_enabled" @change="onTimerSwitch" color="#14110D" />
       </view>
     </view>
 
-    <!-- 底部开始按钮 -->
+    <!-- 底部行动区：预计用时（等宽读数）+ 今日额度 + 开始按钮 -->
     <view class="footer">
-      <view class="estimate">
-        <text class="estimate-label">预计用时</text>
-        <text class="estimate-num">{{ form.total_rounds * 3 }}</text>
-        <text class="estimate-unit">分钟</text>
+      <view class="foot-meta">
+        <view class="estimate">
+          <text class="estimate-label">预计用时</text>
+          <text class="estimate-num">{{ form.total_rounds * 3 }}</text>
+          <text class="estimate-unit">分钟</text>
+        </view>
+        <!-- v31 今日额度：全程不收费，但每天最多 10 场（防刷 + 保护 AI/TTS 额度）。
+             必须在**点开始之前**就让用户看到剩余次数，否则用户点了才被拒会以为程序坏了。
+             拿不到额度（接口失败）时不显示这一行，也不阻塞开始 —— 宁可少显示，
+             不能因为一次查询失败就不让用户面试。 -->
+        <text
+          v-if="quota && quota.limit"
+          class="quota-hint"
+          :class="{ empty: quota.remaining <= 0 }"
+        >{{ quota.remaining > 0 ? `今日还剩 ${quota.remaining}/${quota.limit} 场 · 免费` : '今日次数已用完，明天 0 点恢复' }}</text>
       </view>
-      <!-- v31 今日额度：全程不收费，但每天最多 10 场（防刷 + 保护 AI/TTS 额度）。
-           必须在**点开始之前**就让用户看到剩余次数，否则用户点了才被拒会以为程序坏了。
-           拿不到额度（接口失败）时不显示这一行，也不阻塞开始 —— 宁可少显示，
-           不能因为一次查询失败就不让用户面试。 -->
-      <text
-        v-if="quota && quota.limit"
-        class="quota-hint"
-        :class="{ empty: quota.remaining <= 0 }"
-      >{{ quota.remaining > 0 ? `今日还剩 ${quota.remaining}/${quota.limit} 场 · 免费` : '今日次数已用完，明天 0 点恢复' }}</text>
       <view
         class="start-btn"
         hover-class="hover-press"
@@ -260,13 +284,16 @@
       </view>
     </view>
 
-    <!-- 开场加载层：后端同步生成首题（AI 最长 60s），必须给出有品牌感的等待，
-         而不是系统 spinner 干转 —— IP 浮动 + 进度点 + 分阶段文案 -->
+    <!-- 开场加载层：后端同步生成首题（AI 最长 60s），必须给出有品牌感的等待。
+         v35.3 第二十一批：等待凭证票 —— 印章入场仪式 + 真实计时 + 岗位/难度/轮次回显 -->
     <loading-overlay
       v-if="starting"
       title="AI 面试官正在入场"
       sub="正在根据岗位与难度准备开场提问，请稍候"
       :stages="bootStages"
+      stamp="入场"
+      eyebrow="ENTRANCE · 入场准备"
+      :meta="bootMeta"
     />
   </view>
 </template>
@@ -370,6 +397,14 @@ const bootStages = [
   [18000, '正在打磨第一道问题'],
   [30000, '马上就好，正在做最后检查']
 ]
+
+/* v35.3 第二十一批：等待凭证票的真实上下文行 —— 等待时顺带确认开考信息，
+ * 避免用户在 10~30s 里怀疑"我刚才选的到底是什么"。 */
+const bootMeta = computed(() => [
+  ['岗位', form.value.position_name || '—'],
+  ['难度', difficulties.find(d => d.value === form.value.difficulty)?.label || form.value.difficulty],
+  ['轮次', `${form.value.total_rounds} 轮`]
+])
 
 /* 分类兜底：接口失败/数据为空时也至少有分类可点，避免只剩「全部」一个空壳。
  * v31：补「设计」「职能」—— 岗位库已扩到 8 大类 78 个岗位，
@@ -690,32 +725,76 @@ onShow(() => {
 </script>
 
 <style lang="scss" scoped>
-.page::before {
-  display: none;
-}
-
+/* ============================================================================
+ * 面试配置 · 纸本朱砂（v34）
+ * ============================================================================
+ * 立意：这是「开始一场面试前填的表」，所以整屏要像**一张正在被填写的评估表**，
+ * 而不是又一个设置页。
+ *
+ * 三条版式判断：
+ *   ① 每个配置项 = 朱砂等宽序号（01…07）+ 项目名 + 延伸发丝线。
+ *      序号不是装饰，是"第几栏"——和首页区块、报告分组同一套刻度。
+ *   ② 选项一律「凹槽/白卡 + 1rpx 发丝线」，不用重阴影；选中态唯一写法是**墨底白字**。
+ *      纸本不用朱砂做选中（朱砂只留给"盖章"：必选标记、难度选中的方印、额度耗尽）。
+ *   ③ 难度不并排三张等重卡，改**纵向单选行**：未选是白纸描边，选中整行变墨。
+ *      这样"我选了哪档"一眼可读，三档之间也有了层级，而不是三颗同权按键。
+ * ========================================================================== */
 .page {
-  padding: 16rpx 48rpx calc(220rpx + env(safe-area-inset-bottom));
-  background: #FFFFFF;
+  padding: 16rpx $page-padding calc(232rpx + env(safe-area-inset-bottom));
+  background: $paper;
   min-height: 100vh;
   box-sizing: border-box;
 }
+.page::before { display: none; }
 
-/* ===== 编辑式分组：去掉等重玻璃盒，用小竖条标题 + 通栏细线分区 =====
- * Refactoring UI「少用边框」：层次由留白与字重承担，不再一整页盒子套盒子。 */
+/* ===== 页头：等宽眉标 + 大标题 + 一句说明 =====
+ * 眉标是英文等宽朱砂（INTERVIEW SETUP），与首页/历史页/报告页同语言。 */
+.pg-head {
+  padding: 24rpx 0 30rpx;
+}
+.pg-kicker {
+  display: block;
+  font-family: $font-mono;
+  font-size: 19rpx;
+  font-weight: $weight-bold;
+  color: $verm;
+  letter-spacing: 2.8rpx;
+  margin-bottom: 12rpx;
+}
+.pg-title {
+  display: block;
+  font-family: $font-display;
+  font-size: 54rpx;
+  font-weight: $weight-heavy;
+  color: $text-1;
+  letter-spacing: -1.8rpx;
+  line-height: 1.1;
+}
+.pg-sub {
+  display: block;
+  margin-top: 12rpx;
+  font-size: 23rpx;
+  color: $text-3;
+  font-weight: $weight-regular;
+  line-height: 1.5;
+}
+
+/* ===== 表单项：发丝线上分隔，逐栏读数 ===== */
 .cfg-section {
-  padding: 30rpx 0 32rpx;
-  border-top: 1rpx solid #EBEBEB;
+  padding: 30rpx 0 34rpx;
+  border-top: 1rpx solid $rule;
 }
-.cfg-section:first-child {
+/* 页头之后的第一栏不再叠一条线（否则标题下会出现双线） */
+.pg-head + .cfg-section {
   border-top: none;
-  padding-top: 12rpx;
+  padding-top: 4rpx;
 }
+
 .cfg-head {
   display: flex;
   align-items: center;
   gap: 14rpx;
-  margin-bottom: 22rpx;
+  margin-bottom: 20rpx;
 }
 .cfg-head-inline {
   display: flex;
@@ -724,36 +803,32 @@ onShow(() => {
   flex: 1;
   min-width: 0;
 }
-/* 标题小竖条：与首页区块标题同语言 */
-.cfg-mark {
-  width: 8rpx;
-  height: 26rpx;
-  border-radius: 4rpx;
-  background: #1A1A1A;
+/* 栏目序号：朱砂等宽两位（本设计系统的"盖章"位之一） */
+.cfg-no { @include mono-index; }
+.cfg-label {
+  /* 区块标题的唯一配方（uni.scss @mixin sec-heading），不另写字号档 */
+  @include sec-heading;
   flex-shrink: 0;
 }
-.cfg-label {
-  font-size: 28rpx;
-  font-weight: 700;
-  color: #1A1A1A;
+/* 延伸发丝线：把「序号 + 项目名」和右侧内容连成同一条基线 */
+.cfg-rule {
+  flex: 1;
+  height: 1rpx;
+  background: $rule;
+  margin-left: 6rpx;
+  min-width: 20rpx;
 }
-/* 栏目编号：mono 小字极淡，期刊栏目感，不与标题抢重量（与首页同源）。
- * v32：改用 uni.scss 的 @mixin mono-index —— 与首页 .section-title-no、
- * 快速练习 .section-index 同一个配方。此前本页手写 600 字重、缺
- * font-variant-numeric，与那两处的 700 / tabular-nums 是三份拷贝。 */
-.cfg-no {
-  @include mono-index;
-  margin-left: 2rpx;
-}
-/* 必选标记：岗位未选时提醒，选完即消失 */
+/* 必选标记：未选岗位时才出现，是朱砂描边小方标（属性印章语义） */
 .cfg-tag {
-  font-size: 18rpx;
-  font-weight: 600;
-  color: #888888;
-  background: #F5F5F5;
-  padding: 4rpx 12rpx;
-  border-radius: $radius-pill;
-  letter-spacing: 1rpx;
+  flex-shrink: 0;
+  font-family: $font-mono;
+  font-size: 19rpx;
+  font-weight: $weight-bold;
+  color: $verm;
+  border: 1rpx solid $verm-line;
+  border-radius: $radius-xs;
+  padding: 3rpx 10rpx;
+  letter-spacing: 0.6rpx;
 }
 /* 开关/触发行：标题在左，控件在右 */
 .cfg-toggle-row {
@@ -762,68 +837,88 @@ onShow(() => {
   align-items: center;
   gap: 20rpx;
 }
-
 .form-hint {
-  font-size: 22rpx;
-  color: #888888;
-  margin-top: 14rpx;
   display: block;
-  line-height: 1.5;
+  font-size: 22rpx;
+  color: $text-3;
+  margin-top: 14rpx;
+  line-height: 1.55;
 }
 
-.type-tabs {
+/* ===== 01 面试类型：凹槽方格，选中墨底白字 ===== */
+.type-grid {
   display: flex;
   flex-wrap: wrap;
-  gap: 16rpx;
+  gap: 14rpx;
 }
-
-.type-tab {
-  padding: 14rpx 28rpx;
-  border-radius: $radius-pill;
-  background: #F5F5F5;
-  font-size: 26rpx;
-  color: #3D3D3D;
-  /* 动效收进全站刻度（原 0.28s Material 曲线越界），缓动换 $ease-out */
-  transition: background-color $motion-base $ease-out, color $motion-base $ease-out, transform $motion-fast $ease-bounce;
+.type-tile {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 150rpx;
+  padding: 18rpx 26rpx;
+  border-radius: $radius-md;
+  background: $paper-sunken;
+  border: 1rpx solid transparent;
+  transition: background-color $motion-base $ease-out, color $motion-base $ease-out,
+              border-color $motion-base $ease-out;
 }
-
-
-.type-tab.active {
-  background: #1A1A1A;
+.type-tile-text {
+  font-size: 27rpx;
+  font-weight: $weight-medium;
+  color: $text-2;
+  line-height: 1.2;
+  transition: color $motion-base $ease-out;
+}
+.type-tile.active {
+  background: $ink;
+  border-color: $ink;
+}
+.type-tile.active .type-tile-text {
   color: #FFFFFF;
-  font-weight: 700;
-  /* 选中时做一次轻回弹，切换"发生了"的可感反馈（时长收进刻度，曲线复用基座） */
-  animation: chipPop $motion-base $ease-bounce;
+  font-weight: $weight-bold;
 }
+/* 按压并入全局刻度（hover-class="tab-press"） */
+.tab-press { opacity: $press-opacity; transform: scale($press-scale); }
 
+/* ===== 02 目标岗位：凹槽字段（表单输入的语言，不是下拉胶囊） ===== */
 .position-selector {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: 20rpx 4rpx;
-  border-bottom: 1rpx solid #EBEBEB;
-  /* v29：补 opacity —— 本行的 :active 只改 opacity，而 transition 原本只声明了
-     border-color，于是按压是瞬切（按下瞬间变淡、松手瞬间变回），没有那层
-     "顿一下"的触感。 */
-  transition: border-color $motion-fast $ease-out, opacity $motion-fast $ease-out;
+  gap: 16rpx;
+  padding: 0 26rpx;
+  height: 104rpx;
+  border-radius: $radius-md;
+  background: $paper-sunken;
+  border: 1rpx solid transparent;
+  box-sizing: border-box;
+  transition: background-color $motion-fast $ease-out, opacity $motion-fast $ease-out,
+              transform $motion-fast $ease-out, border-color $motion-fast $ease-out;
 }
-
+/* 已选岗位：字段底换成白卡 + 发丝线（"这一栏已经填好了"）。
+   ⚠️ 不用 :has() —— 小程序的 WXSS 选择器不支持它，真机会整条失效；
+   由模板上的 is-filled 类（读同一个 form.position_name）驱动。 */
+.position-selector.is-filled {
+  background: $paper-card;
+  border-color: $rule;
+}
 .position-text {
-  font-size: 32rpx;
-  font-weight: 600;
-  color: #1A1A1A;
-  letter-spacing: -0.5rpx;
+  flex: 1;
+  min-width: 0;
+  font-size: 31rpx;
+  font-weight: $weight-semibold;
+  color: $text-1;
+  letter-spacing: -0.4rpx;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-
 .position-text.placeholder {
-  color: #C8C8C8;
+  color: $text-4;
+  font-weight: $weight-regular;
 }
-
-/* v32：选中岗位后的确认强调。
-   原实现里"点一格 → 面板收起 → 选择器文字换了"是一次静默替换：
-   格子变黑的反馈被随后的收起盖掉了，用户只看到一行字变了。
-   这里让那行字轻推一下（位移 6rpx、0.24s），是"它换了"的落点，
-   而不是装饰性弹跳。 */
+/* v32：选中岗位后的确认强调（"那行字换了"的落点，不是装饰性弹跳） */
 .position-text.just-picked {
   animation: pickedIn $motion-base $ease-out both;
 }
@@ -831,74 +926,54 @@ onShow(() => {
   from { opacity: 0.3; transform: translateY(6rpx); }
   to   { opacity: 1;   transform: none; }
 }
-
 /* 展开箭头（岗位选择器）。
    v28：由文字字符 › + rotate(90deg) 改为 morph-icon，尺寸不再由 font-size 决定，
-   而是 width/height —— 17rpx 是"字符墨迹等高"的实测标定值
-   （字符 › 在 36rpx 下墨迹仅 12.8rpx 高，直接沿用字号会明显偏大，
-   见 _tools/arrow_size_calibration.py）。颜色由帧序列烘焙（收起 #C8C8C8 / 展开 #1A1A1A），
-   不再需要 .open 改 color 与 transform。 */
+   而是 width/height —— 17rpx 是"字符墨迹等高"的实测标定值。 */
 .arrow {
   width: 17rpx;
   height: 17rpx;
   flex-shrink: 0;
 }
 
+/* 展开面板：用一条发丝线把它与"字段"分开，不用描边盒子套盒子 */
 .position-expanded {
   margin-top: 20rpx;
   padding-top: 20rpx;
-  border-top: 1rpx dashed #EBEBEB;
-  /* v32：展开面板本身补一次入场。
-     原先只有下方 .position-tile 有 stagger（tileIn），分类分段控件那一整条
-     是**硬闪出来**的 —— 面板一展开，先是灰底分段条"啪"地出现，然后方格
-     才逐个浮上来，两层节奏打架。给容器一个 0.16s 的纯淡入（不位移），
-     让"面板开了"先发生，方格错落跟在其后，成为一层而不是两层。 */
+  border-top: 1rpx solid $rule;
   animation: fadeIn $motion-fast $ease-out both;
 }
-
+/* 分类分段控件：与全局 .seg-bar 同语言（凹槽底条 + 浮起白块） */
 .cat-tabs-wrap {
   margin-bottom: 22rpx;
-  background: #F5F5F5;
-  border-radius: $radius-pill;
-  padding: 6rpx;
-  /* v23：去掉 inset 凹槽影，与全局 .seg-bar 同一语言（层次靠填充差，不靠拟物凹槽） */
+  background: $paper-sunken;
+  border-radius: $radius-sm;
+  padding: 5rpx;
 }
-
 .cat-tabs {
   white-space: nowrap;
   width: 100%;
   box-sizing: border-box;
 }
-
 .cat-tabs-inner {
   display: inline-flex;
   padding-right: 8rpx;
+  gap: 4rpx;
 }
-
 .cat-tab {
   display: inline-block;
-  padding: 13rpx 32rpx;
-  border-radius: $radius-pill;
+  padding: 13rpx 30rpx;
+  border-radius: $radius-xs;
   background: transparent;
-  /* v32：25rpx 是全站唯一一处 .cat-tab 专属字号（紧挨的 .type-tab 是 26rpx、
-     全局 .chip 也是 26rpx）。同一屏两种 chip 字号差 1rpx，读起来像没对齐。
-     归到 $font-sm(24rpx)：分类是次级筛选项，比岗位格(26rpx)低一档更合理。 */
   font-size: $font-sm;
-  color: $text-muted;
-  /* 缓动换全站 $ease-out（原裸 ease 是第三种曲线） */
-  transition: background-color $motion-base $ease-out, color $motion-base $ease-out, box-shadow $motion-base $ease-out;
+  color: $text-3;
+  transition: background-color $motion-base $ease-out, color $motion-base $ease-out;
 }
-
 .cat-tab.active {
-  background: #FFFFFF;
-  color: #1A1A1A;
-  font-weight: 700;
-  /* 浮起：软投影让白块从灰底上「抬」起来，不再是一块贴纸 */
-  box-shadow: 0 2rpx 8rpx rgba(26, 26, 26, 0.10), 0 1rpx 2rpx rgba(26, 26, 26, 0.06);
+  background: $paper-card;
+  color: $ink;
+  font-weight: $weight-bold;
+  box-shadow: 0 1rpx 3rpx rgba(23, 19, 14, 0.08);
 }
-
-/* 按压并入全局刻度（原 0.68 是又一套野生参数） */
-.tab-press { opacity: $press-opacity; transform: scale($press-scale); }
 
 /* 分组微表头：标签 + 规则线 + mono 计数 */
 .grid-head {
@@ -907,86 +982,68 @@ onShow(() => {
   gap: 16rpx;
   margin-bottom: 18rpx;
 }
-
 .grid-label {
   flex-shrink: 0;
   font-size: 22rpx;
   font-weight: $weight-semibold;
-  color: #1A1A1A;
+  color: $text-1;
   letter-spacing: 1rpx;
 }
-
 .grid-rule {
   flex: 1;
   height: 1rpx;
-  /* 纯色替代黑色渐变（渐隐线两端抗锯齿不一致，左端发毛显脏） */
-  background: $border-glass;
+  background: $rule;
 }
-
 .grid-count {
   flex-shrink: 0;
   font-family: $font-mono;
   font-size: 22rpx;
   font-weight: $weight-bold;
-  color: #C8C8C8;
+  color: $text-3;
   font-variant-numeric: tabular-nums;
 }
 
+/* 岗位方格：等宽锁定两列，排成规整阵列 */
 .position-grid {
   display: flex;
   flex-wrap: wrap;
   gap: 14rpx;
 }
-
-/* 岗位方格：等宽锁定两列，排成规整阵列 */
 .position-tile {
   flex: 0 0 calc((100% - 14rpx) / 2);
   box-sizing: border-box;
   display: flex;
   align-items: center;
-  gap: 10rpx;
   min-height: 96rpx;
   padding: 14rpx 20rpx;
-  /* 圆角收进刻度（24→$radius-md），描边归位基座色板（#E8E8E8→$border-glass） */
   border-radius: $radius-md;
-  background: #FFFFFF;
-  border: 1rpx solid $border-glass;
-  /* backwards：延迟期间保持首帧（隐形），演完不残留 transform，
-     hover 缩放才不会被动画的 fill 覆盖 */
-  /* v32：0.34s + 自定义 cubic-bezier(0.16, 1, 0.3, 1) 是全站唯一一处越界刻度
-     （基座 0.16/0.24/0.36，缓动只认 $ease-out）。方格阵列属于"出现即到位"的
-     批量内容，0.24s 比 0.34s 更干净 —— 78 个格子里最慢的那颗原先要等
-     288ms 延迟 + 340ms 动画。 */
+  background: $paper-card;
+  border: 1rpx solid $rule;
   animation: tileIn $motion-base $ease-out backwards;
-  /* 缓动换 $ease-out；白卡层次只靠 hairline，删掉肉眼不可见的 micro-shadow 噪声 */
-  transition: background-color $motion-base $ease-out, border-color $motion-base $ease-out, box-shadow $motion-base $ease-out;
+  transition: background-color $motion-base $ease-out, border-color $motion-base $ease-out,
+              opacity $motion-fast $ease-out, transform $motion-fast $ease-out;
 }
-
 @keyframes tileIn {
   from { opacity: 0; transform: translateY(10rpx); }
-  to { opacity: 1; transform: translateY(0); }
+  to   { opacity: 1; transform: translateY(0); }
 }
-
 .tile-name {
   flex: 1;
   min-width: 0;
   font-size: 26rpx;
-  font-weight: 600;
-  color: #1A1A1A;
+  font-weight: $weight-semibold;
+  color: $text-1;
   line-height: 1.25;
 }
-
-/* 按压并入全局刻度（原 0.96/0.92 又是一套野生参数） */
 .tile-press {
   opacity: $press-opacity;
   transform: scale($press-scale);
 }
-
+/* 选中 = 墨材质唯一配方（$ink-gradient 三件套），不另造黑 */
 .position-tile.active {
-  /* 选中=黑材质唯一配方；transition 已含 color 跨帧，避免"闪黑" */
-  background-image: $ink-gradient;
+  background: $ink-gradient;
   border-color: transparent;
-  box-shadow: $ink-edge, 0 4rpx 12rpx rgba(26, 26, 26, 0.22);
+  box-shadow: $ink-edge;
 }
 .position-tile.active .tile-name { color: #FFFFFF; }
 
@@ -995,130 +1052,208 @@ onShow(() => {
   color: $text-3;
   padding: 24rpx 0;
 }
-
 .reload-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
   margin-top: 20rpx;
   padding-top: 16rpx;
-  border-top: 1rpx solid #EBEBEB;
+  border-top: 1rpx solid $rule;
 }
-
 .reload-text {
   font-size: 24rpx;
-  color: #888888;
+  color: $text-3;
 }
-
 .reload-btn {
   font-size: 24rpx;
-  color: #1A1A1A;
-  font-weight: 600;
+  color: $verm;
+  font-weight: $weight-bold;
   padding: 4rpx 16rpx;
-  /* v29：这是错误分支里唯一的出口，按下去必须给反馈。
-     纯 <text> 默认不支持 hover-class 的视觉变化，补上 transition 才平滑。 */
   transition: opacity $motion-fast $ease-out, transform $motion-fast $ease-out;
 }
 
-.difficulty-options {
+/* ===== 03 难度：纵向单选行（本题"有明显层级的选择"）=====
+ * 未选：白纸 + 发丝描边 + 空方印框；选中：整行墨 + 朱砂方印。
+ * 落章位置固定在最右，切换时读者能看着"章从这行移到那行"。 */
+.diff-group {
   display: flex;
+  flex-direction: column;
+  gap: 12rpx;
+}
+.diff-row {
+  display: flex;
+  align-items: center;
+  gap: 20rpx;
+  padding: 22rpx 26rpx;
+  border-radius: $radius-md;
+  /* 未选：浅凹槽底、透明描边（与 01 面试类型同一套"选项组"语言）；
+     选中：换成墨材质。凹槽 → 墨，是纸本里"把这一项盖掉"的对比。 */
+  background: $paper-sunken;
+  border: 1rpx solid transparent;
+  transition: background-color $motion-base $ease-out, border-color $motion-base $ease-out;
+}
+.diff-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
   gap: 16rpx;
 }
-
-.difficulty-option {
-  flex: 1;
-  padding: 26rpx 20rpx;
-  border: 1rpx solid $border-glass;
-  border-radius: $radius-lg;
-  text-align: center;
-  background: $bg-card;
-  position: relative;
-  overflow: hidden;
-  /* 选中态切换动画：材质、描边、落影、文字色一起过渡；
-     transform 用带回弹的曲线，按下/选中都有"键"的手感。
-     v23：时长收进刻度（原 0.32s 越界），缓动换 $ease-out / $ease-bounce。 */
-  transition:
-    background-color $motion-base $ease-out,
-    border-color $motion-base $ease-out,
-    box-shadow $motion-base $ease-out,
-    transform $motion-base $ease-bounce;
-}
-
-/* 未选中卡的顶部一条极淡的发丝高光，让白卡有"受光面"的暗示 */
-.difficulty-option::before {
-  content: '';
-  position: absolute;
-  top: 0; left: 20%; right: 20%;
-  height: 1rpx;
-  background: linear-gradient(90deg, transparent, rgba(26, 26, 26, 0.10), transparent);
-  opacity: 1;
-  transition: opacity 0.32s $ease-out;
-}
-
-.difficulty-option.active {
-  /* 与首页主按钮/段位卡同一套黑材质：明度渐变 + 内亮边倒角 + 落影。
-   * 纯黑平面（改前）在三颗白键中间只是一块"更黑的色"，没有可以按的暗示。 */
-  border-color: transparent;
-  background-image: $ink-gradient;
-  box-shadow: $ink-edge, 0 10rpx 24rpx rgba(26, 26, 26, 0.30);
-  /* 切到哪颗，哪颗做一次回弹 pop —— 时长收进刻度（原 0.36s 越界），曲线复用基座 */
-  animation: chipPop $motion-base $ease-bounce;
-}
-/* 选中后隐藏顶部发丝，黑卡自身已有内亮边 */
-.difficulty-option.active::before { opacity: 0; }
-
-@keyframes chipPop {
-  0%   { transform: scale(0.93); }
-  55%  { transform: scale(1.03); }
-  100% { transform: scale(1); }
-}
-
-.difficulty-option.active .diff-label {
-  color: #FFFFFF;
-}
-
-.difficulty-option.active .diff-desc {
-  /* 副文案不再纯白 —— 拉开主/副文字层次 */
-  color: rgba(255, 255, 255, 0.72);
-}
-
 .diff-label {
   font-size: 30rpx;
-  font-weight: 700;
-  color: #1A1A1A;
-  display: block;
+  font-weight: $weight-bold;
+  color: $text-1;
+  letter-spacing: -0.3rpx;
+  flex-shrink: 0;
   transition: color $motion-base $ease-out;
 }
-
 .diff-desc {
   font-size: 22rpx;
-  color: #888888;
-  margin-top: 6rpx;
-  display: block;
+  color: $text-3;
   transition: color $motion-base $ease-out;
 }
+/* 空印框：未选中时是虚线方框，选中后变成朱砂实心小方印 */
+.diff-mark {
+  width: 26rpx;
+  height: 26rpx;
+  border-radius: $radius-xs;
+  border: 1rpx dashed $rule-strong;
+  flex-shrink: 0;
+  transition: background-color $motion-base $ease-out, border-color $motion-base $ease-out;
+}
+.diff-row.active {
+  background: $ink-gradient;
+  border-color: transparent;
+  box-shadow: $ink-edge;
+}
+.diff-row.active .diff-label { color: #FFFFFF; }
+.diff-row.active .diff-desc { color: $on-ink-2; }
+.diff-row.active .diff-mark {
+  background: $verm;
+  border: 1rpx solid $verm;
+}
 
+/* v35：难度语义色（新增）。
+   难度是一个**有序**的选择（简单 < 中等 < 困难），v34 三档选中后都是同一个朱砂，
+   看不出"我选的是哪一档、这一档有多重"。用等级色阶的左边缘轨道表达序：
+     简单 = 墨青($grade-b)：友好、无压力
+     中等 = 鎏金($grade-s)：需要认真对待
+     困难 = 朱砂($grade-a)：压力挑战
+   这是把"等级色阶"复用为"强度色阶"，同一套视觉语义，不引入新色。 */
+.diff-row {
+  position: relative;
+  overflow: hidden;
+}
+.diff-row::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 5rpx;
+  height: 0;
+  border-radius: 0 2rpx 2rpx 0;
+  transition: height $motion-base $ease-out;
+}
+.diff-row.lv-easy::before { background: $grade-b; }
+.diff-row.lv-medium::before { background: $grade-s; }
+.diff-row.lv-hard::before { background: $grade-a; }
+.diff-row.active::before { height: 56rpx; }
+/* 选中态的小方印也按难度取色（与左轨道呼应，双处确认） */
+.diff-row.active.lv-easy .diff-mark { background: $grade-b; border-color: $grade-b; }
+.diff-row.active.lv-medium .diff-mark { background: $grade-s; border-color: $grade-s; }
+.diff-row.active.lv-hard .diff-mark { background: $grade-a; border-color: $grade-a; }
+
+/* ===== 04 面试官音色：凹槽触发行 + 内联展开 ===== */
+.voice-picker {
+  display: flex;
+  align-items: center;
+  gap: 10rpx;
+  padding: 12rpx 22rpx;
+  background: $paper-sunken;
+  border-radius: $radius-sm;
+  flex-shrink: 0;
+  transition: background-color $motion-fast $ease-out, opacity $motion-fast $ease-out,
+              transform $motion-fast $ease-out;
+}
+.voice-current {
+  font-size: 25rpx;
+  font-weight: $weight-semibold;
+  color: $text-1;
+  line-height: 1.2;
+}
+/* 箭头随展开状态翻转，是「这一块正开着」的视觉确认。 */
+.voice-arrow {
+  width: 14rpx;
+  height: 14rpx;
+  flex-shrink: 0;
+}
+/* 内联选项列表：白卡 + 发丝线分隔（列表语言，不是"又一张深卡"） */
+.voice-list {
+  margin-top: 20rpx;
+  background: $paper-card;
+  border: 1rpx solid $rule;
+  border-radius: $radius-md;
+  overflow: hidden;
+  animation: fadeUp $motion-fast $ease-out both;
+}
+.voice-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 24rpx 26rpx;
+  border-bottom: 1rpx solid $rule;
+  transition: background-color $motion-fast $ease-out;
+}
+.voice-row:last-child { border-bottom: none; }
+.voice-row-press { background: $paper-sunken; }
+.voice-row-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.voice-row-label {
+  font-size: 28rpx;
+  font-weight: $weight-semibold;
+  color: $text-1;
+}
+.voice-row.selected .voice-row-label {
+  font-weight: $weight-heavy;
+  color: $ink;
+}
+.voice-row-trait {
+  font-size: 22rpx;
+  color: $text-3;
+  margin-top: 4rpx;
+}
+/* 选中标记：朱砂实心方印（"这一条被盖章选中"），不用圆点 */
+.voice-check {
+  width: 18rpx;
+  height: 18rpx;
+  border-radius: $radius-xs;
+  background: $verm;
+  flex-shrink: 0;
+}
+
+/* ===== 05 面试轮次：步进器 ===== */
 .stepper {
   display: flex;
   align-items: center;
-  gap: 8rpx;
+  gap: 6rpx;
+  flex-shrink: 0;
 }
-
 .step-btn {
-  transition: opacity $motion-fast $ease-out, transform $motion-fast $ease-out, background-color $motion-fast $ease-out;
+  position: relative;
   width: 64rpx;
   height: 64rpx;
-  border-radius: 50%;
-  background: #F5F5F5;
+  border-radius: $radius-sm;
+  background: $paper-sunken;
   display: flex;
   align-items: center;
   justify-content: center;
-  position: relative;
-  /* v30：热区 64→88rpx(32pt→44pt)，圆钮仍是 64rpx。
-     这是「面试轮数」步进器 —— 每次点都直接改变面试的题目数量，
-     32pt 在真机上偏难点中。步进器两侧有 8rpx gap，
-     ::after 只纵向扩 12rpx、横向 4rpx（横向扩太多会让相邻两钮的热区互相吞掉，
-     反而更容易误按）。 */
+  transition: opacity $motion-fast $ease-out, transform $motion-fast $ease-out,
+              background-color $motion-fast $ease-out;
+  /* 热区 64→88rpx(32pt→44pt)，圆钮仍是 64rpx（每次点都改变题目数量，偏难点不中） */
   &::after {
     content: '';
     position: absolute;
@@ -1128,96 +1263,88 @@ onShow(() => {
     right: -4rpx;
   }
 }
-/* 全宽字符 −／＋ 替代裸 -/+：字模在圆钮内视觉居中，不再是 ASCII 减号贴中线、加号占全高的偏心 */
+/* 全宽字符 −／＋ 替代裸 -/+：字模在方钮内视觉居中 */
 .step-btn-glyph {
   font-size: 32rpx;
-  color: #1A1A1A;
-  font-weight: 600;
+  color: $text-1;
+  font-weight: $weight-semibold;
   line-height: 1;
-  /* v32：颜色纳入过渡 —— 否则到达边界那一刻是黑→灰瞬切 */
   transition: color $motion-fast $ease-out;
 }
-
+/* 轮次是仪器读数：等宽 + tabular-nums，加减时数字宽度不抖 */
 .step-value {
-  min-width: 104rpx;
+  @include readout(48rpx);
+  min-width: 96rpx;
   text-align: center;
-  /* mono 字体巨数字 + tabular-nums：数字跳动时宽度不抖，仪表感 */
-  font-family: $font-mono;
-  font-size: 56rpx;
+  color: $text-1;
   font-weight: $weight-heavy;
-  color: #1A1A1A;
-  font-variant-numeric: tabular-nums;
-  letter-spacing: -2rpx;
 }
-
-/* v32：步进器到达边界（3 / 15 轮）时按钮变灰。
-   此前超界点击在 changeRounds 里静默 return —— 按钮外观与可点时完全一样，
-   用户读到的不是"到头了"而是"点了没反应"，于是反复连点。
-   禁用态对齐全局 .btn-primary.disabled 的语言：浅填充回落 + $text-4。
-   （transition 已在下方 .step-btn 里声明，含 background-color，这里不再重复） */
+/* 到达边界（3 / 15 轮）时按钮变灰，与全局 .btn-primary.disabled 同一语言 */
 .step-btn.disabled {
-  background: $bg-fill-strong;
+  background: #E8E2D8;
   opacity: 1;
 }
-.step-btn.disabled .step-btn-glyph { color: $text-4; }
+.step-btn.disabled .step-btn-glyph { color: $text-3; }
 
+/* ===== 底部行动区 =====
+ * 固定底栏：实色纸面 + 顶部发丝线（小程序 backdrop-filter 不稳，不用毛玻璃）。 */
 .footer {
   position: fixed;
   bottom: 0;
   left: 0;
   right: 0;
-  padding: 18rpx 48rpx calc(28rpx + env(safe-area-inset-bottom));
-  /* 实色白 + 顶 hairline，与全局 .glass 一致（底栏不模糊，小程序 backdrop-filter 不稳） */
-  background: #FFFFFF;
-  border-top: 1rpx solid $border-glass;
-  /* ⚠️ 2026-10-12：底栏 position:fixed 但**原本没设 z-index**，会掉回默认层级
-     与内容层竞位，页面刚进时可能先渲染在内容之后。明确抬到最高层，定位稳定。 */
+  padding: 18rpx $page-padding calc(26rpx + env(safe-area-inset-bottom));
+  background: $paper;
+  border-top: 1rpx solid $rule;
   z-index: 10;
+  box-sizing: border-box;
 }
-
-/* 预计用时：mono 数字 + tabular-nums，轮次加减时数字宽度不抖 */
+.foot-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16rpx;
+  margin-bottom: 14rpx;
+}
+/* 预计用时：等宽读数 + 小号单位（读数带语言，不居中飘着） */
 .estimate {
   display: flex;
   align-items: baseline;
-  justify-content: center;
-  gap: 8rpx;
-  margin-bottom: 16rpx;
+  gap: 6rpx;
+  flex-shrink: 0;
 }
 .estimate-label {
-  font-size: 24rpx;
-  color: #888888;
-  font-weight: 500;
-}
-.estimate-num {
-  font-family: $font-mono;
-  font-size: 30rpx;
-  font-weight: $weight-bold;
-  color: #1A1A1A;
-  font-variant-numeric: tabular-nums;
-}
-.estimate-unit {
-  font-size: 22rpx;
-  color: #888888;
-  font-weight: 500;
-}
-
-/* 今日额度提示（v31）：与「预计用时」同一行下方，字号更小、颜色更淡 ——
-   它是**辅助信息**，不能比主操作（开始按钮）更抢眼。
-   额度用尽时转红，因为那一刻它变成了用户必须知道的原因。 */
-.quota-hint {
-  display: block;
-  text-align: center;
   font-size: 22rpx;
   color: $text-3;
-  margin: -6rpx 0 14rpx;
+  font-weight: $weight-medium;
+  margin-right: 2rpx;
+}
+.estimate-num {
+  @include readout(30rpx);
+  font-weight: $weight-heavy;
+  color: $text-1;
+}
+.estimate-unit {
+  font-size: 21rpx;
+  color: $text-3;
+  font-weight: $weight-medium;
+}
+/* 今日额度：辅助信息，字号更小、更淡 —— 不能比主操作抢眼。
+   额度用尽时转朱砂，因为那一刻它变成了用户必须知道的原因。 */
+.quota-hint {
+  font-size: 21rpx;
+  color: $text-3;
+  text-align: right;
   line-height: 1.4;
+  flex: 1;
+  min-width: 0;
 }
 .quota-hint.empty {
-  color: $danger;
+  color: $verm;
   font-weight: $weight-semibold;
 }
 
-/* 开始按钮：黑材质，与首页 Hero CTA 同源语言。高度对齐基座按钮刻度（96→104）。 */
+/* 开始按钮：墨材质（渐变 + 内亮边 + 接地投影三件套），高度对齐基座按钮刻度 */
 .start-btn {
   position: relative;
   overflow: hidden;
@@ -1226,15 +1353,21 @@ onShow(() => {
   align-items: center;
   justify-content: center;
   gap: 14rpx;
-  background-image: $ink-gradient;
-  box-shadow: $ink-edge, 0 16rpx 40rpx rgba(26, 26, 26, 0.30);
+  background: $ink-gradient;
+  box-shadow: $ink-edge, 0 16rpx 40rpx rgba(23, 19, 14, 0.28);
   color: #FFFFFF;
   border-radius: $radius-btn;
-  transition: opacity $motion-fast $ease-out, transform $motion-fast $ease-out, box-shadow $motion-fast $ease-out;
+  transition: opacity $motion-fast $ease-out, transform $motion-fast $ease-out,
+              box-shadow $motion-fast $ease-out;
 }
-
-.start-btn-text { font-size: 32rpx; font-weight: 700; letter-spacing: 0; position: relative; z-index: 2; }
-/* 黑按钮内的白色箭头圆点：与首页 Hero CTA 完全同形 */
+.start-btn-text {
+  font-size: 31rpx;
+  font-weight: $weight-bold;
+  letter-spacing: 0.5rpx;
+  position: relative;
+  z-index: 2;
+}
+/* 墨按钮内的白色箭头圆点：与首页 Hero CTA 完全同形 */
 .start-btn-arrow {
   width: 44rpx;
   height: 44rpx;
@@ -1249,15 +1382,13 @@ onShow(() => {
   z-index: 2;
   transition: transform $motion-fast $ease-out;
 }
-/* v31：原先是 `.start-btn:active .start-btn-arrow { transform: translateX(4rpx) }`，
-   依赖已删除的父级 :active 规则（小程序不支持该伪类）→ 这条箭头右探反馈
-   实际上从未生效过。改由 hover-class 驱动：hover 时容器带 .hover-press，
-   用它作后代选择器前缀。 */
-.hover-press .start-btn-arrow { transform: translateX(4rpx); }
+/* hover-class 把 .hover-press 加在按钮自身，故用同元素双类作前缀 */
+.hover-press .start-btn-arrow,
+.start-btn.hover-press .start-btn-arrow { transform: translateX(4rpx); }
 .start-btn-arrow-icon { width: 22rpx; height: 22rpx; transform: rotate(45deg); }
 
 /* 扫描光：斜向高光 6 秒一轮缓慢巡游，与首页 Hero 同源。
-   按钮禁用时不扫（不可用时不应有"活着"的暗示） */
+   按钮禁用时不扫（不可用时不应有"活着"的暗示）。 */
 .start-btn-sheen {
   position: absolute;
   top: -80%;
@@ -1280,104 +1411,18 @@ onShow(() => {
   55%, 100% { transform: rotate(20deg) translateX(760rpx); }
 }
 
-/* 禁用态对齐全局 btn-primary.disabled 语言（浅填充底+灰字，不再叠 opacity 致对比度不足）。
- * v32：字色 $text-4(#C8C8C8) → $text-3(#888888)。#C8C8C8 on #EBEBEB 只有 1.4:1，
- * 而 App.vue 的 .btn-primary.disabled 在 v24 就把这一项改成了 $text-3 并在注释里
- * 写明理由是「读作界面坏了，而不是还没选岗位」。本页与快速练习页是当时漏改的两处，
- * 于是同一颗「开始面试」按钮在「未选岗位」和「额度耗尽」两种禁用成因下，
- * 与首页主按钮的灰不是同一档灰。 */
+/* 禁用态：浅填充底 + 辅助灰字（读作"还没准备好"，而不是"界面坏了"） */
 .start-btn.disabled {
-  background-image: none;
-  background: $bg-fill-strong;
+  background: #E8E2D8;
   box-shadow: none;
   color: $text-3;
   opacity: 1;
 }
 .start-btn.disabled .start-btn-sheen { display: none; }
-.start-btn.disabled .start-btn-arrow { background: rgba(26, 26, 26, 0.06); box-shadow: inset 0 0 0 1rpx rgba(26, 26, 26, 0.10); }
-
-/* ===== 面试官音色：触发行 + 内联展开 ===== */
-.voice-picker {
-  display: flex;
-  align-items: center;
-  gap: 8rpx;
-  padding: 12rpx 24rpx;
-  background: #F5F5F5;
-  border-radius: $radius-pill;
-  flex-shrink: 0;
-  transition: background $motion-fast $ease-out;
+.start-btn.disabled .start-btn-arrow {
+  background: rgba(23, 19, 14, 0.06);
+  box-shadow: inset 0 0 0 1rpx rgba(23, 19, 14, 0.10);
 }
-
-.voice-current {
-  font-size: 26rpx;
-  font-weight: 600;
-  color: #1A1A1A;
-  line-height: 1.2;
-}
-
-/* 箭头随展开状态翻转，是「这一块正开着」的视觉确认。
-   v28：由文字字符 › + rotate 改为 morph-icon（chevron-down-up 帧序列，纯旋转变形）。
-   尺寸 14rpx 同样是"字符墨迹等高"实测标定值（原 font-size 30rpx，墨迹仅 10.8rpx）。
-   颜色烘焙为 #888888，与原来一致；不再需要 .open 的 transform。 */
-.voice-arrow {
-  width: 14rpx;
-  height: 14rpx;
-  flex-shrink: 0;
-}
-
-/* 内联选项列表：就嵌在触发行下方，用浅底把整组托成「一块可选项」 */
-.voice-list {
-  margin-top: 20rpx;
-  background: #FAFAFA;
-  border: 1rpx solid $border-glass;
-  border-radius: $radius-lg;
-  overflow: hidden;
-  animation: fadeUp $motion-fast $ease-out both;
-}
-
-.voice-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 24rpx 28rpx;
-  border-bottom: 1rpx solid #EFEFEF;
-  transition: background $motion-fast $ease-out;
-}
-.voice-row:last-child { border-bottom: none; }
-.voice-row-press { background: #F2F2F2; }
-
-.voice-row-main {
-  display: flex;
-  flex-direction: column;
-}
-
-.voice-row-label {
-  font-size: 28rpx;
-  font-weight: 600;
-  color: #1A1A1A;
-}
-.voice-row.selected .voice-row-label { font-weight: 800; }
-
-.voice-row-trait {
-  font-size: 22rpx;
-  color: #888888;
-  margin-top: 4rpx;
-}
-
-/* 选中标记：实心圆点 + 同心描边环，是"单选"的清晰语言（比孤零零一个点更明确） */
-.voice-check {
-  position: relative;
-  width: 20rpx;
-  height: 20rpx;
-  border-radius: 50%;
-  background: #1A1A1A;
-  flex-shrink: 0;
-}
-.voice-check::before {
-  content: '';
-  position: absolute;
-  top: -6rpx; left: -6rpx; right: -6rpx; bottom: -6rpx;
-  border-radius: 50%;
-  border: 1rpx solid rgba(26, 26, 26, 0.25);
-}
+/* 禁用态箭头是白色图标，压在浅底上会"消失"——压暗到不可读以下反而更糊，
+   保持原样即可（视觉上按钮整体已是浅灰块，读者不会去找图标）。 */
 </style>

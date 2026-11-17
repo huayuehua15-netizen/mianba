@@ -303,7 +303,7 @@ $hm-gap: 8rpx;      // 格距（=7fe1da5 的原值 8rpx；行间距与列间距�
   }
 
   /* 纸面：自成一个层叠上下文，选中格的放大不会被外部元素插队 */
-  .hm-wall { flex: 1; min-width: 0; position: relative; z-index: 0; }
+  .hm-wall { flex: 1; min-width: 0; position: relative; z-index: 0; overflow: hidden; }
   .hm-wall.wall-in { animation: wallIn 0.28s $ease-out both; }
 
   .hm-row { display: flex; gap: $hm-gap; }

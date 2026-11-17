@@ -1,42 +1,19 @@
 <template>
-  <!-- 弹层期间锁掉页面滚动（v25 滚动穿透修复 · 与 medal-detail 同源实测）。
-       ⚠️ page-meta 必须是页面内第一个节点、不能被 wx:if/wx:for 动态增删，
-       故写在页面里，用 style 绑定切换。 -->
+  <!-- 弹层期间锁掉页面滚动（v25 滚动穿透修复）。
+       ⚠️ page-meta 必须是页面内第一个节点、不能被 wx:if/wx:for 动态增删。 -->
   <page-meta :page-style="sheetLockStyle" />
 
   <view class="page">
     <!-- ===== 自定义导航栏（v31 · 转场"串页"根治）=====
      *
-     * 症状（用户实锤截图）：点「最近面试」记录进本页 / 在本页点「继续这场面试」，
-     * 转场瞬间屏幕顶部那一条会露出**首页的内容**（当时滚到的「平均分 / D / 场次」），
-     * 只持续一瞬间。
+     * 本页此前是全项目唯一几个用**原生导航栏**的页面，原生导航页的 webview
+     * 不覆盖「状态栏 + 导航栏」那一条，转场期间会露出下面那层 webview
+     * （表现为顶部一瞬间「露出首页的平均分」）。
+     * 改用自定义导航栏后本页 webview 覆盖 y=0，顶部由本页自己画成不透明白底。
      *
-     * 根因（结构性，不是几何/时序问题）：本页此前是全项目**唯一**几个用
-     * **原生导航栏**的页面（pages.json 里只给了 navigationBarTitleText）。
-     * 原生导航页的 webview **不覆盖「状态栏 + 导航栏」那一条** —— 那一条由原生层绘制。
-     * 转场期间原生层那一笔还没画上去，那一条就露出了**它下面那层 webview**，
-     * 也就是页面栈里本页下面那个页面。首页是自定义导航页（webview 一直铺到 y=0）
-     * 且当时处于滚动状态，于是露出的正好是首页滚到那个位置的「平均分 / D / 场次」。
-     *
-     * 为什么从历史页进来就不明显：历史页滚到那个位置是白底记录卡，与页面底色同色；
-     * 首页那里是深色文字/黑卡，所以一眼就看见。两者机制相同，只是可见度不同 ——
-     * 这也解释了为什么之前按"首页几何算错了"去修（改 statusBar 初始化时机、
-     * 改 100vh、改 redirectTo）全都无效：露出的内容本来就不属于本页的布局。
-     *
-     * 修法：本页改用**自定义导航栏**（与全站其余 10 个页面同一套做法）。
-     * 本页 webview 从此覆盖 y=0 起，顶部那一条由**本页自己**画成不透明白底 +
-     * 标题 + 返回键 —— 原生层不再有"窗口"，也就没有东西可以漏出来。
-     * 顺带补齐：加载中/加载失败时也必须有返回键（原生栏时这两个态一样能返回，
-     * 换成自定义栏必须自己给，否则出错态会把用户困在页面里）。
-     *
-     * ⚠️ 几何必须在**首帧就是真值**：初始化在模块级同步执行，不能丢进 onMounted。
-     *    （本项目反复踩过的坑，见面试页/设置页/关于页同处注释。） -->
+     * ⚠️ 几何必须在**首帧就是真值**：初始化在模块级同步执行，不能丢进 onMounted。 -->
     <view class="nav" :style="navBarStyle">
-      <!-- 导航栏入场分层（v31.4）：转场时导航栏是"突然出现"的，和整页滑动
-           不同步，观感上像被"啪"地拍上来。拆成两层错开时机：
-           ① 白色底（含状态栏那条）整条从上往下**擦出**，与转场同步；
-           ② 标题/返回键内容**上移淡入**，比底晚一点，跟得上整页节奏。
-           两者都用全局 fadeUp / motion 曲线，与全站入场动效同源。 -->
+      <!-- 导航栏入场分层：① 底色整条从上往下擦出；② 内容上移淡入 -->
       <view class="nav-bg"></view>
       <view class="nav-side nav-left anim-in nav-in-back" hover-class="hover-press" @click="goBack">
         <image class="nav-back-icon" :src="ICONS['arrow-left']" mode="aspectFit" />
@@ -48,64 +25,55 @@
     </view>
 
     <template v-if="detail">
-      <!-- 页头：岗位大标题 + meta 一行 + 继续按钮 -->
+      <!-- 页头：等宽眉标 + 岗位大标题 + 等宽 meta 一行 + 状态印章 -->
       <view class="page-head">
-        <view class="page-head-main">
-          <text class="page-head-title">{{ detail.position_name }}</text>
-          <view class="page-head-meta">
-            <text>{{ detail.interview_type }}</text>
-            <text class="dot">·</text>
-            <text>{{ progressText }}</text>
-            <!-- 用时只在有时长时才显示：进行中的面试 duration_seconds 为 0，
-                 原来会渲染成「用时 0 秒」——不是错，但读起来像数据没加载出来。
-                 已完成且确实 0 秒的极端情况也不至于误导（信息只是省略，未被改写）。 -->
-            <template v-if="detail.duration_seconds > 0">
+        <text class="ph-kicker">SESSION ARCHIVE</text>
+        <view class="page-head-row">
+          <view class="page-head-main">
+            <text class="page-head-title">{{ detail.position_name }}</text>
+            <view class="page-head-meta">
+              <text>{{ detail.interview_type }}</text>
               <text class="dot">·</text>
-              <text>用时 {{ formatDuration(detail.duration_seconds) }}</text>
-            </template>
+              <text>{{ progressText }}</text>
+              <!-- 用时只在有时长时才显示：进行中的面试 duration_seconds 为 0，
+                   原来会渲染成「用时 0 秒」—— 读起来像数据没加载出来。 -->
+              <template v-if="detail.duration_seconds > 0">
+                <text class="dot">·</text>
+                <text>用时 {{ formatDuration(detail.duration_seconds) }}</text>
+              </template>
+            </view>
           </view>
-        </view>
-        <view class="status-tag" :class="detail.status">
-          <text class="status-text">{{ statusText(detail.status) }}</text>
+          <!-- 状态：进行中 = 朱砂描边，已完成 = 墨色，已中断 = 灰 -->
+          <view class="status-tag" :class="detail.status">
+            <text class="status-text">{{ statusText(detail.status) }}</text>
+          </view>
         </view>
       </view>
 
-      <!-- 进行中的面试：黑材质卡 + 脉冲点，与首页同源语言 -->
+      <!-- 进行中的面试：墨材质卡 + 朱砂脉冲点，与首页同源语言 -->
       <view v-if="detail.status === 'in_progress'" class="resume-card" hover-class="hover-press" @click="goResume">
         <view class="resume-left">
           <view class="resume-dot"></view>
           <text class="resume-text">继续这场面试</text>
         </view>
-        <!-- v28：原为文字字符 →，换成与全站同源的 chevron-right 图标。
-             卡片是黑材质渐变（#333→#161616），故用白色变体（原字符为白 70%）。
-             尺寸按"字符墨迹等高"标定（34rpx 字号 → 墨迹约 12rpx，图标给 15rpx）。 -->
         <image class="resume-arrow" :src="ICONS['chevron-right-white']" mode="aspectFit" />
       </view>
 
-      <!-- 成绩卡 + 报告入口（v24 新增）：这是本页此前最大的缺口。
-           历史详情页原本只有「逐题回放」（题目/我的回答/AI 单轮点评/追问），
-           而 total_score、grade、strengths、weaknesses、suggestions、五维数据
-           在这页里 0 次出现 —— 报告页（pages/report/index）在全项目的入口只有
-           面试页的 4 处 redirectTo。结果：用户当场看完报告→退出→从历史点进来，
-           那份五维报告就再也找不回来了（只能重打一场）。
-           这里补一张成绩卡主操作，把「已完成」的场次接回报告页。
+      <!-- 成绩卡 + 报告入口（v24 新增）：把「已完成」的场次接回报告页。
            报告是异步生成的，detail.report 为空时不显示入口（避免点进去是错误态）。 -->
       <view class="score-card" v-if="detail.status === 'completed' && detail.total_score != null">
         <view class="score-main">
           <text class="score-label">本场总分</text>
           <!-- P1 修复（2026-10-11）：评分降级时必须与报告页同口径。
                降级 = AI 全程不可用导致**没有任何真实评分**，此时 total_score 的 0
-               代表「无数据」，不是「能力差」。此前这里无条件渲染数字与等级，
-               于是同一场面试：报告页显示「— + 本次未能完成评分」，
-               历史详情页却显示「0 分 · D 级」—— 把服务故障说成了用户能力问题。
-               降级判据取自报告本体（detail.report.scoring_degraded），
-               报告尚未生成（detail.report 为空）时保持原样显示数字。 -->
+               代表「无数据」，不是「能力差」。 -->
           <view class="score-row" v-if="isScoringDegraded">
             <text class="score-num">—</text>
           </view>
           <view class="score-row" v-else>
             <text class="score-num">{{ detail.total_score }}</text>
             <text class="score-unit">分</text>
+            <!-- 段位印章：朱砂（签名元素） -->
             <view class="score-grade" :class="'g-' + (detail.grade || 'D')" v-if="detail.grade">
               <text class="score-grade-text">{{ detail.grade }}</text>
             </view>
@@ -124,8 +92,9 @@
         </view>
       </view>
 
-      <!-- 轮次列表：编辑式对话流，去盒子、细线分隔。
-           层级：问题（主角）> AI 点评（黑材质反色块，故事重点）> 我的回答（引述式弱化）> 追问 -->
+      <!-- 轮次列表：时间轴语言。
+           左侧发丝竖线 + 等宽轮次序号，右侧内容。
+           层级：问题（主角）> AI 点评（朱砂左边条）> 我的回答（引述式弱化）> 追问 -->
       <view class="rounds">
         <view class="round" v-for="round in rounds" :key="round.round_number">
           <view class="round-head">
@@ -137,9 +106,8 @@
           <view v-if="round.user_answer" class="answer-block">
             <text class="block-label">我的回答</text>
             <!-- v32 长文本折叠：真实作答常有 300~800 字，直接铺开会把本轮题面与
-                 AI 点评推到几屏之外 —— 回顾本该"一眼扫完一场"，长墙让它变成翻页苦役。
-                 折叠阈值取 200 字（约 12 行）：低于它铺开更好读（折叠反而多一次点击），
-                 高于它才收。展开是纯展示状态，不请求、不改数据。 -->
+                 AI 点评推到几屏之外 —— 回顾本该"一眼扫完一场"。
+                 折叠阈值取 200 字（约 12 行）。 -->
             <text class="answer" :class="{ collapsed: isLong(round.user_answer) && !isOpen('a' + round.round_number) }">{{ round.user_answer }}</text>
             <view
               v-if="isLong(round.user_answer)"
@@ -173,27 +141,13 @@
 
       <view v-if="rounds.length === 0" class="empty-tip">这场面试暂无轮次记录</view>
 
-      <!-- AI 生成内容声明（v30 补）。
-           本页会原样回放每一轮的 AI 点评（.feedback-block 的 ai_feedback），
-           属于「展示 AI 生成内容」；但此前**整页没有任何标识** ——
-           而面试页、报告页、快速练习页三处展示 AI 内容的地方都有。
-           按微信对生成式内容标识的要求与本站既有口径补齐，文案与报告页同源。
-           位置：危险操作之前，避免与页尾删除入口挤在一起。 -->
+      <!-- AI 生成内容声明（v30 补）：本页会原样回放每一轮的 AI 点评 -->
       <view class="ai-disclaimer">
         <text>本页 AI 点评由大模型生成，仅供学习参考，不构成任何录用或评价依据</text>
       </view>
 
-      <!-- 页尾危险操作（v25 重做 · 定稿）。
-           ① 图标归位：本页原先自己手搓了一个 data-URI 垃圾桶（简化形、描边 1.8、红色），
-              而注册表里早有 settings 页在用的 Lucide Trash2（描边 2.0）——手搓那个
-              形制不是同一套、描边更细，放进页面就是「看着不是一家的」。
-              现按项目规范新增 trash-danger 变体（#B4453F，与 man-delete 同档），
-              由 gen-icons.mjs 统一烘焙，页面只做引用。
-           ② 形态：不做按钮、不做卡片。破坏性低频操作在页尾只该是「一行安静的入口」——
-              满宽描边框会被读成主按钮（与「继续这场面试」那张黑卡抢注意力）；
-              整块浅灰卡又把它抬成独立区块（更像 B 端后台的危险操作面板）。
-           ③ 不写「将一并清除」这类后果说明：真正的后果已由二次确认弹窗承担
-              （onDelete 的 confirmColor 已是 #B4453F），页尾再重复像在求用户别删。 -->
+      <!-- 页尾危险操作（v25 重做 · 定稿）：
+           不做按钮、不做卡片。破坏性低频操作在页尾只该是「一行安静的入口」。 -->
       <view class="danger-zone">
         <view class="danger-row" hover-class="danger-row-press" @click="onDelete">
           <image class="del-icon" :src="ICONS['trash-danger']" mode="aspectFit" />
@@ -207,9 +161,9 @@
       <text class="state-tip">请检查网络后重试</text>
       <view class="btn-retry" hover-class="hover-press" @click="loadData">重新加载</view>
     </view>
-    <view v-else class="loading">加载中...</view>
+    <view v-else class="loading">加载中…</view>
 
-    <!-- 转场期间盖住底部 tabBar 高度带（见 script 里 VEIL_TOP_OFFSET 的根因说明） -->
+    <!-- 转场期间盖住底部 tabBar 高度带 -->
     <view v-if="enterVeil" class="enter-veil" :style="veilStyle"></view>
 
     <!-- 删除确认：light 变体 + 红色确认键（破坏性语义） -->
@@ -486,96 +440,65 @@ onReady(() => {
 </script>
 
 <style lang="scss" scoped>
+/* ============================================================================
+ * 面试详情 · 纸本朱砂（v34）
+ * ============================================================================
+ * 本页的立意：**一场面试的存档页**。
+ *   · 轮次回顾走"时间轴"语言：左侧发丝竖线 + 等宽轮次序号
+ *   · 问题=主角（正文色/加粗），回答=引述（凹槽底），AI 点评=朱砂左边条
+ *   · 成绩卡：等宽分数 + 等级色段位印章（v35）
+ * ========================================================================== */
 .page {
-  padding: 24rpx 48rpx calc(48rpx + env(safe-area-inset-bottom));
   min-height: 100vh;
-  background: #FFFFFF;
+  background: $paper;
+  /* v35 纸张纹理（与首页同配方）：极淡斜向条纹，把纯色底"做旧"一点 */
+  background-image: repeating-linear-gradient(
+    92deg,
+    rgba(23, 19, 14, 0.014) 0rpx,
+    rgba(23, 19, 14, 0.014) 1rpx,
+    transparent 1rpx,
+    transparent 4rpx
+  );
+  padding: 0 $page-padding calc(96rpx + env(safe-area-inset-bottom));
   box-sizing: border-box;
 }
-.page::before { display: none; }
 
-/* 转场底部遮挡：盖住屏幕最下方那一条（tabBar 高度带）。
-   ⚠️ 高度必须 ≥ 那条带：tabBar 50px + 底部安全区 34px ≈ 84px。
-   这里给 160px 兜底 —— v31 首版只给了 50px（100rpx + env 解析为 0），
-   结果只盖住下半截、上半截继续露黑块（用户复测"还在"）。宁可多盖。
-   `bottom: 0` 是兜底锚点：本项目已验证 position:fixed 的包含块是**视口**且
-   不跟随转场动画平移（见面试页注释），所以 bottom:0 就是屏幕底边。
-   量到屏幕高时由 veilStyle 用 top/height 精确覆盖（此时 bottom 被 top 覆盖不影响）。
-   pointer-events: none —— 纯遮挡层，绝不能吃到「删除这条记录」的点击。
-   z-index 99 < confirm-sheet 的 1000，不会压住删除确认弹窗。
-   ⚠️ **不要加 transition**：v31.2 加了 240ms 淡出，用户看到"白条当着面慢慢消失"
-   （见 script 里 v31.3 时序说明）。使命只有转场那 300ms，之后瞬间撤除。 */
-.enter-veil {
+/* ===== 自定义导航栏 =====
+ * v33：吸顶固定 + 实色底（不能透明，否则滚动时文字透出来）。
+ * 页面用 .nav-hold 等高占位块把内容顶下来。 */
+.nav {
   position: fixed;
+  top: 0;
   left: 0;
   right: 0;
-  bottom: 0;
-  height: 160px;
-  background: #FFFFFF;
-  pointer-events: none;
-  z-index: 99;
-}
-
-/* ===== 自定义导航栏（v31 · 转场串页根治）=====
-   这一层就是替代原生导航栏的那一层，**必须是不透明白底**：
-   转场期间它就是"盖住下面那层 webview"的东西（原生导航栏不再存在，
-   也就没有"原生层还没画上去"的窗口）。
-   负边距把导航栏从 .page 的内边距里拉出来做满宽 —— 状态栏那一条也由本页绘制，
-   而不是靠原生层。padding-top 由 navBarStyle 动态给（状态栏高度）。 */
-.nav {
+  z-index: 90;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin: -24rpx -48rpx 8rpx;
-  padding: 0 48rpx 16rpx;
-  /* 背景交给 .nav-bg（要做擦出动画）—— 若这里也写 background:#FFFFFF，
-     整条就是常白的，擦出动画就看不见了。 */
-  background: transparent;
+  padding-bottom: $nav-gap-bottom;
   box-sizing: border-box;
-  position: relative;
 }
-
-/* ===== v31.4 导航栏入场 =====
- * 原来导航栏没有任何入场动效：转场滑动中它就那么"突然出现"，
- * 和整页的横向滑动不同步 → 观感是"被拍上来"，很生硬。
- *
- * 拆两层、错开时机，各司其职：
- * ① **.nav-bg 白色底擦出**（scaleY 0→1，transform-origin: top）：
- *    转场期间原生导航栏已经不在了，本层同时承担"盖住下层 webview"的职责，
- *    所以它必须**从第一帧就完全不透明**，不能有淡入，否则又把穿透放回来。
- *    → 用 scaleY 擦出（不改变不透明度），既能看出擦的过程，又始终不透明。
- * ② **标题/返回键内容淡入上移**：这部分不参与遮挡，可以老老实实淡入，
- *    用全站 fadeUp 语言 + 小延迟，跟上整页节奏。
- *
- * 时长/曲线全部取全局 token（$motion-fast / $ease-out），与全站入场一致。 */
 .nav-bg {
   position: absolute;
-  left: 0; right: 0; top: 0; bottom: 0;
-  background: #FFFFFF;
-  transform-origin: top center;
-  animation: navWipe $motion-fast $ease-out both;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: $paper;
+  border-bottom: 1rpx solid $rule;
 }
-@keyframes navWipe {
-  from { transform: scaleY(0); }
-  to   { transform: scaleY(1); }
-}
-/* 内容层：比白色底晚一点点，制造"底先落位、内容再浮现"的层次 */
-.nav-in-title   { animation: fadeUp $motion-base $ease-out 0.06s both; }
-.nav-in-back    { animation: fadeUp $motion-base $ease-out 0.09s both; }
 .nav-side {
-  /* 热区 88rpx（44pt，微信可点元素建议值），与全站自定义导航栏同刻度 */
+  position: relative;
   flex-shrink: 0;
   display: flex;
   align-items: center;
-  padding: 0 24rpx;
+  height: $nav-side-h;
+  padding: 0 $nav-back-gap;
   box-sizing: border-box;
-  height: 88rpx;
-  position: relative;
-  z-index: 1;
 }
-.nav-left { justify-content: flex-start; padding-left: 0; }
-.nav-right { width: 56rpx; flex-shrink: 0; }
-.nav-back-icon { width: 44rpx; height: 44rpx; display: block; }
+.nav-left { padding-left: $page-padding; }
+.nav-right { width: $nav-hold-w; }
+.nav-back-icon { width: 38rpx; height: 38rpx; }
 .nav-center {
   position: absolute;
   left: 0; right: 0; top: 0; bottom: 0;
@@ -583,470 +506,435 @@ onReady(() => {
   align-items: center;
   justify-content: center;
   pointer-events: none;
-  z-index: 1;
 }
 .nav-title {
-  font-size: 34rpx;
-  font-weight: 800;
-  color: #1A1A1A;
-  letter-spacing: -0.5rpx;
+  font-size: 33rpx;
+  font-weight: $weight-heavy;
+  color: $text-1;
+  letter-spacing: -0.4rpx;
 }
+.nav-in-back { animation: fadeUp $motion-base $ease-out both; }
+.nav-in-title { animation: fadeUp $motion-base $ease-out 0.03s both; }
 
-/* 页头 */
+/* ===== 页头 ===== */
 .page-head {
+  padding: 36rpx 0 28rpx;
+  border-bottom: 1rpx solid $rule;
+}
+.ph-kicker {
+  display: block;
+  font-family: $font-mono;
+  font-size: 19rpx;
+  font-weight: $weight-bold;
+  color: $verm;
+  letter-spacing: 2.6rpx;
+  margin-bottom: 14rpx;
+}
+.page-head-row {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 24rpx;
-  margin-bottom: 32rpx;
+  gap: 20rpx;
 }
 .page-head-main { flex: 1; min-width: 0; }
 .page-head-title {
-  font-size: 56rpx;
-  font-weight: 900;
-  color: #1A1A1A;
-  line-height: 1.1;
-  letter-spacing: -2rpx;
   display: block;
+  font-family: $font-display;
+  font-size: 48rpx;
+  font-weight: $weight-heavy;
+  color: $text-1;
+  letter-spacing: -1.4rpx;
+  line-height: 1.15;
 }
 .page-head-meta {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 8rpx;
-  margin-top: 16rpx;
-  font-size: 24rpx;
-  color: #888888;
+  flex-wrap: wrap;
+  gap: 7rpx;
+  margin-top: 14rpx;
 }
-.page-head-meta .dot { color: #C8C8C8; }
+.page-head-meta text {
+  font-family: $font-mono;
+  font-size: 21rpx;
+  color: $text-3;
+  font-variant-numeric: tabular-nums;
+}
+.page-head-meta .dot { font-size: 19rpx; color: $text-4; }
 
-/* ===== 状态标识（v31 重做）=====
- * 原来三态共用一颗纯黑实底胶囊（padding 6rpx 16rpx，扁而局促）。两个问题：
- *   ① 白页上「黑胶囊 + 大黑字标题 + 下方整张黑材质 resume-card」三块黑叠在一起，
- *      右下角那颗胶囊像贴在页头的一块重物，且与下方的黑卡抢重量；
- *   ② 已完成/进行中/已中断长得一模一样，颜色不承担任何语义。
- * 现在：
- *   · 进行中 —— 浅填充胶囊 + 墨色呼吸点（唯一带「活」感的状态，且不与下方黑卡抢）
- *   · 已完成 —— 墨色小字，克制的"归档"感
- *   · 已中断 —— 灰字，最轻，明确表示这场没走完
- * 呼吸点只动 transform + opacity（合成层），不引入重绘。 */
+/* 状态印章：进行中=朱砂描边，已完成=墨底，已中断=凹槽 */
 .status-tag {
   flex-shrink: 0;
-  margin-top: 14rpx;
-  display: inline-flex;
-  align-items: center;
-  gap: 10rpx;
-  padding: 8rpx 20rpx;
-  border-radius: $radius-pill;
-  background: $bg-fill;
+  padding: 8rpx 16rpx;
+  border-radius: $radius-xs;
+  border: 1rpx solid $rule-strong;
+  background: $paper-sunken;
+  margin-top: 6rpx;
 }
 .status-text {
-  font-size: 22rpx;
-  color: $text-2;
-  font-weight: $weight-semibold;
-  line-height: 1;
+  font-family: $font-mono;
+  font-size: 19rpx;
+  font-weight: $weight-bold;
+  color: $text-3;
+  letter-spacing: 0.6rpx;
 }
-/* 进行中：墨点 + 浅填充底。点用伪元素做呼吸，不占 DOM */
-.status-tag.in_progress { background: $bg-fill; }
-.status-tag.in_progress::before {
-  content: '';
-  width: 12rpx;
-  height: 12rpx;
-  border-radius: 50%;
+.status-tag.in_progress {
+  border-color: $verm-line;
+  background: $verm-soft;
+}
+.status-tag.in_progress .status-text { color: $verm; }
+.status-tag.completed {
+  border-color: $ink;
   background: $ink;
-  flex-shrink: 0;
-  animation: statusBreath 1.6s $ease-smooth infinite;
 }
-.status-tag.in_progress .status-text { color: $ink; }
-@keyframes statusBreath {
-  0%, 100% { transform: scale(1);    opacity: 1; }
-  50%      { transform: scale(0.72); opacity: 0.45; }
-}
-/* 已完成：墨字无底，归档感；不留胶囊底避免与"进行中"混淆 */
-.status-tag.completed { background: transparent; padding-left: 0; padding-right: 0; }
-.status-tag.completed .status-text { color: $ink; }
-/* 已中断：最轻，灰字 */
-.status-tag.interrupted { background: transparent; padding-left: 0; padding-right: 0; }
-.status-tag.interrupted .status-text { color: $text-3; font-weight: $weight-medium; }
+.status-tag.completed .status-text { color: #FFFFFF; }
 
-/* 进行中：黑材质卡 + 脉冲点，与首页 Hero / resume 同源语言 */
+/* ===== 进行中：墨材质卡 + 朱砂脉冲点 ===== */
 .resume-card {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 30rpx 32rpx;
-  margin-bottom: 36rpx;
-  border-radius: $radius-xl;
-  /* 黑材质唯一配方收口（原 180deg 竖向渐变与全站 155deg 斜向不一致）；
-     落影从 0.28 收到 0.20：白页上单张卡不需要那么重的悬空感，
-     与首页 Hero / 报告页 Hero 的克制量级对齐 */
-  background-image: $ink-gradient;
-  box-shadow: $ink-edge, 0 12rpx 32rpx rgba(26, 26, 26, 0.20);
+  gap: 20rpx;
+  padding: 26rpx 28rpx;
+  margin: 28rpx 0;
+  border-radius: $radius-lg;
+  background: $ink-gradient;
+  box-shadow: $ink-edge, 0 10rpx 26rpx rgba(23, 19, 14, 0.22);
+  transition: opacity $motion-base $ease-out, transform $motion-base $ease-out;
 }
-.resume-left { display: flex; align-items: center; gap: 18rpx; }
+.resume-left { display: flex; align-items: center; gap: 16rpx; }
 .resume-dot {
   position: relative;
   width: 14rpx;
   height: 14rpx;
   border-radius: 50%;
-  background: #FFFFFF;
+  background: $verm;
   flex-shrink: 0;
 }
-/* v31：白点波纹同样移到伪元素（见 interview-card / 首页 / 历史列表的同源修正）。
-   这是黑材质底上的白色波纹，只能用 transform 扩散 —— box-shadow 在深色底上
-   额外多一层合成开销，且 spread 变化会触发重绘。 */
 .resume-dot::after {
   content: '';
   position: absolute;
-  inset: 0;
+  top: 0; left: 0; right: 0; bottom: 0;
   border-radius: 50%;
-  background: rgba(255, 255, 255, 0.40);
-  animation: pulseDotLight 1.8s $ease-out infinite;
+  background: rgba(192, 57, 43, 0.4);
+  animation: pulseDot 1.8s $ease-out infinite;
 }
-@keyframes pulseDotLight {
-  0%   { transform: scale(1);   opacity: 0.7; }
+@keyframes pulseDot {
+  0%   { transform: scale(1);   opacity: 0.55; }
   70%  { transform: scale(2.4); opacity: 0; }
   100% { transform: scale(2.4); opacity: 0; }
 }
-.resume-text { font-size: 30rpx; font-weight: 700; color: #FFFFFF; }
-/* v28：文字字符 → 已换成 chevron 图标，尺寸由 width/height 决定（不再是 font-size） */
-.resume-arrow { width: 15rpx; height: 15rpx; flex-shrink: 0; }
+.resume-text {
+  font-size: 29rpx;
+  font-weight: $weight-bold;
+  color: #FFFFFF;
+  letter-spacing: -0.2rpx;
+}
+.resume-arrow { width: 24rpx; height: 24rpx; flex-shrink: 0; }
 
-/* ===== 成绩卡（v24）=====
-   用黑材质（与首页 Hero / 报告页 Hero 同源），因为「查看完整报告」是本页最重要的
-   主操作——用户从历史进来，最想要的往往不是逐题回放，而是那份五维报告。
-   卡片同时给出总分与段位，让「有分数但详情页不提分数」的断层消失。 */
+/* ===== 成绩卡 ===== */
 .score-card {
+  margin: 28rpx 0;
+  padding: 28rpx;
+  border-radius: $radius-lg;
+  background: $paper-card;
+  border: 1rpx solid $rule;
+}
+.score-main { margin-bottom: 24rpx; }
+.score-label {
+  display: block;
+  font-family: $font-mono;
+  font-size: 18rpx;
+  font-weight: $weight-bold;
+  color: $text-3;
+  letter-spacing: 2rpx;
+  margin-bottom: 14rpx;
+}
+.score-row {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 24rpx;
-  padding: 28rpx 32rpx;
-  margin-bottom: 36rpx;
-  border-radius: $radius-xl;
-  background-image: $ink-gradient;
-  box-shadow: $ink-edge, 0 16rpx 40rpx rgba(26, 26, 26, 0.26);
-  overflow: hidden;
+  gap: 10rpx;
 }
-.score-main { display: flex; flex-direction: column; min-width: 0; }
-.score-label {
+/* 本场总分：等宽大读数 */
+.score-num {
+  @include readout(72rpx);
+  font-weight: $weight-heavy;
+  color: $text-1;
+  letter-spacing: -3rpx;
+}
+.score-unit {
   font-size: 22rpx;
   font-weight: $weight-semibold;
-  color: rgba(255, 255, 255, 0.62);
-  letter-spacing: 2rpx;
+  color: $text-3;
 }
-.score-row { display: flex; align-items: baseline; gap: 10rpx; margin-top: 12rpx; }
-.score-num {
-  font-family: $font-display;
-  font-size: 72rpx;
-  font-weight: $weight-black;
-  color: #FFFFFF;
-  line-height: 1;
-  letter-spacing: -2rpx;
-  font-variant-numeric: tabular-nums;
-}
-.score-unit { font-size: 22rpx; color: rgba(255, 255, 255, 0.55); font-weight: $weight-medium; }
-/* 降级说明：黑卡上的弱化文字。用白 62% 与 .score-label 同档，
-   保证在黑材质卡上对比度充足（白 62% 压 #161616 约 7:1）。
-   字号 22rpx 与 .score-label / .score-unit 同档，不引入新字阶。 */
-.score-degraded-note {
-  margin-top: 10rpx;
-  font-size: 22rpx;
-  font-weight: $weight-medium;
-  color: rgba(255, 255, 255, 0.62);
-}
-/* 段位方块：黑卡上的反白徽章（与列表页的实心徽章区分开——这里是深底） */
+/* 段位印章：v35 按等级取色（模板绑定 g-S…g-D，口径与历史页 .grade-badge 同源）。
+   旋转 + 等级色描边 + 等级浅底 —— 「91 分 S」与「64 分 C」从此一眼分得出。 */
 .score-grade {
-  width: 40rpx;
-  height: 40rpx;
-  border-radius: 12rpx;
+  width: 52rpx;
+  height: 52rpx;
+  border-radius: $radius-xs;
+  border: 2rpx solid $grade-d;
+  background: $grade-d-soft;
   display: flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  background: #FFFFFF;
-  margin-left: 6rpx;
+  margin-left: 8rpx;
+  transform: rotate(-5deg);
 }
 .score-grade-text {
-  font-family: $font-display;
-  font-size: 24rpx;
-  font-weight: 900;
-  color: $ink;
+  font-family: $font-mono;
+  font-size: 26rpx;
+  font-weight: $weight-black;
+  color: $grade-d;
   line-height: 1;
 }
-/* 主操作：白胶囊（黑卡上的唯一高对比实体，与首页 Hero CTA 同语言） */
+.score-grade.g-S { border-color: $grade-s; background: $grade-s-soft; }
+.score-grade.g-S .score-grade-text { color: $grade-s; }
+.score-grade.g-A { border-color: $grade-a; background: $grade-a-soft; }
+.score-grade.g-A .score-grade-text { color: $grade-a; }
+.score-grade.g-B { border-color: $grade-b; background: $grade-b-soft; }
+.score-grade.g-B .score-grade-text { color: $grade-b; }
+.score-grade.g-C { border-color: $grade-c; background: $grade-c-soft; }
+.score-grade.g-C .score-grade-text { color: $grade-c; }
+.score-grade.g-D { border-color: $grade-d; background: $grade-d-soft; }
+.score-grade.g-D .score-grade-text { color: $grade-d; }
+.score-degraded-note {
+  display: block;
+  font-size: 21rpx;
+  color: $text-3;
+  margin-top: 10rpx;
+}
+/* 报告入口：墨色实底按钮 */
 .score-go {
   display: flex;
   align-items: center;
+  justify-content: center;
   gap: 10rpx;
-  padding: 18rpx 24rpx;
-  border-radius: $radius-pill;
-  background: #FFFFFF;
-  flex-shrink: 0;
+  height: 86rpx;
+  border-radius: $radius-btn;
+  background: $ink;
   transition: opacity $motion-fast $ease-out, transform $motion-fast $ease-out;
 }
-/* 报告未生成：降为描边态，不给「可以点」的错觉 */
-.score-go.is-off {
-  background: rgba(255, 255, 255, 0.12);
-  box-shadow: inset 0 0 0 1rpx rgba(255, 255, 255, 0.18);
+.score-go.is-off { background: $bg-fill-strong; }
+.score-go-text {
+  font-size: 27rpx;
+  font-weight: $weight-bold;
+  color: #FFFFFF;
 }
-.score-go-text { font-size: 28rpx; font-weight: $weight-bold; color: $ink; }
-.score-go.is-off .score-go-text { color: rgba(255, 255, 255, 0.62); }
-.score-go-arrow { width: 13rpx; height: 13rpx; flex-shrink: 0; }
+.score-go.is-off .score-go-text { color: $text-3; }
+.score-go-arrow { width: 22rpx; height: 22rpx; }
 
-/* ===== 轮次列表 ===== */
-.rounds { display: flex; flex-direction: column; }
+/* ===== 轮次列表：时间轴 ===== */
+.rounds { padding-top: 8rpx; }
 .round {
   position: relative;
-  padding: 36rpx 0 34rpx;
-  border-bottom: 1rpx solid #EBEBEB;
+  padding: 28rpx 0 28rpx 34rpx;
+  border-bottom: 1rpx solid $rule;
 }
 .round:last-child { border-bottom: none; }
-/* ===== 时间线脊（v32）=====
- * 回顾页最缺的是「这是第几轮」的空间感：此前每轮只有一串编号 01/02/03
- * 与一条通栏细线，视觉上像三段互不相干的段落堆在一起。
- * 这里补一条 2rpx 竖脊 + 编号圆点，把整页读成一条**面试进程**：
- *   脊线从第一轮贯穿到最后一轮，每轮在脊上钉一个点。
- *
- * 定位约定（改前必读）：
- *   · 竖脊挂 .round::before —— 相对**整轮**定位，才能跨过轮与轮之间的空隙
- *     （若挂在 .round-head 上，脊线会在每轮结尾断开，读作"虚线"）。
- *   · 圆点挂 .round-head::after —— 相对 .round-head 定位，与编号**同一条基线**，
- *     编号字号调档时点仍咬合（若也挂 .round 就得硬算 padding-top，容易错位）。
- *
- * 单色纪律：脊用 $track(#F0F0F0)，点用 $ink —— 只有锚点是黑的，
- * 与全站「凹槽 + 墨点」语法（progress-bar / status-mark）同源。 */
+/* 时间轴竖线：左侧一条发丝线，读作"一条连续的时间" */
 .round::before {
   content: '';
   position: absolute;
-  left: 6rpx;
-  top: 44rpx;
-  bottom: 0;
-  width: 2rpx;
-  background: $track;
+  left: 0;
+  top: 34rpx;
+  bottom: 28rpx;
+  width: 1rpx;
+  background: $rule-strong;
 }
-/* 最后一轮：脊线收在半程，表示"到此为止"（不做无限延伸的假象） */
-.round:last-child::before { bottom: 50%; }
 .round-head {
-  position: relative;
   display: flex;
-  align-items: center;
-  gap: 16rpx;
-  margin-bottom: 20rpx;
-  /* 44rpx = 脊线(6) + 点(14) + 间距(24)，让编号与题面文字左对齐 */
-  padding-left: 44rpx;
+  align-items: baseline;
+  gap: 12rpx;
+  margin-bottom: 12rpx;
 }
-/* 编号前的墨点：钉在脊线上，是本轮的"时间戳" */
-.round-head::after {
-  content: '';
-  position: absolute;
-  left: -7rpx;
-  /* 与 34rpx 编号的视觉中线对齐：编号行高 1 → 17rpx 中心，点 14rpx → 上移 7rpx */
-  top: 10rpx;
-  width: 14rpx;
-  height: 14rpx;
-  border-radius: 50%;
-  background: $ink;
-}
-/* 最后一轮的点落灰：进程到此结束 */
-.round:last-child .round-head::after { background: $ash; }
+/* 轮次序号：朱砂等宽两位 */
 .round-no {
   font-family: $font-mono;
-  font-size: 34rpx;
-  font-weight: 900;
-  color: #1A1A1A;
-  line-height: 1;
-  letter-spacing: -1rpx;
+  font-size: 22rpx;
+  font-weight: $weight-black;
+  color: $verm;
+  letter-spacing: 1rpx;
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
 }
 .round-type {
-  font-size: 20rpx;
-  color: #888888;
-  background: $bg-fill;
-  padding: 5rpx 16rpx;
-  border-radius: $radius-pill;
-  font-weight: 500;
-  letter-spacing: 1rpx;
+  font-family: $font-mono;
+  font-size: 18rpx;
+  color: $text-3;
+  letter-spacing: 0.6rpx;
+  border: 1rpx solid $rule-strong;
+  border-radius: $radius-xs;
+  padding: 2rpx 8rpx;
 }
-/* 题面：本页主角，但不再用 700 字重压成长段黑墙。
-   面试题在真机上常有 4-6 行，700 字重 + 31rpx 会糊成一块；
-   降到 600 并把行高放开到 1.68，仍是全页最重的一档（与回答 27rpx 拉开层级），
-   但读起来是「一段话」而不是「一条标题」。 */
+/* 问题：主角 */
 .question {
-  font-size: 30rpx;
+  display: block;
+  font-size: 29rpx;
   font-weight: $weight-semibold;
   color: $text-1;
-  line-height: 1.68;
-  letter-spacing: 0.2rpx;
-  display: block;
-  margin-bottom: 24rpx;
-  word-break: break-word;
+  line-height: 1.72;
+  letter-spacing: -0.2rpx;
+  margin-bottom: 20rpx;
 }
 
-/* 我的回答：引述式弱化（左侧细线，不抢戏） */
-.answer-block { margin-bottom: 20rpx; }
+/* 回答：引述式弱化（凹槽底 + 发丝描边） */
+.answer-block {
+  padding: 20rpx 22rpx;
+  border-radius: $radius-sm;
+  background: $paper-sunken;
+  margin-bottom: 18rpx;
+}
 .block-label {
-  font-size: 20rpx;
-  color: #888888;
-  font-weight: 600;
-  letter-spacing: 2rpx;
   display: block;
+  font-family: $font-mono;
+  font-size: 18rpx;
+  font-weight: $weight-bold;
+  color: $text-3;
+  letter-spacing: 1.6rpx;
   margin-bottom: 10rpx;
 }
 .answer {
   display: block;
-  font-size: 27rpx;
-  color: #3D3D3D;
-  line-height: 1.75;
+  font-size: 26rpx;
+  line-height: 1.74;
+  color: $text-2;
+  letter-spacing: 0.1rpx;
   word-break: break-word;
-  border-left: 2rpx solid #DCDCDC;
-  padding-left: 20rpx;
 }
-/* ===== 折叠态（v32）=====
- * 用 -webkit-line-clamp 截断：小程序（Skyline 与 WebView 两种渲染器）都支持，
- * 不必用 JS 量行数。末行会被优雅省略，配合下方「展开全部」给出明确出口。
- * 折叠上限 6 行（≈160rpx）：再多就等同于没折。
- *
- * ⚠️ 展开/收起不用 height 过渡：
- *    height 从 auto 无法过渡到具体值，而 JS 量高再动画会引入一帧抖动；
- *    clamp 的切换本身是瞬时的布局变化，但它发生在**用户点了按钮之后** ——
- *    那是主动操作，瞬时响应反而比 300ms 的动画更"跟手"。
- *    这里只给展开提示行一个 opacity 过渡，作为"操作被受理"的反馈。 */
 .answer.collapsed {
   display: -webkit-box;
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: 6;
+  -webkit-line-clamp: 12;
   overflow: hidden;
 }
 .expand-toggle {
-  display: inline-flex;
+  display: flex;
   align-items: center;
   gap: 8rpx;
-  /* 热区：文字本身只有 24rpx 高，靠 padding 撑到 ~56rpx（28pt），
-     并在左侧对齐正文缩进，点起来不偏离阅读动线 */
-  margin-top: 12rpx;
-  margin-left: 20rpx;
-  padding: 14rpx 0;
-  min-height: 56rpx;
-  box-sizing: border-box;
+  margin-top: 14rpx;
   transition: opacity $motion-fast $ease-out;
 }
 .expand-text {
-  font-size: 24rpx;
-  color: $text-2;
+  font-size: 22rpx;
+  color: $verm;
   font-weight: $weight-semibold;
-  letter-spacing: 0.5rpx;
-  line-height: 1;
 }
 .expand-arrow {
-  width: 22rpx;
-  height: 22rpx;
-  display: block;
-  transition: transform $motion-base $ease-out;
+  width: 20rpx;
+  height: 20rpx;
+  transition: transform $motion-fast $ease-out;
 }
-/* 展开后箭头翻转：状态与文案同步，一眼知道再点会收回 */
 .expand-arrow.up { transform: rotate(180deg); }
 
-/* AI 点评：整页的故事重点 → 黑材质反色块。
- * data-ink 原则：重要的内容用最强的对比，让反馈「无法被忽略」。 */
+/* AI 点评：朱砂左边条 + 浅朱砂底（批注应该有自己的颜色） */
 .feedback-block {
-  margin-bottom: 20rpx;
-  padding: 26rpx 28rpx;
-  border-radius: $radius-lg;
-  background-image: $ink-gradient;
-  box-shadow: $ink-edge;
+  padding: 18rpx 20rpx;
+  background: $verm-soft;
+  border-left: 4rpx solid $verm;
+  border-radius: 0 $radius-sm $radius-sm 0;
+  margin-bottom: 18rpx;
 }
 .feedback-label {
-  font-size: 20rpx;
-  color: rgba(255, 255, 255, 0.50);
-  font-weight: 600;
-  letter-spacing: 2rpx;
   display: block;
-  margin-bottom: 12rpx;
+  font-family: $font-mono;
+  font-size: 17rpx;
+  font-weight: $weight-bold;
+  color: $verm;
+  letter-spacing: 1.6rpx;
+  margin-bottom: 9rpx;
 }
 .feedback {
   display: block;
-  font-size: 27rpx;
-  color: #FFFFFF;
-  line-height: 1.75;
-  word-break: break-word;
+  font-size: 25rpx;
+  line-height: 1.7;
+  color: $text-2;
 }
 
-/* 追问：浅填充小卡，次要存在 */
-.follow-ups { display: flex; flex-direction: column; gap: 12rpx; }
-.follow-up {
-  padding: 20rpx 24rpx;
-  background: #FAFAFA;
-  border-radius: $radius-md;
+/* 追问：进一步左缩 + 更浅 */
+.follow-ups {
+  padding-left: 20rpx;
+  border-left: 1rpx solid $rule-strong;
 }
+.follow-up { margin-bottom: 16rpx; }
+.follow-up:last-child { margin-bottom: 0; }
 .fu-q {
-  font-size: 26rpx;
-  color: #1A1A1A;
-  font-weight: 700;
   display: block;
-  line-height: 1.6;
-  margin-bottom: 6rpx;
+  font-size: 25rpx;
+  font-weight: $weight-semibold;
+  color: $text-1;
+  line-height: 1.68;
+  margin-bottom: 8rpx;
 }
 .fu-a {
-  font-size: 24rpx;
-  color: #888888;
   display: block;
-  line-height: 1.65;
-  word-break: break-word;
-}
-
-.empty-tip { text-align: center; padding: 80rpx 0; font-size: 26rpx; color: #888888; }
-
-.state-block { display: flex; flex-direction: column; align-items: center; padding: 160rpx 0; }
-.state-title { font-size: 32rpx; color: #1A1A1A; font-weight: 700; }
-.state-tip { font-size: 24rpx; color: #888888; margin-top: 10rpx; }
-/* 重试按钮改用全局 .btn-retry（见 App.vue）；原按钮自带的 32rpx 上间距移到这里 */
-.state-block .btn-retry { margin-top: 32rpx; }
-
-.loading { text-align: center; padding: 160rpx 0; color: $text-3; font-size: 24rpx; }
-
-/* ===== AI 生成内容声明（v30 补）=====
-   与面试页/报告页/快速练习页同为一处合规标识：24rpx + $text-3(3.54:1)。
-   ⚠️ 不要照抄 v24 之前的 20rpx/$text-4(#C8C8C8) —— 白底上仅 1.67:1，
-   属于"做了标识但读不出来"，等于形式合规、实质规避（该修法见面试页同处注释）。 */
-.ai-disclaimer {
-  padding: 40rpx 0 0;
-  text-align: center;
-}
-.ai-disclaimer text {
   font-size: 24rpx;
-  color: $text-3;
-  line-height: 1.5;
-  letter-spacing: 0.5rpx;
+  color: $text-muted;
+  line-height: 1.68;
 }
 
-/* ===== 页尾危险操作（v25 定稿）=====
-   形态：一行安静的入口，上方一条发丝线与内容分隔。
-   尺寸按项目图标库的光学等重刻度给（注册表统一 24 网格 / 描边 2 / round cap）。
-   图标 32rpx 与字号 30rpx 视觉等重。 */
+/* ===== 声明 / 危险操作 ===== */
+.ai-disclaimer {
+  padding: 36rpx 0 20rpx;
+  text-align: center;
+  font-size: 21rpx;
+  color: $text-4;
+  line-height: 1.6;
+}
 .danger-zone {
-  margin-top: 64rpx;
-  padding-top: 8rpx;
-  border-top: 1rpx solid $border-glass;
+  display: flex;
+  justify-content: center;
+  padding-top: 20rpx;
+  border-top: 1rpx solid $rule;
 }
 .danger-row {
   display: flex;
   align-items: center;
-  /* 100rpx = 50px 触控高度：删除不可撤销，点小了就出事 */
-  min-height: 100rpx;
+  gap: 10rpx;
+  padding: 16rpx 4rpx;
   transition: opacity $motion-fast $ease-out;
 }
-.danger-row-press { opacity: $press-opacity; }
-/* 图标放大到 36rpx：32rpx 下 Lucide trash-2 的桶身竖槽在真机上糊成一团，
-   认不出是删除。颜色与文字统一为 $danger —— 图标墨色 + 文字红色是两套色系，
-   放同一行像贴了两个不相干的东西；统一后是一个完整的「删除」语义单元。
-   （不用 CSS filter 反红：小程序 filter 支持不稳，易整块变黑） */
-.del-icon { width: 36rpx; height: 36rpx; flex-shrink: 0; margin-right: 18rpx; }
-.delete-text {
-  flex: 1;
-  min-width: 0;
-  font-size: 30rpx;
-  color: $danger;
-  font-weight: $weight-semibold;
-  letter-spacing: 0.5rpx;
+.danger-row-press { opacity: 0.6; }
+.del-icon { width: 26rpx; height: 26rpx; }
+.delete-text { font-size: 24rpx; color: $verm; font-weight: $weight-medium; }
+
+/* ===== 状态块 ===== */
+.state-block {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 160rpx 40rpx;
+  text-align: center;
+}
+.state-title {
+  font-size: 34rpx;
+  font-weight: $weight-heavy;
+  color: $text-1;
+  margin-bottom: 14rpx;
+}
+.state-tip {
+  font-size: 25rpx;
+  color: $text-3;
+  margin-bottom: 36rpx;
+  line-height: 1.6;
+}
+.loading {
+  text-align: center;
+  padding: 160rpx 0;
+  color: $text-3;
+  font-size: 25rpx;
+}
+.empty-tip {
+  text-align: center;
+  padding: 60rpx 0;
+  font-size: 25rpx;
+  color: $text-3;
+}
+.enter-veil {
+  position: fixed;
+  left: 0;
+  right: 0;
+  background: $paper;
+  z-index: 5;
 }
 </style>

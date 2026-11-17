@@ -1,16 +1,17 @@
 <template>
   <view class="report-page" :class="{ 'poster-open': showPoster }">
-    <!-- 加载态：与面试页「生成报告」遮罩同款，跳转过来视觉无断裂；
-          轮询期间一直盖住页面，直到报告就绪或轮询耗尽才露出错误态 -->
+    <!-- 加载态：与面试页「生成报告」遮罩同款，跳转过来视觉无断裂。
+         v35.3 第二十一批：等待凭证票（批阅章 + 真实计时） -->
     <loading-overlay
       v-if="showLoading"
       title="生成报告中"
       sub="AI 正在回顾你的全部作答"
       :stages="reportStages"
+      stamp="批阅"
+      eyebrow="REVIEW · 批阅中"
     />
 
-    <!-- 错误态：报告生成失败/尚未生成完时，必须有可恢复的出口，
-          否则用户会卡在白屏且无从重试（报告是异步生成的，首次进入常常还没好） -->
+    <!-- 错误态：报告还没生成好，必须有可恢复的出口 -->
     <view v-else-if="!report" class="state-block">
       <image class="state-mascot" src="/static/ip_mianba_smile.png" mode="aspectFit" />
       <text class="state-title">报告还没准备好</text>
@@ -22,94 +23,120 @@
     </view>
 
     <template v-else>
-      <!-- 总分 Hero：黑材质大卡，全页视觉锚点。
-           data-ink 原则：总分是成果页的绝对主角，用最强对比（反色块）让它无法被忽略；
-           与首页 Hero 同源（开始黑 → 结果黑），形成全站叙事闭环。
-           材质三件套也与首页完全一致：胶片颗粒 + 扫描光 + 溢出同心圆，
-           让「结果」也拥有「开始」那一刻的质感。 -->
+      <!-- 页头：等宽眉标 + 大标题 + 元信息 -->
+      <view class="pg-head">
+        <text class="pg-kicker">SCORE REPORT</text>
+        <text class="pg-title">面试报告</text>
+        <view class="pg-meta">
+          <text class="pg-meta-item">{{ interviewInfo?.position_name || '模拟面试' }}</text>
+          <text class="pg-meta-sep">·</text>
+          <text class="pg-meta-item">{{ interviewInfo?.interview_type || '面试' }}</text>
+          <text class="pg-meta-sep">·</text>
+          <text class="pg-meta-item">{{ roundCountText }} 轮</text>
+          <text class="pg-meta-sep">·</text>
+          <text class="pg-meta-item">{{ durationText }}</text>
+        </view>
+      </view>
+
+      <!-- ===== 总分卡：被批改过的成绩单主栏（v35）=====
+           与首页 hero 同一套墨材质（$ink-gradient + 双内亮边 + 接地投影 + 齿孔撕线），
+           形成「开始 → 结果」的闭环。v35 的三处改动：
+             · 巨号读数从 132rpx → $font-7xl(160rpx)：一个数字占半屏，这是全页结论
+             · 等级印章改为按等级上色（S金 A朱 B青 C赭 D灰）+ 旋转 -8°（首页同款）
+             · 新增 0-100 等级刻度轨（等级色填充 + 每 10% 一道刻痕），
+               让「86 分」不只是数字，而是"躺在量表上的一个位置" -->
       <view class="score-hero anim-in">
         <image class="hero-grain" src="/static/grain.png" mode="aspectFill" />
         <view class="hero-sheen"></view>
         <view class="hero-ring r1"></view>
         <view class="hero-ring r2"></view>
+
+        <!-- 印章：落在右上角，微出边（overflow:hidden 会裁掉溢出部分，
+             所以只咬住 6rpx —— 读起来像盖到了纸边上） -->
+        <view
+          class="seal"
+          v-if="gradeText && !scoringDegraded"
+          :class="['seal-' + gradeText.toLowerCase(), { landed: scoreLanded }]"
+        >
+          <text class="seal-letter">{{ gradeText }}</text>
+          <text class="seal-cap">GRADE</text>
+        </view>
+
         <view class="hero-inner">
-        <view class="hero-top">
-          <text class="hero-label">本次模拟面试</text>
-          <view class="hero-grade" v-if="gradeText" :class="{ landed: scoreLanded }">
-            <text class="hero-grade-text">{{ gradeText }} 级</text>
+          <view class="hero-eyebrow">
+            <text class="hero-label">TOTAL SCORE</text>
+            <text class="hero-label-cn">本场总分</text>
           </view>
+
+          <view class="hero-score-row" :class="{ landed: scoreLanded }">
+            <text class="hero-score">{{ totalAnim }}</text>
+            <text class="hero-unit">分</text>
+          </view>
+
+          <!-- 等级刻度轨：0-100 的位置 + 每 10% 的刻痕（仪器读数，不是装饰） -->
+          <view class="hero-scale" v-if="!scoringDegraded && safeScore !== null">
+            <view class="hero-scale-track">
+              <view
+                class="hero-scale-fill"
+                :class="'fill-' + gradeText.toLowerCase()"
+                :style="{ width: safeScore + '%' }"
+              ></view>
+            </view>
+            <view class="hero-scale-cap">
+              <text class="hero-scale-num">0</text>
+              <text class="hero-scale-num">100</text>
+            </view>
+          </view>
+
+          <!-- 两枚"批注"：距下一级（客观）+ 较上一场（情绪） -->
+          <view class="hero-marks">
+            <text class="hero-tip" v-if="gradeTip">{{ gradeTip }}</text>
+            <view class="hero-delta" v-if="trendDelta" :class="{ up: trendDelta.delta > 0 }">
+              <text class="hero-delta-arrow">{{ trendDelta.delta > 0 ? '↑' : '↓' }}</text>
+              <text class="hero-delta-text">{{ trendDeltaText }}</text>
+              <text class="hero-delta-badge" v-if="trendDelta.isRecord">历史最佳</text>
+            </view>
+          </view>
+
+          <!-- 降级说明：AI 全程不可用 → 一轮都没真正评上分。
+               此时绝不能显示「0 分 D 级」——那是把服务故障说成用户的能力问题 -->
+          <view class="hero-degraded" v-if="scoringDegraded">
+            <text class="hero-degraded-title">本次未能完成评分</text>
+            <text class="hero-degraded-text">评分服务暂时不可用，你作答的 {{ report.unscored_rounds }} 轮未被评估。下方点评由 AI 依据对话生成，仅供参考；建议稍后重新练习一场。</text>
+          </view>
+          <!-- 部分轮次未评上分：分数仍然有效，但口径要让用户看得见 -->
+          <text class="hero-partial" v-else-if="partialUnscored">其中 {{ report.unscored_rounds }} 轮未能评到，不计入本次成绩</text>
         </view>
-        <view class="hero-score-row" :class="{ landed: scoreLanded }">
-          <text class="hero-score">{{ totalAnim }}</text>
-          <text class="hero-unit">分</text>
-        </view>
-        <view class="hero-divider"></view>
-        <text class="hero-position">{{ interviewInfo?.position_name || '模拟面试' }}</text>
-        <view class="hero-meta">
-          <text>{{ interviewInfo?.interview_type || '面试' }}</text>
-          <text class="meta-dot">·</text>
-          <!-- P2 修复：ScoreReport schema 里**没有 total_rounds 字段**，原来的
-               `report.total_rounds || interviewInfo?.completed_rounds || 0` 永远走后半段。
-               而 interviewInfo 来自 getInterviewDetail(...).catch(() => null) ——
-               详情请求失败时页面会显示「共 0 轮 · 用时 0 秒」，把一场真实面试说成 0。
-               这里改成三段兜底，并在完全拿不到时给出诚实的「—」而不是 0。 -->
-          <text>共 {{ roundCountText }} 轮</text>
-          <text class="meta-dot">·</text>
-          <text>用时 {{ durationText }}</text>
-        </view>
-        <text class="hero-tip" v-if="gradeTip">{{ gradeTip }}</text>
-        <!-- 进步对比（v24）：给孤立分数一个历史参照，回答「我这次比上次好还是差」。
-             数据来自本页 onLoad 已拉取的 stats.recent_trend，纯展示、不改口径。 -->
-        <view class="hero-delta" v-if="trendDelta">
-          <text class="hero-delta-text" :class="{ up: trendDelta.delta > 0 }">{{ trendDeltaText }}</text>
-          <text class="hero-delta-badge" v-if="trendDelta.isRecord">历史最佳</text>
-        </view>
-        <!-- 降级说明：AI 全程不可用 → 一轮都没真正评上分。
-             此时绝不能显示「0 分 D 级」——那是把我们的服务故障说成用户的能力问题 -->
-        <view class="hero-degraded" v-if="scoringDegraded">
-          <text class="hero-degraded-title">本次未能完成评分</text>
-          <text class="hero-degraded-text">评分服务暂时不可用，你作答的 {{ report.unscored_rounds }} 轮未被评估。下方点评由 AI 依据对话生成，仅供参考；建议稍后重新练习一场。</text>
-        </view>
-        <!-- 部分轮次未评上分：分数仍然有效，但口径要让用户看得见 -->
-        <text class="hero-partial" v-else-if="partialUnscored">其中 {{ report.unscored_rounds }} 轮未能评分，不计入本次成绩</text>
-        </view>
+
+        <!-- 齿孔撕线：这张成绩单是从更大的表上撕下来的 -->
+        <view class="hero-perf"></view>
       </view>
 
-      <!-- 能力分析：去卡片，编辑式分组（小竖条标题），雷达图保留（已单色） -->
+      <!-- ===== 01 能力分析 =====
+           去卡片，编辑式分组（朱砂序号 + 大标题 + 延伸发丝线）。
+           雷达图负责"形状"，五维条负责"读数"，两者同一套等级色。 -->
       <view class="sec anim-in d1">
         <view class="sec-head">
-          <view class="sec-mark"></view>
+          <text class="sec-no">01</text>
           <text class="sec-label">能力分析</text>
+          <view class="sec-line"></view>
         </view>
-        <!-- v31 删除了原先的 `v-if="!showPoster"`，两条理由都已过期（不要再加回来）：
-             ① 「echart 是 canvas 原生组件，同层渲染退化会穿透遮罩」——
-                echart 早在 v27.8 就重写成 **SVG data-URL + <image>**（见 echart.vue 注释），
-                是纯网页内容、不存在原生层级，遮罩压得住；
-             ② 「会被海报截进去，多出一个雷达五边形」——
-                share-poster 是**离屏自绘**：用自己的 canvas 画自己的分数环/五维条/文案，
-                根本不截取页面 DOM（见 share-poster.vue 的 draw 逻辑全是 ctx.fillText/fillRect）。
-             留着它的唯一效果是：每次开关海报都卸载并重挂雷达图，
-             触发 echart 的「估算宽度出图 → 60ms 后按真实宽度重出」两段式渲染，白白重算一遍 SVG。
-             （自绘海报里恰好也有一个带进度动画的分数环 —— 这正说明
-               报告页 hero 那个「数字滚完就静止」才是真问题，已在 hero 上补了落定动效。） -->
-        <!-- 雷达图**不做延迟揭晓**（2026-11-06 实测取舍）：
-             它高达 280px、紧贴在首屏折叠线附近，若延迟到总分滚完（1.04s）才淡入，
-             用户先看到的是一整块 280px 的空白 —— 那是"没加载出来"，不是"在揭晓"。
-             揭晓感交给下面逐条推进的五维条（轨道常驻、条与读数依次到位），
-             没有空洞，节奏也仍然成立。 -->
-        <score-radar :scores="dimensionScores" />
+        <score-radar :scores="dimensionScores" tone="grade" />
         <view class="dim-list">
-          <!-- 每个维度：名称 + 轨道 + 分数；下方跟一句 AI 对该维度的评语。
-               comment 一直由后端生成（scoreService 把 dimension_comments 落进
-               dimension_scores[dim].comment），此前前端只取了 score —— AI 白写的点评
-               被丢掉，五维退化成「五个数字」，用户拿到 6.2 分也不知道为什么。
-               有评语才叫「诊断」，没有就只是「评分」。 -->
-          <view v-for="dim in dimRows" :key="dim.key" class="dim-item">
+          <!-- 等级色按该维分值的等级取值（S≥9 / A≥8 / B≥7 / C≥6 / D<6，与后端口径一致）。
+               三元链写在 wrapper 上、颜色交给 CSS 后代选择器 —— 一处判定，条与读数共用。 -->
+          <view
+            v-for="(dim, idx) in dimRows"
+            :key="dim.key"
+            class="dim-item"
+            :class="dim.score * 1 >= 9 ? 'lv-s' : dim.score * 1 >= 8 ? 'lv-a' : dim.score * 1 >= 7 ? 'lv-b' : dim.score * 1 >= 6 ? 'lv-c' : 'lv-d'"
+          >
+            <!-- 每维一行：微型等宽序号 / 名称 / 刻度尺 / 读数。
+                 刻度尺是 10 格的压印凹槽（不是一根光条）—— 一眼看出"还差几格" -->
             <view class="dim-row">
+              <text class="dim-no">{{ String(idx + 1).padStart(2, '0') }}</text>
               <text class="dim-name">{{ dim.name }}</text>
               <view class="dim-track">
-                <!-- 出场时刻由「总分落定之后」起算（barDelay 来自 script）：
-                     条与数字同一时刻起、同一节奏，读数与长度同时到位 -->
                 <view
                   class="dim-fill"
                   :style="{ width: dim.width, animationDelay: dim.barDelay }"
@@ -117,8 +144,7 @@
               </view>
               <text class="dim-score" :style="{ animationDelay: dim.barDelay }">{{ dim.score }}</text>
             </view>
-            <!-- 评语是揭晓的最后一层（回答「为什么是这个分」），
-                 晚于自己那根条 240ms 淡入 -->
+            <!-- AI 维度评语：回答「为什么是这个分」 -->
             <text
               class="dim-comment"
               v-if="dim.comment"
@@ -128,37 +154,48 @@
         </view>
       </view>
 
-      <!-- 核心优点 -->
+      <!-- ===== 02 核心优点 =====
+        语义符号 ✓（等级 B 墨青 = "已经做对的"），左对齐短横线节奏，
+        每条压一行，读起来像批改时打的勾。 -->
       <view class="sec anim-in d2">
         <view class="sec-head">
-          <view class="sec-mark"></view>
+          <text class="sec-no">02</text>
           <text class="sec-label">核心优点</text>
+          <view class="sec-line"></view>
+          <text class="sec-count">{{ (report.strengths || []).length }}</text>
         </view>
         <view v-if="!report.strengths || report.strengths.length === 0" class="sec-empty">
           <text class="sec-empty-text">暂无内容</text>
         </view>
-        <view v-for="(item, idx) in report.strengths" :key="idx" class="point-item">
-          <text class="point-no">{{ String(idx + 1).padStart(2, '0') }}</text>
-          <text class="point-text">{{ item }}</text>
+        <view v-for="(item, idx) in report.strengths" :key="idx" class="good-item">
+          <text class="good-mark">✓</text>
+          <text class="good-text">{{ item }}</text>
         </view>
       </view>
 
-      <!-- 待改进：序号用描边空心数字做形态区分（不靠彩色区分），守住单色原则 -->
+      <!-- ===== 03 待改进 =====
+        语义符号 ✕，但**排版节奏不同**：不做列表线，改成一条条"批注框"
+        （朱砂左侧竖线 + 浅底 + 缩进），读起来像老师写在页边的红笔。 -->
       <view class="sec anim-in d3">
         <view class="sec-head">
-          <view class="sec-mark"></view>
+          <text class="sec-no">03</text>
           <text class="sec-label">待改进</text>
+          <view class="sec-line"></view>
+          <text class="sec-count">{{ (report.weaknesses || []).length }}</text>
         </view>
         <view v-if="!report.weaknesses || report.weaknesses.length === 0" class="sec-empty">
           <text class="sec-empty-text">暂无内容</text>
         </view>
-        <view v-for="(item, idx) in report.weaknesses" :key="idx" class="point-item">
-          <text class="point-no hollow">{{ String(idx + 1).padStart(2, '0') }}</text>
-          <text class="point-text">{{ item }}</text>
+        <view v-for="(item, idx) in report.weaknesses" :key="idx" class="bad-item">
+          <view class="bad-rail">
+            <text class="bad-mark">✕</text>
+            <text class="bad-no">{{ String(idx + 1).padStart(2, '0') }}</text>
+          </view>
+          <text class="bad-text">{{ item }}</text>
         </view>
       </view>
 
-      <!-- Tab切换：逐题点评 / 改进建议 -->
+      <!-- Tab 切换：逐题点评 / 改进建议 -->
       <view class="sec anim-in d4">
         <view class="tab-bar">
           <text
@@ -176,17 +213,20 @@
         </view>
 
         <view v-if="activeTab === 'comments'" class="tab-content">
-          <!-- AI 偶发不返回逐题点评时给出空态，而不是一片空白 -->
           <view v-if="roundComments.length === 0" class="sec-empty">
             <text class="sec-empty-text">暂无逐题点评，看看下面的改进建议吧</text>
           </view>
-          <!-- 逐题点评：与详情页对话流同源语言（mono 序号 + 加粗问题 + 引述式点评正文） -->
-          <view v-for="item in roundComments" :key="item.round_number" class="comment-item">
-            <view class="comment-head">
-              <text class="comment-no">{{ item.no }}</text>
-              <text class="comment-question">{{ item.question }}</text>
+          <!-- 逐题点评：一行题 = 一条"批改批注"。
+               左侧朱砂竖线 + 等宽轮次号，题干是承重文字，评语缩进成"页边批注"。 -->
+          <view v-for="item in roundComments" :key="item.round_number" class="mark-item">
+            <view class="mark-rail">
+              <text class="mark-no">{{ item.no }}</text>
+              <view class="mark-rail-line"></view>
             </view>
-            <text class="comment-text">{{ item.comment }}</text>
+            <view class="mark-body">
+              <text class="mark-question">{{ item.question }}</text>
+              <text class="mark-comment">{{ item.comment }}</text>
+            </view>
           </view>
         </view>
 
@@ -194,17 +234,21 @@
           <view v-if="!report.suggestions || report.suggestions.length === 0" class="sec-empty">
             <text class="sec-empty-text">暂无建议</text>
           </view>
-          <view v-for="(item, idx) in report.suggestions" :key="idx" class="suggestion-item">
-            <text class="suggestion-text">{{ item }}</text>
+          <!-- 改进建议：语义符号 →（"下一步往哪走"），编号弱化为描边空心数字，
+               与上面两块形成第三种节奏 —— 不是列表、不是批注框，是"行动清单"。 -->
+          <view v-for="(item, idx) in report.suggestions" :key="idx" class="tip-item">
+            <text class="tip-no">{{ String(idx + 1).padStart(2, '0') }}</text>
+            <text class="tip-arrow">→</text>
+            <text class="tip-text">{{ item }}</text>
           </view>
           <view class="next-recommendation" v-if="report.next_recommendation">
-            <text class="rec-label">推荐练习</text>
+            <text class="rec-label">NEXT · 推荐练习</text>
             <text class="rec-text">{{ report.next_recommendation }}</text>
           </view>
         </view>
       </view>
 
-      <!-- AI 免责声明：报告为 AI 生成内容，仅作学习参考 -->
+      <!-- AI 免责声明 -->
       <view class="ai-disclaimer">
         <text>本报告由 AI 生成，仅供学习参考，不构成任何录用或评价依据</text>
       </view>
@@ -213,20 +257,13 @@
       <view class="footer">
         <view class="btn-secondary" hover-class="hover-press" @click="goToHistory">查看历史</view>
         <view class="btn-primary" hover-class="hover-press" @click="practiceAgain">再练一次</view>
-        <!-- 分享海报：占满一整行 -->
         <view class="btn-secondary share-poster-btn" hover-class="hover-press" @click="showPoster = true">分享成绩海报</view>
       </view>
 
-      <!-- 分享海报弹出层（仅微信小程序端可用，Canvas 2D 绘制） -->
+      <!-- 分享海报弹出层（仅微信小程序端可用，Canvas 2D 绘制）
+           关闭遮罩：遮罩用普通 @click 关闭，面板用 @click.stop（编译为 catchtap）
+           阻止冒泡 —— .self 修饰符在微信端不生效。 -->
       <!-- #ifdef MP-WEIXIN -->
-      <!-- 关闭遮罩的写法注意：**不能用 @click.self**
-           微信小程序端不支持 .self 修饰符。编译实测：本行生成的是裸
-           `bindtap="{{T}}"`（无任何 self 守卫），且运行时 common/vendor.js 里
-           `currentTarget` 出现 0 次 —— 而 .self 的语义必须靠
-           `target === currentTarget` 才能实现。后果是点海报**本体**也会把它关掉。
-           正确做法：遮罩用普通 @click 关闭，面板用 @click.stop（编译为 catchtap）
-           阻止冒泡 —— 这也是全项目其余弹层（confirm-sheet / day-detail-sheet /
-           medal-detail）一贯使用的模式。 -->
       <view
         class="poster-mask"
         v-if="showPoster"
@@ -236,9 +273,6 @@
         <view class="poster-panel" @click.stop>
           <view class="poster-head">
             <text class="poster-head-title">面试成绩海报</text>
-            <!-- v28：原为文字字符 ×，换成 close 图标（与全站图标同源同描边）。
-                 原字符 44rpx 但墨迹只占字号约 40%（≈17rpx），故图标给 26rpx。
-                 保留原有的点击热区（padding），避免可点区域变小。 -->
             <view class="poster-head-close" hover-class="hover-press" @click="showPoster = false">
               <image class="poster-head-close-icon" :src="ICONS['close-ash']" mode="aspectFit" />
             </view>
@@ -254,10 +288,7 @@
       <!-- #endif -->
     </template>
 
-    <!-- 成就解锁仪式：面试刚结束是最该看到成就的时刻（「完成 N 场」「平均分」「五维均衡」
-         这些勋章正是在这一刻达成）。队列来自全局 medal store，本页 onLoad 已补 fetchStats，
-         数据一到就会自动弹 —— 不用等用户哪天点开「我的」。
-         :visible 由页面传：组件里写 onShow 收不到分发（见宿主组件注释）。 -->
+    <!-- 成就解锁仪式：面试刚结束是最该看到成就的时刻 -->
     <medal-ceremony-host :visible="pageVisible" />
   </view>
 </template>
@@ -754,61 +785,114 @@ onHide(() => {
 </script>
 
 <style lang="scss" scoped>
-/* 本页使用微信原生导航栏（pages.json 未设 navigationStyle: custom），
-    不能再叠加 --status-bar-height，否则顶部会出现「导航栏 + 44px」的双重空白。
-    只有 navigationStyle: custom 的页面才需要自己补状态栏高度。 */
-.report-page {
-  /* 底部留位 = fixed footer 实高 + 呼吸位。
-     实高按 footer 的真实构成逐项加出来：
-       padding-top 20 + 行1按钮 88 + gap 16 + 行2按钮 88 + padding-bottom 24 = 236rpx
-     原本留 300rpx，多出 64rpx（≈33px）死白 —— 内容滚到底时会看到
-     免责声明下面凭空一段空白，再下面才是底栏。这段注释原本就写着
-     "≈240rpx"，只是数值没跟着改，属于注释与实现对不上。
-     236 + 40 呼吸 = 276rpx：既不遮住最后一行（真机实锤必须留位），
-     也不再留一截无意义的空白。 */
-  padding: 24rpx 48rpx calc(276rpx + env(safe-area-inset-bottom));
-  background: #FFFFFF;
-  min-height: 100vh;
-  box-sizing: border-box;
-}
-.report-page::before { display: none; }
-/* 海报弹层打开时锁死本页滚动：.report-page 是页面唯一根容器，高度固定为视口高度后
-    页面无溢出内容，page 级滚动自然消失；配合海报弹层的 catchtouchmove=noop 阻止
-    真机触摸穿透。不设 position:fixed，避免关闭后丢失滚动位置。
-    注：曾用 <page-meta page-style="overflow:hidden"> 实现同效果，但 page-meta 是
-    框架特殊组件、无文件路径，无法在 usingComponents 中声明，与 lazyCodeLoading:
-    requiredComponents 冲突会报 Component is not found "wx://not-found"，故移除 */
-.report-page.poster-open {
-  height: 100vh;
-  overflow: hidden;
-}
-.loading { text-align: center; padding: 100rpx 0; color: $text-3; }
+/* ============================================================================
+ * 面试报告 v35 —— 纸本朱砂 · 压印版
+ * ----------------------------------------------------------------------------
+ * 立意：**一份被批改过的成绩单**。
+ * 全页只有一块深色实体（总分卡），它是"批改结论"；其余全是纸面上的批注：
+ *   · 巨号总分（$font-7xl）+ 旋转等级印章 + 0-100 等级刻度轨 —— 结论有位置感
+ *   · 五维 = 带格数的压印刻度尺，每根条按该维分值上等级色
+ *   · 优点 ✓ 勾选行 / 待改进 ✕ 页边批注框 / 建议 → 行动清单
+ *     —— 三块长文**三种排版节奏**，不再是一本说明书的三个段落
+ *
+ * v34 → v35 的三处硬改动：
+ *   ① 总分 132rpx → 160rpx，并压窄字距：一个数字占半屏
+ *   ② 等级色从"只有朱砂"扩到五级（S金 A朱 B青 C赭 D灰），印章/刻度/维度条共用
+ *   ③ 纸面层次从"发丝线"升级为"压印凹槽"（$emboss-*），纸终于有厚度
+ * ========================================================================== */
 
-/* ===== 总分 Hero：黑材质大卡，与首页 Hero 同源 =====
- * 渐变 + inset 内亮边 + 落影，三件套与首页 Hero / 配置页开始按钮完全一致。
- * 质感升级：胶片颗粒（去塑料感）+ 扫描光（高级黑标志）+ 溢出同心圆（溢出几何），
- * 与首页 Hero 一比一对应，成果页不再只是「能看」，而是「值得截图」。 */
+/* 等级色的「墨面提亮版」：v35.1（第十五批）已提升为全局令牌 ——
+ * 见 uni.scss 的 $grade-*-lit 与 utils/grades.js 的 GRADE_INK_LIT。
+ * （原为页内私有 $g-*-lit；首页同款场景直接复用全局，避免两份定义漂移。） */
+
+.report-page {
+  min-height: 100vh;
+  background: $paper;
+  padding: 0 $page-padding calc(112rpx + env(safe-area-inset-bottom));
+  box-sizing: border-box;
+  /* 纸张纹理：与首页同一套斜向极淡条纹（零请求，纯 CSS） */
+  background-image: repeating-linear-gradient(
+    92deg,
+    rgba(23, 19, 14, 0.014) 0rpx,
+    rgba(23, 19, 14, 0.014) 1rpx,
+    transparent 1rpx,
+    transparent 4rpx
+  );
+}
+
+/* ===== 页头 =====
+ * 编辑式：朱砂方块 + 等宽眉标（微型）/ 巨字标题（承重）/ 等宽元信息（读数）。
+ * 三段字号 19 → 60 → 21，比例差把"报告"两个字的地位拉起来。 */
+.pg-head {
+  padding: 44rpx 0 30rpx;
+  border-bottom: 1rpx solid $rule;
+  margin-bottom: $sp-5;
+}
+.pg-kicker {
+  display: flex;
+  align-items: center;
+  font-family: $font-mono;
+  font-size: 19rpx;
+  font-weight: $weight-bold;
+  color: $verm;
+  letter-spacing: 2.8rpx;
+  margin-bottom: 16rpx;
+}
+/* 眉标前的朱砂小方块：印刷品的"套准标记"，也把眉标锚在左边界上 */
+.pg-kicker::before {
+  content: '';
+  width: 10rpx;
+  height: 10rpx;
+  background: $verm;
+  margin-right: 12rpx;
+  flex-shrink: 0;
+}
+.pg-title {
+  display: block;
+  font-family: $font-display;
+  font-size: 60rpx;
+  font-weight: $weight-black;
+  color: $text-1;
+  letter-spacing: -2.6rpx;
+  line-height: 1.06;
+}
+.pg-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8rpx;
+  margin-top: 16rpx;
+}
+.pg-meta-item {
+  font-family: $font-mono;
+  font-size: 21rpx;
+  color: $text-3;
+  font-variant-numeric: tabular-nums;
+}
+.pg-meta-sep { font-size: 20rpx; color: $text-4; }
+
+/* ===== 总分 Hero（墨色面板）=====
+ * 材质与首页 hero 完全同源，这是全站"深色实体"的唯一配方。
+ * 内部布局顺序刻意做成「微型眉标 → 巨号读数 → 刻度轨 → 批注」，
+ * 视线的落点是中间那个数字，其余全部往两边让。 */
 .score-hero {
   position: relative;
   overflow: hidden;
-  padding: 40rpx 40rpx 36rpx;
-  margin-bottom: 8rpx;
+  padding: 38rpx 34rpx 32rpx;
   border-radius: $radius-xl;
-  background: linear-gradient(180deg, #333333 0%, #161616 100%);
-  box-shadow:
-    inset 0 0 0 1rpx rgba(255, 255, 255, 0.13),
-    inset 0 2rpx 0 rgba(255, 255, 255, 0.30),
-    0 16rpx 40rpx rgba(26, 26, 26, 0.28);
+  background: $ink-gradient;
+  box-shadow: $ink-edge, $ink-shadow;
+  margin-bottom: $sp-5;
 }
-/* 胶片颗粒：白点透明图低透明度叠在黑卡上提亮成颗粒，不用 mix-blend-mode（小程序支持不稳） */
 .hero-grain {
   position: absolute;
   top: 0; left: 0;
-  width: 100%; height: 100%;
+  width: 100%;
+  height: 100%;
   pointer-events: none;
   z-index: 1;
+  opacity: 0.32;
 }
-/* 扫描光：斜向白色光带缓慢巡游，与首页 Hero 同节奏（8s） */
 .hero-sheen {
   position: absolute;
   top: -60%;
@@ -819,180 +903,267 @@ onHide(() => {
   z-index: 2;
   background: linear-gradient(90deg,
     rgba(255, 255, 255, 0) 0%,
-    rgba(255, 255, 255, 0.08) 45%,
-    rgba(255, 255, 255, 0.14) 50%,
-    rgba(255, 255, 255, 0.08) 55%,
+    rgba(255, 255, 255, 0.07) 45%,
+    rgba(255, 255, 255, 0.11) 50%,
+    rgba(255, 255, 255, 0.07) 55%,
     rgba(255, 255, 255, 0) 100%);
   transform: rotate(20deg) translateX(-120rpx);
-  animation: heroSheen 8s $ease-out infinite;
+  animation: heroSheen 9s $ease-out infinite;
 }
 @keyframes heroSheen {
   0% { transform: rotate(20deg) translateX(-120rpx); }
   55%, 100% { transform: rotate(20deg) translateX(900rpx); }
 }
-/* 溢出同心圆：从右下角溢出被卡片裁掉一半 */
 .hero-ring {
   position: absolute;
   border-radius: 50%;
-  border: 1rpx solid rgba(255, 255, 255, 0.10);
+  border: 1rpx solid $on-ink-line;
   pointer-events: none;
   z-index: 1;
 }
-.hero-ring.r1 { width: 400rpx; height: 400rpx; right: -150rpx; bottom: -200rpx; }
-.hero-ring.r2 { width: 620rpx; height: 620rpx; right: -280rpx; bottom: -330rpx; border-color: rgba(255, 255, 255, 0.05); }
-/* 内容层置于颗粒与扫描光之上，避免文字被颗粒压暗 */
+.hero-ring.r1 { width: 420rpx; height: 420rpx; right: -140rpx; bottom: -200rpx; }
+.hero-ring.r2 { width: 640rpx; height: 640rpx; right: -260rpx; bottom: -310rpx; border-color: rgba(255, 255, 255, 0.045); }
+
+/* 齿孔撕线：与首页 hero 同一签名元素（这张成绩单是被撕下来的） */
+.hero-perf {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 14rpx;
+  z-index: 4;
+  pointer-events: none;
+  background-image: radial-gradient(
+    circle at 50% 100%,
+    rgba(249, 246, 241, 0.92) 0rpx,
+    rgba(249, 246, 241, 0.92) 5rpx,
+    transparent 5rpx
+  );
+  background-size: 24rpx 14rpx;
+  background-repeat: repeat-x;
+  background-position: center bottom;
+  opacity: 0.5;
+}
+
 .hero-inner { position: relative; z-index: 3; }
-.hero-top {
+
+/* --- 等级印章（v35）---
+ * 与首页 .seal 同一元素：旋转 -8° + 等级色描边 + 墨面提亮字色。
+ * v34 这里是"永不变的红章"，不管 91 分还是 61 分长得一样 —— 现已按等级分色。
+ * 基准态 opacity:0 / scale .9，落章时由 .landed 压下来（分数停稳那一刻）。 */
+.seal {
+  position: absolute;
+  right: 28rpx;
+  top: 26rpx;
+  width: 118rpx;
+  height: 118rpx;
+  border-radius: $radius-xs;
+  border: 2rpx solid currentColor;
+  background: rgba(255, 255, 255, 0.03);
+  box-shadow: inset 0 0 0 4rpx rgba(255, 255, 255, 0.05);
   display: flex;
+  flex-direction: column;
   align-items: center;
-  justify-content: space-between;
-  margin-bottom: 20rpx;
-}
-.hero-label {
-  font-size: 24rpx;
-  color: rgba(255, 255, 255, 0.55);
-  letter-spacing: 2rpx;
-  font-weight: 600;
-}
-/* 段位徽章：描边胶囊，白字。反色块上不填实色，靠细描边保持克制；
-   双层描边（外透明 + 内亮线）是反色卡上唯一值得加的「精密细节」
-   v32 修复「等级浮现」名不副实：
-   改之前徽章**从第 0 毫秒就是全不透明**，980ms 时 gradeLand 从 opacity 0.55 起播 ——
-   用户看到的是「已经在那儿了，然后突然暗一下再亮回来」，是一次闪烁，不是浮现。
-   现在基准态 opacity 0，落定那一刻才真正淡入/弹出：
-   分数先滚完 → 等级浮现 → 下面五维才开始长，时序才对得上。
-   安全兜底：opacity 由 JS 的 scoreLanded 驱动（不是纯 CSS delay），
-   减弱动效关掉 transition 时也在 980ms 直接置 1，不会永久隐身；
-   降级态（gradeText 为空）徽章整个不渲染，不受影响。 */
-.hero-grade {
-  padding: 6rpx 20rpx;
-  border: 1rpx solid rgba(255, 255, 255, 0.35);
-  border-radius: $radius-pill;
-  box-shadow: inset 0 1rpx 0 rgba(255, 255, 255, 0.25);
-  background: rgba(255, 255, 255, 0.06);
+  justify-content: center;
+  transform: rotate(-8deg) scale(0.9);
   opacity: 0;
-  transition: opacity $motion-base $ease-out;
-  transform-origin: center;
+  z-index: 5;
+  transition: transform $motion-base $ease-bounce, opacity $motion-base $ease-out;
 }
-.hero-grade.landed {
-  opacity: 1;
-  /* 0.36s = $motion-slow（全站动效刻度上限）。
-   * 原来写 0.62s：那次「落定」是既有实现，但它落在刻度之外，
-   * 与同页的 fadeUp / hover 反馈不在同一节奏上 —— 顺手归到刻度内。 */
-  animation: gradeLand 0.36s cubic-bezier(0.34, 1.3, 0.64, 1) both;
+.seal.landed {
+  transform: rotate(-8deg) scale(1);
+  opacity: 0.95;
 }
-@keyframes gradeLand {
-  0%   { opacity: 0;    transform: scale(0.88); }
-  55%  { opacity: 1;    transform: scale(1.06); }
-  100% { opacity: 1;    transform: scale(1); }
+.seal-letter {
+  font-family: $font-mono;
+  font-size: 52rpx;
+  font-weight: $weight-black;
+  line-height: 1;
+  letter-spacing: -2rpx;
 }
-.hero-grade-text {
-  font-size: 22rpx;
-  color: #FFFFFF;
-  font-weight: 700;
-  letter-spacing: 1rpx;
+.seal-cap {
+  font-family: $font-mono;
+  font-size: 14rpx;
+  font-weight: $weight-bold;
+  letter-spacing: 1.6rpx;
+  margin-top: 5rpx;
+  opacity: 0.8;
 }
-.hero-score-row {
+/* 五级印泥色（墨面提亮版，见文件头 $g-*-lit 的说明） */
+.seal-s { color: $grade-s-lit; }
+.seal-a { color: $grade-a-lit; }
+.seal-b { color: $grade-b-lit; }
+.seal-c { color: $grade-c-lit; }
+.seal-d { color: $grade-d-lit; }
+
+/* 眉标行：微型等宽英文 + 中文次级，压在巨号读数上面当"欄头" */
+.hero-eyebrow {
   display: flex;
   align-items: baseline;
-  gap: 10rpx;
-  /* 落定回弹的承载者：只动 transform + opacity（合成层）。
-     刻意不加到 .hero-score 本身 —— 那个节点的文本每帧被 useCountUp 改写，
-     在它身上挂 transition 会与逐帧文本更新打架，读作"卡顿"而非"回弹"。
-     放在外层 row 上，缩放的是整组「数字 + 分」，语义也更像"结果落定"。 */
-  transform-origin: left bottom;
+  gap: 14rpx;
+  padding-right: 140rpx;   /* 给右上印章让位 */
 }
-/* 落定：一次极克制的回弹。幅度 1.035 —— 再大就会读成"跳了一下"，
-   在这个 128rpx 的体量上 3.5% 已经是清晰可见但不喧哗的一下。
-   v32：0.62s → 0.36s（$motion-slow，全站动效刻度上限），与等级徽章同刻同长。 */
+.hero-label {
+  font-family: $font-mono;
+  font-size: 19rpx;
+  font-weight: $weight-bold;
+  color: $on-ink-2;
+  letter-spacing: 2.8rpx;
+}
+.hero-label-cn {
+  font-size: 19rpx;
+  color: $on-ink-3;
+  letter-spacing: 1.4rpx;
+}
+
+/* 总分：v35 从 132rpx → $font-7xl(160rpx)。
+ * 字距收到 -7rpx：三位数在 160rpx 下必须收紧才不散架。
+ * line-height 压到 0.84，让数字的视觉中心上移、不与下面的刻度轨贴在一起。 */
+.hero-score-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 8rpx;
+  margin-top: 14rpx;
+  transform: translateY(10rpx);
+  opacity: 0;
+  transition: transform $motion-slow $ease-out, opacity $motion-slow $ease-out;
+}
 .hero-score-row.landed {
-  animation: scoreLand 0.36s cubic-bezier(0.34, 1.3, 0.64, 1) both;
-}
-@keyframes scoreLand {
-  0%   { transform: scale(1); }
-  38%  { transform: scale(1.035); }
-  100% { transform: scale(1); }
+  transform: none;
+  opacity: 1;
 }
 .hero-score {
-  font-family: $font-display;
-  font-size: 128rpx;
+  font-family: $font-mono;
+  font-size: $font-7xl;
   font-weight: $weight-black;
-  color: #FFFFFF;
-  line-height: 1;
-  letter-spacing: -4rpx;
+  color: $on-ink-1;
+  line-height: 0.84;
+  letter-spacing: -7rpx;
   font-variant-numeric: tabular-nums;
 }
 .hero-unit {
-  font-size: 30rpx;
-  color: rgba(255, 255, 255, 0.6);
-  font-weight: 600;
-}
-/* Hero 内分隔线：比直接罗列文字更有编辑式的「段落感」 */
-.hero-divider {
-  height: 1rpx;
-  background: rgba(255, 255, 255, 0.14);
-  margin: 28rpx 0 22rpx;
-}
-.hero-position {
-  font-size: 34rpx;
-  font-weight: $weight-bold;
-  color: #FFFFFF;
-  display: block;
-  margin-bottom: 12rpx;
-  letter-spacing: -0.5rpx;
-}
-.hero-meta {
-  display: flex;
-  align-items: center;
-  gap: 10rpx;
-  font-size: 24rpx;
-  color: rgba(255, 255, 255, 0.55);
-}
-.hero-meta .meta-dot { color: rgba(255, 255, 255, 0.3); }
-.hero-tip {
-  display: block;
-  margin-top: 20rpx;
-  font-size: 24rpx;
-  color: rgba(255, 255, 255, 0.75);
-  font-weight: 600;
-}
-/* 进步对比（v24）：贴在「距 X 级还差 N 分」下方的一行小字。
-   正向差值提亮（白），负向保持灰 —— 不引入彩色，符合单色纪律。 */
-.hero-delta {
-  display: flex;
-  align-items: center;
-  gap: 14rpx;
-  margin-top: 12rpx;
-}
-.hero-delta-text {
-  font-size: 24rpx;
-  font-weight: 600;
-  color: rgba(255, 255, 255, 0.62);
-  font-variant-numeric: tabular-nums;
-}
-.hero-delta-text.up { color: #FFFFFF; }
-.hero-delta-badge {
-  font-size: 20rpx;
-  font-weight: 700;
-  color: $ink;
-  background: #FFFFFF;
-  padding: 2rpx 14rpx;
-  border-radius: $radius-pill;
-  letter-spacing: 1rpx;
+  font-size: 26rpx;
+  font-weight: $weight-semibold;
+  color: $on-ink-3;
+  margin-bottom: 16rpx;
 }
 
-/* 降级说明：黑卡内的一小块「毛玻璃告警」，用半透明白描边区分于正文 */
+/* --- 等级刻度轨（v35 新增）---
+ * 0-100 的物理位置：宽度就是分数本身，填充色是该等级的印泥色。
+ * 轨道用 rgba 白 12%（墨面凹槽），刻痕用 repeating-linear-gradient 每 10% 一道，
+ * 这样"86 分"读起来是"躺在量表 86% 的位置"，而不是一个孤立的数字。 */
+.hero-scale { margin-top: 26rpx; }
+.hero-scale-track {
+  position: relative;
+  height: 8rpx;
+  border-radius: 4rpx;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+}
+/* 刻痕：10 格，压在填充层之上（半透明白，深色填充上也能看见） */
+.hero-scale-track::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image: repeating-linear-gradient(
+    90deg,
+    rgba(15, 12, 8, 0.55) 0rpx,
+    rgba(15, 12, 8, 0.55) 1rpx,
+    transparent 1rpx,
+    transparent 10%
+  );
+}
+.hero-scale-fill {
+  height: 100%;
+  border-radius: 4rpx;
+  transition: width 0.6s $ease-out;
+}
+.fill-s { background: $grade-s-lit; }
+.fill-a { background: $grade-a-lit; }
+.fill-b { background: $grade-b-lit; }
+.fill-c { background: $grade-c-lit; }
+.fill-d { background: $grade-d-lit; }
+.hero-scale-cap {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 8rpx;
+}
+.hero-scale-num {
+  font-family: $font-mono;
+  font-size: 17rpx;
+  color: $on-ink-3;
+  font-variant-numeric: tabular-nums;
+}
+
+/* --- 两枚批注：距下一级（客观）+ 较上一场（情绪）--- */
+.hero-marks {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10rpx 18rpx;
+  margin-top: 20rpx;
+  /* 与下方降级说明的分割线，只在有降级内容时才需要 —— 这里不加，避免空线 */
+}
+.hero-tip {
+  font-size: 22rpx;
+  color: $on-ink-2;
+  line-height: 1.5;
+}
+/* 进步 chip：向下（退步）用灰、向上（进步）用提亮朱砂。
+   箭头是文字符号而非图标 —— 图标在 20rpx 下会糊，字符永远是清晰的。 */
+.hero-delta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6rpx;
+  padding: 4rpx 12rpx 4rpx 8rpx;
+  border-radius: $radius-xs;
+  border: 1rpx solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.05);
+}
+.hero-delta.up {
+  border-color: rgba(232, 102, 79, 0.42);
+  background: rgba(232, 102, 79, 0.14);
+}
+.hero-delta-arrow {
+  font-family: $font-mono;
+  font-size: 20rpx;
+  font-weight: $weight-black;
+  color: $on-ink-2;
+  line-height: 1;
+}
+.hero-delta.up .hero-delta-arrow { color: $grade-a-lit; }
+.hero-delta-text {
+  font-family: $font-mono;
+  font-size: 21rpx;
+  font-weight: $weight-bold;
+  color: $on-ink-2;
+  letter-spacing: 0.4rpx;
+  font-variant-numeric: tabular-nums;
+}
+.hero-delta.up .hero-delta-text { color: $grade-a-lit; }
+/* 历史最佳：实心提亮朱砂小方标（本页唯一"满格"标签） */
+.hero-delta-badge {
+  font-family: $font-mono;
+  font-size: 16rpx;
+  font-weight: $weight-bold;
+  color: #FFFFFF;
+  border-radius: $radius-xs;
+  background: $grade-a-lit;
+  padding: 2rpx 8rpx;
+  letter-spacing: 1rpx;
+  margin-left: 2rpx;
+}
+
 .hero-degraded {
-  margin-top: 24rpx;
-  padding: 22rpx 24rpx;
-  border-radius: $radius-md;
-  background: rgba(255, 255, 255, 0.08);
-  border: 1rpx solid rgba(255, 255, 255, 0.18);
+  margin-top: 22rpx;
+  padding-top: 20rpx;
+  border-top: 1rpx solid rgba(255, 255, 255, 0.10);
 }
 .hero-degraded-title {
   display: block;
   font-size: 26rpx;
-  font-weight: 700;
+  font-weight: $weight-bold;
   color: #FFFFFF;
   margin-bottom: 8rpx;
 }
@@ -1000,408 +1171,523 @@ onHide(() => {
   display: block;
   font-size: 22rpx;
   line-height: 1.6;
-  color: rgba(255, 255, 255, 0.68);
+  color: $on-ink-2;
 }
-/* 部分轮次未评分：只做一行轻提示，不抢总分的位置 */
 .hero-partial {
   display: block;
-  margin-top: 14rpx;
-  font-size: 22rpx;
-  color: rgba(255, 255, 255, 0.5);
+  margin-top: 16rpx;
+  font-size: 21rpx;
+  color: $on-ink-3;
+  line-height: 1.5;
 }
 
-/* ===== 编辑式分组：去掉等重玻璃盒，用小竖条标题 + 通栏细线分区 =====
- * 与配置页 / 详情页同语言：层次由留白与字重承担，不再一整页盒子套盒子。 */
+/* ===== 编辑式分组 =====
+ * 朱砂序号 + 大标题 + 延伸发丝线，不上卡片：
+ * 这一屏信息量大，卡片会把"报告"变成"卡片墙"。
+ * v35：分组的上边界从"发丝线"改为"压印凹槽边"—— 一条 1rpx 亮线 + 一条 1rpx 暗线，
+ * 读起来是纸被折过一道，而不是被划线切开。 */
 .sec {
-  padding: 34rpx 0 30rpx;
-  border-top: 1rpx solid #EBEBEB;
+  padding: 38rpx 0 30rpx;
+  border-top: 1rpx solid $rule;
+  box-shadow: inset 0 1rpx 0 rgba(255, 255, 255, 0.7);
 }
 .sec-head {
   display: flex;
   align-items: center;
-  gap: 14rpx;
-  margin-bottom: 24rpx;
+  gap: 12rpx;
+  margin-bottom: 26rpx;
 }
-.sec-mark {
-  width: 8rpx;
-  height: 26rpx;
-  border-radius: 4rpx;
-  background: #1A1A1A;
+.sec-no { @include mono-index; }
+.sec-label {
+  font-size: 34rpx;
+  font-weight: $weight-heavy;
+  color: $text-1;
+  letter-spacing: -0.6rpx;
   flex-shrink: 0;
 }
-/* v29：30rpx → 32rpx/weight-heavy。同一「栏目标题」角色在首页与统计页是
-   32rpx/800/-0.5rpx，本页 30rpx 是第四种写法；从面试页切到报告页时
-   标题会肉眼可见地缩一档。归到全站多数值。 */
-.sec-label {
-  font-size: 32rpx;
-  font-weight: $weight-heavy;
-  color: #1A1A1A;
-  letter-spacing: -0.5rpx;
+.sec-line {
+  flex: 1;
+  height: 1rpx;
+  background: $rule;
+  margin-left: 6rpx;
+}
+/* 条目计数：等宽微读数，压在发丝线右端（"3 条"这个事实，不是装饰） */
+.sec-count {
+  font-family: $font-mono;
+  font-size: 19rpx;
+  font-weight: $weight-bold;
+  color: $text-4;
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+  letter-spacing: 0.5rpx;
 }
 .sec-empty { padding: 32rpx 0; text-align: center; }
 .sec-empty-text { font-size: 26rpx; color: $text-3; }
 
-/* ===== 维度条：细线轨道 + 墨色渐变填充，mono 数字对齐 =====
- * 质感升级：填充由纯黑改为纵向明度渐变 + 顶部内亮边（受光面），
- * 与全站黑材质（Hero/按钮）同一套光的语言；轨道加刻度小点，仪表感。 */
-.dim-list { margin-top: 8rpx; }
-/* 每个维度一组：轨道行 + 下方评语（v24 新增评语） */
-.dim-item { margin-bottom: 20rpx; }
-.dim-item:last-child { margin-bottom: 0; }
+/* ===== 五维刻度尺（v35 重做）=====
+ * v34：一根全黑细条 + 数字。五根长得一样，读不出谁强谁弱。
+ * v35：① 每根条按**该维分值的等级**上色（与印章/刻度轨同一套色阶）
+ *      ② 轨道是 10 格压印凹槽（repeating-linear-gradient 画格），
+ *         "还差几格"变成可数的，而不是估的
+ *      ③ 左侧加微型等宽序号，右侧读数是等宽仪器字
+ *
+ * 等级色通过 wrapper 的 .lv-* 类下发，条与读数共用一次判定。 */
+.dim-list { margin-top: 20rpx; }
+.dim-item {
+  padding: 16rpx 0 4rpx;
+  border-bottom: 1rpx solid $rule;
+}
+.dim-item:last-child { border-bottom: none; }
 .dim-row {
   display: flex;
   align-items: center;
+  gap: 14rpx;
 }
-/* AI 维度评语：缩进对齐轨道左端（144rpx 维度名宽 + 18rpx 间距），
-   让「评语属于这一行」的归属一目了然，而不是一段漂浮的小字。
-   v32：补入场 —— 它是揭晓的最后一层（回答「为什么是这个分」），
-   晚于自己那根条 240ms 淡入，见模板的 commentDelay()。
-   用 backwards 而非 both：结束帧不占用 transform/opacity，
-   长评语在滚动/折行时不会被动画终态锁死。 */
-.dim-comment {
-  display: block;
-  margin: 10rpx 0 0 162rpx;
-  font-size: 22rpx;
-  color: $text-3;
-  line-height: 1.6;
-  letter-spacing: 0.3rpx;
-  animation: fadeUp $motion-base $ease-out backwards;
+/* 微型序号：与区块序号（朱砂 22rpx）区分开，这里是石灰 19rpx —— 它是标尺刻度，不是章节号 */
+.dim-no {
+  font-family: $font-mono;
+  font-size: 19rpx;
+  font-weight: $weight-bold;
+  color: $text-4;
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+  letter-spacing: 0.5rpx;
 }
-.dim-name { width: 144rpx; font-size: 24rpx; color: $text-2; flex-shrink: 0; }
+.dim-name {
+  font-size: 25rpx;
+  font-weight: $weight-semibold;
+  color: $text-1;
+  width: 132rpx;
+  flex-shrink: 0;
+  letter-spacing: -0.2rpx;
+}
+/* 轨道：压印凹槽 + 10 格刻痕 */
 .dim-track {
   position: relative;
   flex: 1;
-  height: 8rpx;
-  background: $track;
-  border-radius: $radius-pill;
-  margin: 0 18rpx;
+  height: 12rpx;
+  border-radius: 3rpx;
+  background: $paper-sunken;
+  box-shadow: $emboss-1;
   overflow: hidden;
 }
+.dim-track::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image: repeating-linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0.85) 0rpx,
+    rgba(255, 255, 255, 0.85) 1rpx,
+    transparent 1rpx,
+    transparent 10%
+  );
+}
+/* 填充：出场时从 0 长到目标宽度；颜色由 .lv-* 决定 */
 .dim-fill {
   height: 100%;
-  border-radius: $radius-pill;
-  background: linear-gradient(180deg, #3A3A3A 0%, #1A1A1A 100%);
-  box-shadow: inset 0 1rpx 0 rgba(255, 255, 255, 0.28);
-  /* 入场：从 0 增长到目标宽度，报告「长出来」而不是「一下子摆这」。
-   * v32：时长对齐脚本常量 DIM_GROW_S(0.36s = $motion-slow，全站动效上限)，错峰由模板内联。
-   * 数字滚动与条同步走完，才能读成「这根条 = 这个分」。
-   * 出场时刻不再从挂载算起，而是从**总分落定之后**算起（REVEAL_BASE_S），
-   * 于是「总分先滚 → 五维依次推进」这条时序才真正成立。
-   * ⚠️ animation-delay 由内联 style 提供：这里是兜底 0，不要删内联绑定。 */
-  transform-origin: left center;
-  animation: dimGrow 0.36s $ease-out both;
+  border-radius: 3rpx;
+  animation: dimGrow $motion-slow $ease-out both;
 }
 @keyframes dimGrow {
-  from { transform: scaleX(0); opacity: 0.4; }
-  to   { transform: scaleX(1); opacity: 1; }
+  from { width: 0 !important; }
 }
 .dim-score {
-  width: 56rpx;
-  text-align: right;
-  font-size: 24rpx;
+  @include readout(30rpx);
+  font-weight: $weight-heavy;
   color: $text-1;
-  font-weight: $weight-bold;
-  font-family: $font-mono;
-  font-variant-numeric: tabular-nums;
-  /* v32：读数跟着自己的条一起现身（同一个 barDelay，内联传入）。
-   * 改之前它是静态文字，报告到达瞬间就摆在终值位置 —— 条还在长、数字已经到，
-   * 是「两个部件没同步」的典型观感。现在两者同刻起、同节奏，读数与长度互相印证。
-   * 用 backwards：延迟期间保持 0% 帧（透明），动画结束回到基准态（完全不透明），
-   * 不残留内联状态；减弱动效关掉 animation 时基准态就是可见的。 */
+  width: 66rpx;
+  text-align: right;
+  flex-shrink: 0;
+  animation: fadeUp $motion-base $ease-out backwards;
+}
+/* AI 评语：缩进对齐轨道左端（序号 19 + 间隔 + 名称 132），
+   让「评语属于这一行」的归属一目了然。 */
+.dim-comment {
+  display: block;
+  margin-top: 10rpx;
+  margin-left: 176rpx;
+  font-size: 23rpx;
+  line-height: 1.66;
+  color: $text-muted;
   animation: fadeUp $motion-base $ease-out backwards;
 }
 
-/* ===== 优点 / 待改进：mono 序号，形态区分而非彩色区分 ===== */
-.point-item {
+/* 等级色下发（阈值与后端等级口径一致：S≥9 / A≥8 / B≥7 / C≥6 / D<6，0-10 量纲）
+ * ⚠️ 只染填充条与右侧读数 —— 整行铺色会变成彩色表格，违反 v35「不大面积铺色」 */
+.lv-s { .dim-fill { background: $grade-s; } .dim-score { color: $grade-s; } }
+.lv-a { .dim-fill { background: $grade-a; } .dim-score { color: $grade-a; } }
+.lv-b { .dim-fill { background: $grade-b; } .dim-score { color: $grade-b; } }
+.lv-c { .dim-fill { background: $grade-c; } .dim-score { color: $grade-c; } }
+.lv-d { .dim-fill { background: $grade-d; } .dim-score { color: $grade-d; } }
+
+/* ===== 02 核心优点：勾选行 =====
+ * 语义符号 ✓（墨青 = "已经做对的"）+ 逐条压一行，条间只有极淡的分隔。
+ * 节奏是**紧凑**的：优点应该被快速读完，然后往下一块走。 */
+.good-item {
   display: flex;
   align-items: flex-start;
-  margin-bottom: 20rpx;
+  gap: 18rpx;
+  padding: 18rpx 0;
+  border-bottom: 1rpx solid $rule;
 }
-.point-item:last-child { margin-bottom: 0; }
-.point-no {
-  width: 52rpx;
-  flex-shrink: 0;
-  font-family: $font-mono;
-  font-size: 26rpx;
+.good-item:last-child { border-bottom: none; padding-bottom: 4rpx; }
+/* 勾：等级 B 墨青，方框包住 —— 像批改时的对勾，不是 emoji */
+.good-mark {
+  width: 34rpx;
+  height: 34rpx;
+  border-radius: $radius-xs;
+  background: $grade-b-soft;
+  border: 1rpx solid rgba(44, 95, 82, 0.24);
+  color: $grade-b;
+  font-size: 22rpx;
   font-weight: $weight-black;
-  color: #1A1A1A;
-  line-height: 1.5;
-  letter-spacing: -1rpx;
+  line-height: 32rpx;
+  text-align: center;
+  flex-shrink: 0;
+  margin-top: 4rpx;
 }
-/* 待改进：弱化灰色数字，与「优点」的纯黑拉开层级。
-   只用灰阶明度区分，不引入彩色，也不依赖 -webkit-text-stroke（安卓 X5 内核支持不稳定，
-   降级后仍是一个可读的灰色数字，稳）。 */
-.point-no.hollow { color: #888888; }
-.point-text {
+.good-text {
   flex: 1;
-  font-size: 27rpx;
+  font-size: 28rpx;
+  line-height: 1.66;
   color: $text-1;
-  line-height: 1.65;
-  word-break: break-word;
+  font-weight: $weight-medium;
+  letter-spacing: -0.2rpx;
 }
 
-/* ===== Tab：与配置页分段控件同款（浅填充底 + 选中实心黑） ===== */
+/* ===== 03 待改进：页边批注框 =====
+ * 语义符号 ✕ + **完全不同的节奏**：不进列表，做成一条条独立的批注块
+ * （浅暖底 + 左侧朱砂竖轨 + 缩进），读起来像老师写在页边、用红笔框住的提醒。
+ * 与上面的勾选行形成"紧 → 松"的呼吸对比，这是消除"说明书感"的关键。 */
+.bad-item {
+  display: flex;
+  align-items: stretch;
+  gap: 0;
+  margin-bottom: 14rpx;
+  background: $paper-warm;
+  border-radius: 0 $radius-sm $radius-sm 0;
+  box-shadow: $emboss-1;
+  overflow: hidden;
+}
+.bad-item:last-child { margin-bottom: 0; }
+/* 左轨：朱砂竖线 + ✕ + 序号，三件竖排，是这块的"批改栏" */
+.bad-rail {
+  width: 66rpx;
+  flex-shrink: 0;
+  background: $verm-soft;
+  border-left: 4rpx solid $verm;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4rpx;
+  padding: 16rpx 0;
+}
+.bad-mark {
+  font-size: 24rpx;
+  font-weight: $weight-black;
+  color: $verm;
+  line-height: 1;
+}
+.bad-no {
+  font-family: $font-mono;
+  font-size: 16rpx;
+  font-weight: $weight-bold;
+  color: rgba(192, 57, 43, 0.62);
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  letter-spacing: 0.5rpx;
+}
+.bad-text {
+  flex: 1;
+  font-size: 27rpx;
+  line-height: 1.68;
+  color: $text-1;
+  padding: 20rpx 22rpx;
+}
+
+/* ===== Tab 切换（v35：改成压印凹槽里的两个"抽出的卡片"）===== */
 .tab-bar {
   display: flex;
-  gap: 14rpx;
-  margin-bottom: 28rpx;
+  gap: 6rpx;
+  margin-bottom: 24rpx;
+  padding: 6rpx;
+  background: $paper-sunken;
+  border-radius: $radius-md;
+  box-shadow: $emboss-2;
 }
 .tab-item {
   flex: 1;
   text-align: center;
   padding: 16rpx 0;
+  border-radius: $radius-sm;
   font-size: 26rpx;
+  font-weight: $weight-semibold;
   color: $text-3;
-  border-radius: $radius-pill;
-  background: #F5F5F5;
-  /* v29：补 transform/opacity —— 这两个 tab 现在挂了 hover-class="hover-press"，
-     而本条 transition 原本只含 background/color，没有这两项的话按压会瞬切。 */
-  transition: background-color $motion-base $ease-out, color $motion-base $ease-out,
-              opacity $motion-fast $ease-out, transform $motion-fast $ease-out;
+  transition: background-color $motion-fast $ease-out, color $motion-fast $ease-out;
 }
+/* 选中态：白卡浮出凹槽 + 微投影（**这是凹槽内的实体，不是普通卡片**，
+   所以此处允许极轻的 drop shadow —— 它是"从槽里抽出来的纸片"） */
 .tab-item.active {
-  background: #1A1A1A;
-  color: #FFFFFF;
+  background: $paper-card;
+  color: $ink;
   font-weight: $weight-bold;
+  box-shadow: 0 1rpx 3rpx rgba(23, 19, 14, 0.07);
 }
-/* v32：切 tab 时内容不再「硬切」。
- * 原来点「改进建议」，下面一整块内容在同一帧换成另一块 ——
- * 除了 tab 胶囊变色，没有任何"新内容来了"的信号，读起来像页面抖了一下。
- * 加一层极短的 fadeUp（0.24s / 位移 12rpx）即够：它是切换反馈，不是入场表演。
- * 用 backwards 而非 both：结束帧不占 transform，长列表滚动时不吃合成层。 */
-.tab-content {
-  animation: fadeUp $motion-base $ease-out backwards;
+.tab-content { min-height: 80rpx; }
+
+/* ===== 逐题点评：批改批注（v35 重做）=====
+ * v34：序号 + 题干的标题行 + 缩进评语，本质是一串"条目"。
+ * v35：做成**左栏竖轨**——轮次号与一条朱砂细线竖着排，
+ * 题干是承重文字，评语缩进成"页边批注"。一眼看出这是"逐题"而不是"逐条"。 */
+.mark-item {
+  display: flex;
+  align-items: stretch;
+  gap: 20rpx;
+  padding: 22rpx 0;
+  border-bottom: 1rpx solid $rule;
+}
+.mark-item:last-child { border-bottom: none; }
+/* 左轨：等宽轮次号 + 向下延伸的朱砂细线（像夹在纸上的书签） */
+.mark-rail {
+  width: 40rpx;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8rpx;
+}
+.mark-no {
+  font-family: $font-mono;
+  font-size: 21rpx;
+  font-weight: $weight-black;
+  color: $verm;
+  letter-spacing: 0.5rpx;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+.mark-rail-line {
+  flex: 1;
+  width: 2rpx;
+  min-height: 20rpx;
+  background: linear-gradient(180deg, $verm-line, rgba(192, 57, 43, 0));
+  border-radius: 1rpx;
+}
+.mark-body { flex: 1; min-width: 0; }
+.mark-question {
+  display: block;
+  font-size: 27rpx;
+  font-weight: $weight-semibold;
+  color: $text-1;
+  line-height: 1.55;
+  letter-spacing: -0.3rpx;
+}
+/* 评语：缩进 + 更松的行高 + 次级色 —— 排版上明确"这是批注，不是正文" */
+.mark-comment {
+  display: block;
+  margin-top: 12rpx;
+  padding-left: 16rpx;
+  border-left: 2rpx solid $rule-strong;
+  font-size: 24rpx;
+  line-height: 1.74;
+  color: $text-muted;
 }
 
-/* ===== 逐题点评：与详情页对话流同源语言（mono 序号 + 加粗问题 + 引述式正文） =====
- * 质感升级：引文线由纯灰改为渐变墨线（上重下轻），与面试页 q-body 同一条线 */
-.comment-item {
-  padding: 26rpx 0 24rpx;
-  border-bottom: 1rpx solid #EBEBEB;
-}
-.comment-item:last-child { border-bottom: none; padding-bottom: 4rpx; }
-.comment-head {
+/* ===== 改进建议：行动清单（第三种节奏）=====
+ * 描边空心序号 + → 符号 + 正文。无分隔线、无底色，
+ * 靠"序号 → 文本"的横向留白分段 —— 三条建议读起来像三条待办。 */
+.tip-item {
   display: flex;
-  align-items: baseline;
-  gap: 16rpx;
-  margin-bottom: 14rpx;
+  align-items: flex-start;
+  gap: 14rpx;
+  padding: 20rpx 0;
 }
-.comment-no {
+.tip-no {
   font-family: $font-mono;
-  font-size: 30rpx;
+  font-size: 20rpx;
   font-weight: $weight-black;
-  color: #1A1A1A;
-  line-height: 1;
-  letter-spacing: -1rpx;
+  color: transparent;
+  -webkit-text-stroke: 1.2rpx $text-4;
+  letter-spacing: 0.5rpx;
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+  padding-top: 5rpx;
+}
+.tip-arrow {
+  font-family: $font-mono;
+  font-size: 24rpx;
+  font-weight: $weight-bold;
+  color: $verm;
+  line-height: 1.4;
   flex-shrink: 0;
 }
-.comment-question {
+.tip-text {
+  flex: 1;
   font-size: 27rpx;
-  color: #1A1A1A;
-  font-weight: $weight-bold;
-  line-height: 1.5;
-}
-.comment-text {
-  display: block;
-  position: relative;
-  font-size: 26rpx;
-  color: $text-2;
-  line-height: 1.7;
-  word-break: break-word;
-  padding-left: 22rpx;
-}
-/* 渐变引文线：顶部 58% 不透明度向下淡到 20%，比纯灰实线更有「书写感」 */
-.comment-text::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  top: 6rpx;
-  bottom: 6rpx;
-  width: 3rpx;
-  border-radius: 3rpx;
-  background: linear-gradient(180deg, rgba(26, 26, 26, 0.58) 0%, rgba(26, 26, 26, 0.20) 100%);
-}
-
-.suggestion-item { margin-bottom: 18rpx; }
-.suggestion-item:last-of-type { margin-bottom: 0; }
-.suggestion-text {
-  display: block;
-  font-size: 26rpx;
+  line-height: 1.72;
   color: $text-1;
-  line-height: 1.7;
-  word-break: break-word;
+  letter-spacing: -0.1rpx;
 }
-/* 推荐练习：浅填充小卡 + 发丝描边，次级存在 */
+/* 推荐练习：朱砂左轨 + 浅朱砂底 + 压印（全页唯一的"彩色区块"） */
 .next-recommendation {
-  margin-top: 22rpx;
-  padding: 22rpx 26rpx;
-  background: #FAFAFA;
-  border: 1rpx solid #EFEFEF;
-  border-radius: $radius-md;
+  margin-top: 26rpx;
+  padding: 26rpx 26rpx 26rpx 24rpx;
+  background: $verm-soft;
+  border-left: 4rpx solid $verm;
+  border-radius: 0 $radius-sm $radius-sm 0;
+  box-shadow: $emboss-1;
 }
 .rec-label {
-  font-size: 22rpx;
-  color: $text-3;
-  font-weight: $weight-bold;
-  letter-spacing: 1rpx;
   display: block;
-  margin-bottom: 8rpx;
+  font-family: $font-mono;
+  font-size: 18rpx;
+  font-weight: $weight-bold;
+  color: $verm;
+  letter-spacing: 2rpx;
+  margin-bottom: 10rpx;
 }
-.rec-text { font-size: 26rpx; color: $text-1; line-height: 1.6; }
+.rec-text {
+  display: block;
+  font-size: 26rpx;
+  line-height: 1.7;
+  color: $text-1;
+  font-weight: $weight-medium;
+}
 
-/* AI 免责声明：页脚上方灰字
- * v32 修正双重缩进：.report-page 本身已有 $page-padding(48rpx) 左右内边距，
- * 这一行又写了 48rpx —— 实际左右各 96rpx，比同屏所有正文（包括上面那些段落）
- * 都窄一截，读起来像被挤在中间的一列。
- * 免责声明是整页的"脚注"，应当与正文同宽、只是更小更淡，故只留纵向内边距。 */
+/* ===== 免责声明 ===== */
 .ai-disclaimer {
-  padding: 24rpx 0 8rpx;
+  padding: 36rpx 0 28rpx;
   text-align: center;
-}
-.ai-disclaimer text {
-  /* v24：20rpx/$text-4 在白底上仅 1.67:1 —— 合规标识必须可读，见面试页同处注释 */
-  font-size: 24rpx;
-  color: $text-3;
-  line-height: 1.5;
-  letter-spacing: 0.5rpx;
+  font-size: 21rpx;
+  color: $text-4;
+  line-height: 1.6;
 }
 
-/* 底部操作：实色白托盘 + 顶 hairline（与全局 .glass 一致；0.78 毛玻璃会透出滚动正文，已废）
- * v32 左右内边距 32rpx → $page-padding(48rpx)：底栏按钮此前比正文左缘内缩 16rpx，
- * 与页面上下的所有内容（hero 卡、五维条、免责声明）都对不齐 ——
- * 一屏之内两套左右留白，是最容易被看出"没对齐"的地方。
- * 纵向仍为 20/24rpx：.report-page 底部预留的 276rpx 是按这个数值逐项加出来的，不要动。 */
+/* ===== 底部操作 =====
+ * 主按钮（再练一次）用墨底 —— 全页唯一的实心动作。
+ * 次按钮（查看历史）用压印凹槽，而不是"描边"：凹槽是 v35 的次级语言。
+ * 分享海报整宽放在下一行，视觉权重最低。 */
 .footer {
-  position: fixed;
-  bottom: 0;
-  left: 0;
-  right: 0;
   display: flex;
   flex-wrap: wrap;
-  gap: 16rpx;
-  padding: 20rpx $page-padding calc(24rpx + env(safe-area-inset-bottom));
-  background: #FFFFFF;
-  border-top: 1rpx solid $border-glass;
+  gap: 14rpx;
+  padding-top: 12rpx;
 }
-
-/* footer 三按钮：统一高度与圆角；按压交还全局 hover-press（不再自写 :active，
-   避免 hover-class 与 :active 双份叠加的两段式闪变）。背景/阴影交给全局 .btn-primary。 */
-.footer .btn-primary,
-.footer .btn-secondary {
+.footer .btn-secondary,
+.footer .btn-primary {
   flex: 1;
-  height: 88rpx;
-  min-width: 0;
+  height: 100rpx;
+  border-radius: $radius-btn;
+  font-size: 29rpx;
+  font-weight: $weight-bold;
   display: flex;
   align-items: center;
   justify-content: center;
-  border-radius: $radius-btn;
-  font-size: 28rpx;
   transition: opacity $motion-fast $ease-out, transform $motion-fast $ease-out;
 }
-/* 次级按钮：白底 + hairline（与全局 .btn-outline 同描边，不用更深的 border-strong） */
 .footer .btn-secondary {
-  background: #FFFFFF;
-  border: 1rpx solid $border-glass;
+  background: $paper-sunken;
   color: $ink;
-  font-weight: $weight-medium;
+  box-shadow: $emboss-1;
 }
-/* 分享海报按钮占一整行，与上方两按钮用间距隔开 */
-.footer .share-poster-btn { flex-basis: 100%; margin-top: 4rpx; }
+.footer .btn-primary {
+  background: $ink;
+  color: #FFFFFF;
+}
+/* ⚠️ 必须写成 `.footer .share-poster-btn`（两个类），不能只写 `.share-poster-btn`：
+   上面 `.footer .btn-secondary` 的 `flex: 1` 优先级更高（0,2,0 > 0,1,0），
+   而分享按钮是 `btn-secondary share-poster-btn` 双类，会被前者拉回同一行。
+   v35 实测：旧写法 `.share-poster-btn { flex-basis: 100% }` 完全无效，
+   三个按钮挤成一行、分享按钮被压成窄条。 */
+.footer .share-poster-btn {
+  flex: 0 0 100%;
+  height: 84rpx;
+  font-size: 26rpx;
+  color: $text-3;
+  background: transparent;
+  box-shadow: inset 0 0 0 1rpx $rule;
+  letter-spacing: 0.4rpx;
+}
 
-/* 加载/错误态占位 */
+/* ===== 空态 / 错误态 ===== */
 .state-block {
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: 120rpx 48rpx;
+  justify-content: center;
+  min-height: 78vh;
+  padding: 0 24rpx;
   text-align: center;
 }
 .state-mascot { width: 200rpx; height: 200rpx; margin-bottom: 32rpx; }
-.state-title { font-size: 32rpx; font-weight: $weight-bold; color: $text-1; }
-.state-tip { font-size: 24rpx; color: $text-3; margin-top: 12rpx; line-height: 1.6; }
-.state-btns { display: flex; gap: 16rpx; margin-top: 40rpx; flex-wrap: wrap; justify-content: center; }
-/* 错误态按钮：并入全局按钮语言（方圆刻度 + hairline / 实黑），不再自造皮肤 */
-.state-btn {
-  height: 88rpx;
-  min-width: 200rpx;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 28rpx;
+.state-title {
+  font-size: 38rpx;
+  font-weight: $weight-heavy;
   color: $text-1;
-  font-weight: $weight-medium;
-  background: #FFFFFF;
-  border: 1rpx solid $border-glass;
+  letter-spacing: -0.8rpx;
+  margin-bottom: 16rpx;
+}
+.state-tip {
+  font-size: 25rpx;
+  color: $text-3;
+  line-height: 1.65;
+  margin-bottom: 44rpx;
+}
+.state-btns { display: flex; gap: 16rpx; }
+.state-btn {
+  padding: 20rpx 44rpx;
   border-radius: $radius-btn;
-  padding: 0 32rpx;
-  box-sizing: border-box;
+  font-size: 27rpx;
+  font-weight: $weight-bold;
+  background: $paper-sunken;
+  color: $text-2;
   transition: opacity $motion-fast $ease-out, transform $motion-fast $ease-out;
 }
-.state-btn.primary {
-  background: $ink;
-  border-color: transparent;
-  color: #fff;
-  font-weight: $weight-bold;
-}
+.state-btn.primary { background: $ink; color: #FFFFFF; }
 
-/* 分享海报弹出层 */
+/* ===== 海报弹层 ===== */
 .poster-mask {
   position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  /* 不透明：半透明遮罩会透出背景报告页的雷达图与五维条，与海报自己的五维条
-      叠在一起，视觉上像「条目重复 / 标签错位」（用户实锤）。遮罩的职责就是
-      隔离背景，不透明才干净 */
-  background: #1A1A1A;
+  top: 0; left: 0; right: 0; bottom: 0;
+  background: rgba(23, 19, 14, 0.62);
+  z-index: 1000;
   display: flex;
   align-items: center;
   justify-content: center;
-  z-index: 999;
-  /* ⚠️ 2026-10-12 闪烁修复：这里**不能有 opacity 动画**。
-     本遮罩内挂着 share-poster 的 <canvas>（**原生组件**），而微信原生组件
-     **不完全跟随父容器的 opacity 动画** —— 遮罩淡入（0→1）期间，原生 canvas
-     会以全不透明度闪现一下，动画结束再"归位"，用户看到的就是点分享海报后
-     一瞬间的闪。遮罩本身是不透明纯黑，瞬开没有任何观感损失，反而更干脆。 */
-  animation: none;
-  /* v24 修复：375×667（微信开发者工具默认机型）下面板实高 ≈675px > 可用 603px，
-     原来 align-items:center 会把溢出部分「上下等比」裁掉，而「保存到相册」恰是
-     面板最后一个元素 —— 按钮整体落在屏外，遮罩又不可滚动，用户点完「分享成绩海报」
-     看到的就是「按钮不见了」且无任何出口。改为可滚动容器 + 面板 margin:auto。 */
-  overflow-y: auto;
-  box-sizing: border-box;
-  padding: 32rpx 0;
+  padding: 40rpx;
+  animation: fadeIn $motion-base $ease-out both;
 }
 .poster-panel {
-  /* 宽度与海报画布精确对齐：660rpx(330px) - 左右内边距 30rpx(15px)×2 = 300px = 画布 W，
-      画布既不溢出也不留缝 */
-  width: 660rpx;
-  background: #FFFFFF;
-  border-radius: $radius-lg;
-  padding: 30rpx;
-  box-sizing: border-box;
-  /* 与 flex 居中配合：矮于视口时仍居中，高于视口时从顶部开始排，
-     不会像纯 align-items:center 那样把顶部内容也一起裁掉 */
-  margin: auto;
-  flex-shrink: 0;
+  width: 100%;
+  max-width: 640rpx;
+  background: $paper;
+  border-radius: $radius-xl;
+  padding: 32rpx;
+  box-shadow: $shadow-dialog;
 }
 .poster-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 16rpx;
-  padding: 0 8rpx;
+  margin-bottom: 24rpx;
 }
-.poster-head-title { font-size: 30rpx; font-weight: $weight-bold; color: $text-1; }
-/* v28：文字字符 × 已换成 close 图标。容器保留原 padding 作为点击热区，
-   图标 26rpx 是按"字符墨迹等高"标定（原 44rpx 字符墨迹约 17rpx）。 */
+.poster-head-title {
+  font-size: 32rpx;
+  font-weight: $weight-heavy;
+  color: $text-1;
+  letter-spacing: -0.5rpx;
+}
 .poster-head-close {
+  width: 64rpx;
+  height: 64rpx;
+  border-radius: $radius-sm;
+  background: $paper-sunken;
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 4rpx 12rpx;
-  transition: opacity $motion-fast $ease-out;
+  transition: opacity $motion-fast $ease-out, transform $motion-fast $ease-out;
 }
 .poster-head-close-icon { width: 26rpx; height: 26rpx; }
 </style>

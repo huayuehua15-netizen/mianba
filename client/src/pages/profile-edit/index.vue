@@ -12,6 +12,12 @@
     </view>
 
     <view class="content">
+      <!-- 页头：等宽眉标 -->
+      <view class="ph">
+        <text class="ph-kicker">EDIT PROFILE</text>
+        <text class="ph-title">编辑资料</text>
+      </view>
+
       <!-- 头像：点击选图/拍照，压缩后转 base64 提交 -->
       <view class="avatar-section">
         <view class="avatar-wrap" hover-class="hover-press" @click="chooseAvatar">
@@ -26,7 +32,7 @@
 
       <!-- ===== 基本资料 ===== -->
       <view class="group-head">
-        <view class="group-badge"><text class="group-badge-text">01</text></view>
+        <text class="group-no">01</text>
         <text class="group-title">基本资料</text>
         <view class="group-line"></view>
       </view>
@@ -73,7 +79,7 @@
 
       <!-- ===== 求职意向 ===== -->
       <view class="group-head">
-        <view class="group-badge"><text class="group-badge-text">02</text></view>
+        <text class="group-no">02</text>
         <text class="group-title">求职意向</text>
         <view class="group-line"></view>
       </view>
@@ -118,9 +124,7 @@
               @click="removePosition(p._id)"
             >
               <text class="chip-text">{{ p.name }}</text>
-              <!-- v28：原为「复用一个 plus 旋转 45° 当 ×」的省事做法，已改为真正的 close 图标。
-                   旧做法的问题：① 语义错位，代码里写的是 plus，维护时极易误改；
-                   ② 加号四臂等长，转 45° 后的叉与真 ✕ 视觉重心不同（真叉的臂更长才够"锐"）。 -->
+              <!-- v28：已改为真正的 close 图标，不再用 plus 旋转 45° 伪造 -->
               <image class="chip-remove" :src="ICONS['close-ash']" mode="aspectFit" />
             </view>
             <view
@@ -142,14 +146,8 @@
     </view>
 
     <!-- ===== 底部主行动条 =====
-         保存是本页唯一的动作，原来只是导航栏一行弱文字，权重还不如一个 chip。
-         提到整宽 sticky 黑键 + 完成度反馈，页面主行动才成立；脏检查驱动按钮态。
-
-         v31 键盘避让：save-bar 是 position:fixed; bottom:0，实高约 139px，
-         而 iOS 键盘 291px / Android 220px —— 键盘弹起时整条会被盖住，
-         用户既看不到「已完善 x/y」也点不到保存，只能先收键盘。
-         用 keyboardHeight 把整条抬到键盘上沿（wx.onKeyboardHeightChange，
-         基础库 2.7.0+；不返回 transform，纯 bottom 位移，不触发重绘）。 -->
+         保存是本页唯一的动作，提到整宽 sticky 主键 + 完成度反馈，页面主行动才成立。
+         v31 键盘避让：用 keyboardHeight 把整条抬到键盘上沿（纯 bottom 位移，不触发重绘）。 -->
     <view class="save-bar" :style="saveBarStyle">
       <view class="save-meta">
         <text class="save-meta-text" :class="{ done: completion.done === completion.total }">
@@ -182,8 +180,6 @@
           <text class="sheet-sub">已选 {{ draftIds.length }} / {{ MAX_POSITIONS }}</text>
         </view>
         <view class="sheet-close" hover-class="hover-press" @click="closePositionSheet">
-          <!-- v28：原为 plus 图标 + CSS rotate(45deg) 伪造成叉。改用真正的 close 图标，
-               语义清晰、无需 rotate hack（旋转 hack 会让读代码的人误以为这是"加号"）。 -->
           <image class="sheet-close-icon" :src="ICONS['close-ash']" mode="aspectFit" />
         </view>
       </view>
@@ -443,7 +439,7 @@ const goBack = async () => {
         content: '你的资料有改动但还没保存，确定离开吗？',
         cancelText: '继续编辑',
         confirmText: '离开',
-        confirmColor: '#1A1A1A',
+        confirmColor: '#17130E',
         success: (r) => resolve(!!r.confirm),
         fail: () => resolve(false)
       })
@@ -646,32 +642,45 @@ onUnload(() => {
 </script>
 
 <style lang="scss" scoped>
-.page { min-height: 100vh; background: $bg-page; }
+/* ============================================================================
+ * 编辑资料 · 纸本朱砂（v34）
+ * ============================================================================
+ * 本页的立意：**一张登记表**。
+ *   · 分组标题 = 朱砂序号 + 大标题 + 延伸发丝线（全站统一模式）
+ *   · 输入项收敛到凹槽底无描边，靠发丝线分隔
+ *   · 计数（0/20）走等宽
+ * ========================================================================== */
+.page {
+  min-height: 100vh;
+  background: $paper;
+  /* v35 纸张纹理（与首页同配方）：极淡斜向条纹，把纯色底"做旧"一点 */
+  background-image: repeating-linear-gradient(
+    92deg,
+    rgba(23, 19, 14, 0.014) 0rpx,
+    rgba(23, 19, 14, 0.014) 1rpx,
+    transparent 1rpx,
+    transparent 4rpx
+  );
+  box-sizing: border-box;
+}
 
 /* ===== 导航栏 ===== */
 .nav {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding-left: $sp-3;
-  padding-bottom: $sp-2;
-  background: $bg-page;
-  box-sizing: border-box;
   position: relative;
 }
 .nav-side {
-  /* v30：热区 64→88rpx（32pt→44pt，微信可点元素建议值）。
-     只放大热区，.nav-back-icon 仍是 44rpx —— 视觉零变化，纯可用性修复。 */
-  flex-shrink: 0;
   display: flex;
   align-items: center;
-  padding: 0 $sp-3;
-  box-sizing: border-box;
-  height: 88rpx;
+  height: $nav-side-h; /* v35：84→88rpx（$nav-side-h），对齐全站返回键热区标准 */
+  padding: 0 $nav-back-gap;
+  flex-shrink: 0;
 }
-.nav-left { justify-content: flex-start; padding-left: 0; }
-.nav-right { padding-right: 0; }
-.nav-back-icon { width: 44rpx; height: 44rpx; display: block; }
+.nav-left { padding-left: $page-padding; }
+.nav-right { width: $nav-hold-w; }
+.nav-back-icon { width: 38rpx; height: 38rpx; }
 .nav-center {
   position: absolute;
   left: 0; right: 0; top: 0; bottom: 0;
@@ -681,313 +690,333 @@ onUnload(() => {
   pointer-events: none;
 }
 .nav-title {
-  font-size: 32rpx;
-  font-weight: $weight-bold;
+  font-size: 33rpx;
+  font-weight: $weight-heavy;
   color: $text-1;
-  letter-spacing: -0.5rpx;
+  letter-spacing: -0.4rpx;
 }
 
-.content { padding: $sp-4 $page-padding 0; }
+.content {
+  padding: 0 $page-padding;
+}
+
+/* ===== 页头 ===== */
+.ph { padding: 12rpx 0 28rpx; }
+.ph-kicker {
+  display: block;
+  font-family: $font-mono;
+  font-size: 19rpx;
+  font-weight: $weight-bold;
+  color: $verm;
+  letter-spacing: 2.6rpx;
+  margin-bottom: 12rpx;
+}
+.ph-title {
+  display: block;
+  font-family: $font-display;
+  font-size: 48rpx;
+  font-weight: $weight-heavy;
+  color: $text-1;
+  letter-spacing: -1.4rpx;
+  line-height: 1.12;
+}
 
 /* ===== 头像 ===== */
 .avatar-section {
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: $sp-3 0 $sp-7;
+  padding: 12rpx 0 40rpx;
 }
 .avatar-wrap {
   position: relative;
-  width: 184rpx;
-  height: 184rpx;
-  box-sizing: border-box;
+  width: 152rpx;
+  height: 152rpx;
   border-radius: 50%;
-  /* 与「我的」页的 .avatar-ring 同一套语言：白底 + 近黑描边。
-     overflow 必须 visible，否则右下角相机角标会被裁掉（图片自己带圆角）。 */
-  background: $bg-card;
-  border: 4rpx solid $ink;
+  /* v35：外圈改成「压痕环」（与首页 .avatar-wrap 同配方）——
+     凹槽底 + inset 阴影，让头像像贴上去的圆形标签，而不是一圈淡描边 */
+  background: $paper-sunken;
+  box-shadow: $emboss-2;
+  padding: 5rpx;
+  box-sizing: border-box;
   display: flex;
   align-items: center;
   justify-content: center;
   overflow: visible;
-  margin-bottom: $sp-3;
   transition: opacity $motion-fast $ease-out, transform $motion-fast $ease-out;
 }
-/* v23：模板已挂 hover-class="hover-press"（scale 0.975），删这份 :active 避免双份叠加 */
-/* 图片本身要裁进圆里，所以单独给 image 加圆角：
-   父级用 overflow:hidden 会把右下角标一起裁掉。 */
-.avatar-img { width: 100%; height: 100%; border-radius: 50%; }
 .avatar-letter {
-  color: $ink;
-  font-size: 76rpx;
+  font-size: 56rpx;
   font-weight: $weight-heavy;
-  line-height: 1;
+  color: $text-3;
 }
-/* 相机角标用黑材质（与全 app 主行动同一套语言），替代原来的白底玻璃小圆 ——
-   白底角标落在白底描边头像上几乎没有存在感，是「不惊艳」的细节元凶之一。 */
+.avatar-img {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+}
+/* 相机角标：朱砂（"可以改"的动作提示） */
 .avatar-badge {
   position: absolute;
-  right: -6rpx;
-  bottom: -6rpx;
-  width: 60rpx;
-  height: 60rpx;
+  right: -4rpx;
+  bottom: -4rpx;
+  width: 52rpx;
+  height: 52rpx;
   border-radius: 50%;
-  background: linear-gradient(180deg, #333333 0%, #161616 100%);
-  box-shadow:
-    inset 0 0 0 1rpx rgba(255, 255, 255, 0.16),
-    inset 0 2rpx 0 rgba(255, 255, 255, 0.30),
-    0 6rpx 16rpx rgba(26, 26, 26, 0.28);
+  background: $verm;
+  border: 3rpx solid $paper;
   display: flex;
   align-items: center;
   justify-content: center;
 }
-.avatar-badge-icon { width: 30rpx; height: 30rpx; }
-.avatar-tip { font-size: 24rpx; color: $text-3; }
+.avatar-badge-icon { width: 26rpx; height: 26rpx; }
+.avatar-tip {
+  font-size: 22rpx;
+  color: $text-3;
+  margin-top: 18rpx;
+  font-weight: $weight-medium;
+}
 
-/* ===== 分组标题：序号徽标 + 标题 + 延伸细线 =====
-   原 24rpx 灰小字是「表格标签」，没有节奏；加序号后两组之间有了层级与递进。 */
+/* ===== 分组标题（朱砂序号 + 大标题 + 延伸发丝线）===== */
 .group-head {
   display: flex;
   align-items: center;
-  gap: $sp-2;
-  padding: 0 0 $sp-3;
+  gap: 12rpx;
+  padding: 24rpx 0 18rpx;
 }
-.group-badge {
-  width: 40rpx;
-  height: 40rpx;
-  border-radius: $radius-sm;
-  background: $ink;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-}
-.group-badge-text {
+.group-no {
+  font-family: $font-mono;
   font-size: 22rpx;
-  color: #FFFFFF;
   font-weight: $weight-bold;
+  color: $verm;
+  letter-spacing: 1rpx;
+  flex-shrink: 0;
   font-variant-numeric: tabular-nums;
 }
 .group-title {
-  font-size: 28rpx;
-  font-weight: $weight-bold;
+  font-size: 32rpx;
+  font-weight: $weight-heavy;
   color: $text-1;
-  letter-spacing: -0.3rpx;
+  letter-spacing: -0.5rpx;
+  flex-shrink: 0;
 }
 .group-line {
   flex: 1;
   height: 1rpx;
-  background: $border-glass;
+  background: $rule;
+  margin-left: 4rpx;
 }
 
-/* ===== 卡片与字段 ===== */
+/* ===== 卡片 ===== */
 .card {
-  background: $bg-card;
-  border: 1rpx solid $border-glass;
-  border-radius: $radius-xl;
-  padding: 0 $sp-4;
-  margin-bottom: $sp-6;
+  background: $paper-card;
+  border: 1rpx solid $rule;
+  border-radius: $radius-lg;
+  padding: 0 26rpx;
+  margin-bottom: $sp-4;
 }
-/* 第二组用浅填充：与白卡形成实/虚对比，两组不再同质 */
-.card-filled {
-  background: $bg-muted;
-  border-color: transparent;
-}
-.field {
-  padding: $sp-4 0;
-  border-bottom: 1rpx solid $border-glass;
-}
-.field-last { border-bottom: none; }
+.card-filled { background: $paper-card; }
 
+.field { padding: 26rpx 0; border-bottom: 1rpx solid $rule; }
+.field-last { border-bottom: none; }
 .field-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: $sp-2;
+  gap: 16rpx;
+  margin-bottom: 14rpx;
 }
 .field-label-row { display: flex; align-items: center; gap: 10rpx; }
-.field-icon { width: 32rpx; height: 32rpx; flex-shrink: 0; }
+.field-icon { width: 28rpx; height: 28rpx; }
 .field-label {
   font-size: 26rpx;
-  color: $text-2;
-  font-weight: $weight-medium;
+  font-weight: $weight-semibold;
+  color: $text-1;
+  letter-spacing: -0.2rpx;
 }
+/* 计数：等宽读数 */
 .field-count {
-  font-size: 22rpx;
+  font-family: $font-mono;
+  font-size: 20rpx;
   color: $text-4;
   font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
 }
+/* 输入：凹槽底 + 压印（v35：只有底色没有 inset，"凹"是假的；
+   补上 $emboss-2 纸才真的被压下去） */
 .field-input {
-  width: 100%;
-  font-size: 32rpx;
+  height: 92rpx;
+  padding: 0 22rpx;
+  border-radius: $radius-md;
+  background: $paper-sunken;
+  box-shadow: $emboss-2;
+  font-size: 29rpx;
   color: $text-1;
-  font-weight: $weight-medium;
-  padding: 4rpx 0;
+  box-sizing: border-box;
 }
 .field-textarea {
   width: 100%;
-  font-size: 30rpx;
+  min-height: 140rpx;
+  padding: 20rpx 22rpx;
+  border-radius: $radius-md;
+  background: $paper-sunken;
+  box-shadow: $emboss-2;
+  font-size: 28rpx;
+  line-height: 1.7;
   color: $text-1;
-  line-height: 1.6;
-  padding: 4rpx 0;
-  min-height: 120rpx;
+  box-sizing: border-box;
 }
+.field-ph { color: $text-4; }
 .field-hint {
   display: block;
-  margin-top: $sp-2;
-  font-size: 22rpx;
-  /* 辅助说明是"需要读"的文字，不能用到 $text-4(#C8C8C8 白底对比度约 1.9:1) */
+  font-size: 21rpx;
   color: $text-3;
-  line-height: 1.5;
+  margin-top: 12rpx;
+  line-height: 1.55;
 }
-/* placeholder 用 class 而非内联 style：内联 style 在小程序里对 textarea 不总生效 */
-.field-ph { color: $text-4; }
 
-/* ===== 芯片 ===== */
+/* ===== 选择芯片（纸本：方圆角，选中=墨底白字）===== */
 .chip-row {
   display: flex;
   flex-wrap: wrap;
-  gap: $sp-2;
+  gap: 12rpx;
 }
 .chip {
   display: inline-flex;
   align-items: center;
   gap: 8rpx;
   height: 68rpx;
-  padding: 0 $sp-3;
-  border-radius: $radius-pill;
-  background: $bg-fill;
-  transition: background-color $motion-fast $ease-out, color $motion-fast $ease-out;
+  padding: 0 24rpx;
+  border-radius: $radius-md;
+  background: $paper-sunken;
+  border: 1rpx solid transparent;
+  transition: background-color $motion-fast $ease-out, border-color $motion-fast $ease-out;
 }
-.chip-text { font-size: 26rpx; color: $text-2; font-weight: $weight-medium; }
+.chip-text {
+  font-size: 25rpx;
+  font-weight: $weight-medium;
+  color: $text-2;
+}
 .chip.active {
   background: $ink;
+  border-color: $ink;
 }
-.chip.active .chip-text { color: #FFFFFF; font-weight: $weight-semibold; }
-.chip-check { width: 26rpx; height: 26rpx; flex-shrink: 0; }
-
-/* 已选岗位：浅填充底（不用白底+描边 —— 白底 chip 落在白卡片上等于没有边界，
-   渲染自检时一眼就看出「chip 形状看不出来」）。与「添加」的虚线框形成实/虚对比。 */
+.chip.active .chip-text {
+  color: #FFFFFF;
+  font-weight: $weight-bold;
+}
+.chip-check { width: 22rpx; height: 22rpx; }
+.chip-remove { width: 20rpx; height: 20rpx; }
+.chip-plus { width: 22rpx; height: 22rpx; }
+/* 已选岗位：白底 + 发丝描边 */
 .chip-picked {
-  background: $bg-fill;
+  background: $paper-card;
+  border-color: $rule-strong;
 }
-.chip-picked .chip-text { color: $ink; font-weight: $weight-medium; }
-.chip-picked.is-missing .chip-text { color: $text-3; }
-.chip-remove {
-  width: 22rpx;
-  height: 22rpx;
-  flex-shrink: 0;
-  opacity: 0.55;
+/* 岗位已下架：朱砂描边提示 */
+.chip-picked.is-missing {
+  border-color: $verm-line;
+  background: $verm-soft;
 }
-/* 虚线「添加」位：明确的空槽，不抢已选项的视觉 */
+.chip-picked.is-missing .chip-text { color: $verm; }
+/* 添加按钮：虚线描边（"空位"语言） */
 .chip-add {
   background: transparent;
-  border: 1rpx dashed $border-strong;
+  border: 1rpx dashed $rule-strong;
 }
-.chip-add .chip-text { color: $text-3; }
-.chip-plus { width: 22rpx; height: 22rpx; flex-shrink: 0; opacity: 0.7; }
 
 .footnote {
   display: block;
-  margin-top: $sp-2;
-  font-size: 22rpx;
-  color: $text-3;
+  text-align: center;
+  font-size: 21rpx;
+  color: $text-4;
+  padding: 8rpx 0 28rpx;
   line-height: 1.6;
-  padding: 0 4rpx;
 }
-/* ===== 底部主行动条 ===== */
+.safe-bottom { height: calc(200rpx + env(safe-area-inset-bottom)); }
+
+/* ===== 底部行动条 ===== */
 .save-bar {
   position: fixed;
   left: 0;
   right: 0;
   bottom: 0;
-  background: $bg-card;
-  border-top: 1rpx solid $border-glass;
-  padding: $sp-3 $page-padding calc(#{$sp-3} + env(safe-area-inset-bottom));
-  box-sizing: border-box;
-  z-index: 60;
-}
-.save-meta {
+  z-index: 30;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  margin-bottom: $sp-3;
+  gap: 20rpx;
+  padding: 18rpx $page-padding calc(18rpx + env(safe-area-inset-bottom));
+  background: $paper;
+  border-top: 1rpx solid $rule;
+  box-sizing: border-box;
 }
+.save-meta { flex: 1; min-width: 0; }
 .save-meta-text {
-  font-size: 22rpx;
+  display: block;
+  font-family: $font-mono;
+  font-size: 20rpx;
   color: $text-3;
+  margin-bottom: 10rpx;
   font-variant-numeric: tabular-nums;
-  transition: color $motion-fast $ease-out;
 }
-.save-meta-text.done {
-  color: $ink;
-  font-weight: $weight-semibold;
-}
+.save-meta-text.done { color: $verm; font-weight: $weight-bold; }
 .save-progress {
-  width: 200rpx;
-  height: 4rpx;
-  border-radius: $radius-pill;
-  background: $bg-fill-strong;
+  height: 5rpx;
+  border-radius: 3rpx;
+  background: $paper-sunken;
   overflow: hidden;
 }
 .save-progress-fill {
   height: 100%;
-  border-radius: $radius-pill;
-  background: $ink;
+  border-radius: 3rpx;
+  background: linear-gradient(90deg, $verm-deep, $verm);
   transition: width $motion-base $ease-out;
 }
-/* 黑材质主按钮：与首页主按钮/段位卡同配方。高度对齐基座刻度（96→104）。 */
 .save-btn {
-  height: 104rpx;
-  border-radius: $radius-btn;
-  background-image: $ink-gradient;
-  box-shadow: $ink-edge, 0 10rpx 24rpx rgba(26, 26, 26, 0.30);
+  flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: center;
-  transition: opacity $motion-fast $ease-out, transform $motion-fast $ease-out, box-shadow $motion-fast $ease-out;
+  height: 88rpx;
+  padding: 0 48rpx;
+  border-radius: $radius-btn;
+  background: $ink;
+  transition: opacity $motion-fast $ease-out, transform $motion-fast $ease-out, background-color $motion-fast $ease-out;
 }
+.save-btn.disabled { background: $bg-fill-strong; }
 .save-btn-text {
-  font-size: 32rpx;
+  font-size: 28rpx;
   font-weight: $weight-bold;
   color: #FFFFFF;
-  letter-spacing: 0.5rpx;
 }
-/* 禁用态：黑按钮降透明会透出底部白底发脏，换全局"浅填充底+灰字"语言 */
-.save-btn.disabled {
-  background-image: none;
-  background: $bg-fill-strong;
-  box-shadow: none;
-}
-.save-btn.disabled .save-btn-text { color: $text-4; }
-
-/* 底部要给 sticky 行动条留出高度：96 按钮 + 22 完成度行 + 上下 padding 48 + 安全区 */
-.safe-bottom { height: calc(220rpx + env(safe-area-inset-bottom)); }
+.save-btn.disabled .save-btn-text { color: $text-3; }
 
 /* ===== 岗位选择弹层 ===== */
 .mask {
   position: fixed;
-  left: 0; right: 0; top: 0; bottom: 0;
-  background: rgba(0, 0, 0, 0.32);
+  top: 0; left: 0; right: 0; bottom: 0;
+  background: rgba(23, 19, 14, 0.55);
+  z-index: 100;
   opacity: 0;
   visibility: hidden;
-  transition: opacity $motion-base $ease-out, visibility $motion-base;
-  z-index: 90;
+  transition: opacity $motion-base $ease-out, visibility $motion-base $ease-out;
 }
 .mask.show { opacity: 1; visibility: visible; }
-
 .sheet {
   position: fixed;
-  left: 0; right: 0; bottom: 0;
-  height: 76vh;
-  background: $bg-card;
-  border-radius: $radius-2xl $radius-2xl 0 0;
-  box-shadow: $shadow-sheet;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 101;
+  max-height: 82vh;
   display: flex;
   flex-direction: column;
-  transform: translateY(102%);
-  transition: transform $motion-base $ease-out;
-  z-index: 91;
+  background: $paper;
+  border-radius: $radius-2xl $radius-2xl 0 0;
+  box-shadow: $shadow-sheet;
+  transform: translateY(100%);
+  transition: transform $motion-slow $ease-out;
+  padding-bottom: env(safe-area-inset-bottom);
 }
 .sheet.show { transform: translateY(0); }
 
@@ -995,121 +1024,147 @@ onUnload(() => {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  padding: $sp-5 $page-padding $sp-3;
+  gap: 16rpx;
+  padding: 32rpx $page-padding 20rpx;
 }
-.sheet-head-main { display: flex; flex-direction: column; gap: 6rpx; }
-.sheet-title { font-size: 34rpx; font-weight: $weight-heavy; color: $text-1; letter-spacing: -0.5rpx; }
-.sheet-sub { font-size: 22rpx; color: $text-3; font-variant-numeric: tabular-nums; }
+.sheet-head-main { flex: 1; min-width: 0; }
+.sheet-title {
+  display: block;
+  font-size: 34rpx;
+  font-weight: $weight-heavy;
+  color: $text-1;
+  letter-spacing: -0.6rpx;
+}
+.sheet-sub {
+  display: block;
+  font-family: $font-mono;
+  font-size: 20rpx;
+  color: $text-3;
+  margin-top: 8rpx;
+  font-variant-numeric: tabular-nums;
+}
 .sheet-close {
-  width: 56rpx;
-  height: 56rpx;
-  border-radius: 50%;
-  background: $bg-fill;
+  width: 64rpx;
+  height: 64rpx;
+  border-radius: $radius-sm;
+  background: $paper-sunken;
   display: flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  position: relative;
   transition: opacity $motion-fast $ease-out;
-  /* v30：热区 56→88rpx(28pt→44pt)，**圆形按钮本身仍是 56rpx**。
-     抽屉右上角的关闭键是"想走"与"想继续"之间的唯一开关，
-     却是整页最小的可点目标。直接加大会让圆钮在抽屉头部显得过重，
-     所以挂一层透明 ::after 把热区撑出去：伪元素属于本节点，
-     点它等于点按钮，视觉尺寸一分不变。 */
-  &::after {
-    content: '';
-    position: absolute;
-    top: -16rpx;
-    bottom: -16rpx;
-    left: -16rpx;
-    right: -16rpx;
-  }
 }
 .sheet-close-icon { width: 26rpx; height: 26rpx; }
 
-.cat-scroll { white-space: nowrap; padding: 0 $page-padding; }
-.cat-row { display: inline-flex; gap: $sp-2; padding-bottom: $sp-3; }
+.cat-scroll {
+  white-space: nowrap;
+  padding: 0 $page-padding;
+  flex-shrink: 0;
+}
+.cat-row { display: inline-flex; gap: 10rpx; padding-bottom: 16rpx; }
 .cat-chip {
   display: inline-flex;
   align-items: center;
   height: 60rpx;
-  padding: 0 $sp-3;
+  padding: 0 24rpx;
   border-radius: $radius-pill;
-  background: $bg-fill;
+  background: $paper-sunken;
   font-size: 24rpx;
+  font-weight: $weight-medium;
   color: $text-2;
-  /* v29：补 opacity/transform —— 这批 chip 现在挂了 hover-press，
-     而 transition 原本只含 background/color，按压会瞬切。 */
-  transition: background-color $motion-fast $ease-out, color $motion-fast $ease-out,
-              opacity $motion-fast $ease-out, transform $motion-fast $ease-out;
+  transition: background-color $motion-fast $ease-out;
 }
-.cat-chip.active { background: $ink; color: #FFFFFF; font-weight: $weight-semibold; }
+.cat-chip.active {
+  background: $ink;
+  color: #FFFFFF;
+  font-weight: $weight-bold;
+}
 
-.pos-scroll { flex: 1; height: 0; }
-.pos-state {
-  padding: $sp-8 0;
-  text-align: center;
-  font-size: 26rpx;
-  color: $text-3;
-}
-.pos-state-text { display: block; }
-.pos-retry {
-  margin: $sp-3 auto 0;
-  display: inline-flex;
-  align-items: center;
-  gap: 10rpx;
-  height: 68rpx;
-  padding: 0 $sp-4;
-  border-radius: $radius-pill;
-  background: $bg-fill;
-  transition: opacity $motion-fast $ease-out;
-}
-.pos-retry-icon { width: 28rpx; height: 28rpx; }
-.pos-retry-text { font-size: 26rpx; color: $ink; font-weight: $weight-medium; }
-
+.pos-scroll { flex: 1; min-height: 0; }
 .pos-list { padding: 0 $page-padding; }
 .pos-item {
   display: flex;
   align-items: center;
-  gap: $sp-3;
-  padding: $sp-3 0;
-  border-bottom: 1rpx solid $border-glass;
+  gap: 18rpx;
+  padding: 24rpx 0;
+  border-bottom: 1rpx solid $rule;
   transition: opacity $motion-fast $ease-out;
 }
-.pos-item:last-child { border-bottom: none; }
-.pos-item-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6rpx; }
-.pos-item-name { font-size: 30rpx; color: $text-1; font-weight: $weight-medium; }
-.pos-item.active .pos-item-name { font-weight: $weight-bold; }
-.pos-item-desc { font-size: 22rpx; color: $text-3; line-height: 1.4; }
+.pos-item-main { flex: 1; min-width: 0; }
+.pos-item-name {
+  display: block;
+  font-size: 28rpx;
+  font-weight: $weight-semibold;
+  color: $text-1;
+  letter-spacing: -0.2rpx;
+}
+.pos-item.active .pos-item-name { color: $verm; }
+.pos-item-desc {
+  display: block;
+  font-size: 22rpx;
+  color: $text-3;
+  margin-top: 6rpx;
+  line-height: 1.45;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* 勾选位：未选=虚线空位，已选=墨底实心（空/实 对照） */
 .pos-item-check {
-  width: 40rpx;
-  height: 40rpx;
-  border-radius: 50%;
-  border: 1rpx solid $border-strong;
+  width: 44rpx;
+  height: 44rpx;
+  border-radius: $radius-xs;
+  border: 2rpx dashed $rule-strong;
   display: flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
   transition: background-color $motion-fast $ease-out, border-color $motion-fast $ease-out;
 }
-.pos-item-check.on { background: $ink; border-color: $ink; }
+.pos-item-check.on {
+  background: $ink;
+  border: 2rpx solid $ink;
+}
 .pos-item-check-icon { width: 24rpx; height: 24rpx; }
-.pos-bottom-pad { height: $sp-5; }
+
+.pos-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 18rpx;
+  padding: 80rpx 0;
+  font-size: 24rpx;
+  color: $text-3;
+}
+.pos-state-text { font-size: 24rpx; color: $text-3; }
+.pos-retry {
+  display: flex;
+  align-items: center;
+  gap: 8rpx;
+  padding: 12rpx 28rpx;
+  border-radius: $radius-btn;
+  background: $paper-sunken;
+  transition: opacity $motion-fast $ease-out;
+}
+.pos-retry-icon { width: 24rpx; height: 24rpx; }
+.pos-retry-text { font-size: 24rpx; color: $text-2; font-weight: $weight-medium; }
+.pos-bottom-pad { height: 20rpx; }
 
 .sheet-foot {
-  padding: $sp-3 $page-padding calc(#{$sp-4} + env(safe-area-inset-bottom));
-  border-top: 1rpx solid $border-glass;
+  padding: 18rpx $page-padding 20rpx;
+  border-top: 1rpx solid $rule;
+  flex-shrink: 0;
 }
 .sheet-btn {
-  height: 96rpx;
-  border-radius: $radius-btn;
-  background: $ink;
-  color: #FFFFFF;
-  font-size: 32rpx;
-  font-weight: $weight-bold;
   display: flex;
   align-items: center;
   justify-content: center;
+  height: 92rpx;
+  border-radius: $radius-btn;
+  background: $ink;
+  font-size: 29rpx;
+  font-weight: $weight-bold;
+  color: #FFFFFF;
   transition: opacity $motion-fast $ease-out, transform $motion-fast $ease-out;
 }
 </style>
