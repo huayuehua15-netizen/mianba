@@ -24,6 +24,17 @@
 - 语音输入：原生 `uni.getRecorderManager()` 录音 → base64 上传服务端 ASR（条件编译 `#ifdef MP-WEIXIN`）
 - 请求：uni.request 封装（`api/request.js`），AI 相关接口走 SSE 流式（`enableChunked` + `onChunkReceived`）
 
+### 设计系统 v35「纸本朱砂 · 压印版」（改 UI 前必读）
+- **唯一事实源**：`client/src/uni.scss`（令牌 + mixin + 六条铁律）；as-built 摘要：`docs/技术设计文档.md` §8.4
+- **等级色是产品核心语义**：S金/A朱/B青/C赭/D灰。SCSS 令牌与 JS 侧 `utils/grades.js` **必须同步改**，
+  并把新色登记进 `_preview/audit-design.mjs` 的 ALLOWED；改完跑 `node _preview/audit-design.mjs`
+  （旧色/越权胶囊/未知 hex 三类须全零）
+- **等级色只走语义位**：印章/徽章/分数读数/进度填充/雷达多边形；深色卡片内部一律用 `$grade-*-lit`
+  提亮版（一级色压黑卡仅 ~3:1）
+- **每页一个签名构图**（首页马赛克 / 统计 bento / 我的工牌卡 / 历史档案编号 / 快速练习批注卷等），
+  改布局前先看该页头注释里声明的构图意图，不要把别的页的模式搬过去
+- 产物守卫已钉 v35 基线（`_tools/check_ui_polish_dist.mjs` 等）：改样式前读对应断言，避免假红灯
+
 ### 后端 (server/)
 - 运行时：Node.js 20+（Dockerfile 用 `node:20-alpine`）
 - Web框架：Express.js

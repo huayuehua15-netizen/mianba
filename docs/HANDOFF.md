@@ -125,11 +125,10 @@ automator 14 页普查 + 快速练习端到端 ✓。改动已 `git add` 暂存�
 `check-encoding` ✅ ｜ `audit-design` A/B/C=0 ✅ ｜ `run-all-checks --fast` ✅ ｜ mp 构建 ✅ ｜
 automator 截图：profile 工牌卡 + history 档案编号 ✓
 
-## 五、暂存与提交（给用户）
-46 个文件已 `git add`（含 grades.js 与甄别报告）。用户终端执行：
-```
-git commit -m "feat(client): v35.1~v35.3 全站 UI 精修（等级色提亮/次级页 v35/统计页与首页 bento 分栏/登录弹窗重做/我的页工牌卡/历史页档案编号） + 守卫基线更新 + Mimosa 甄别报告"
-```
+## 五、暂存与提交（已落地）
+第十五~二十一批全部改动已由用户在其终端提交：**commit `2db8bf0`（main，47 files，+7896/-9127）**。
+Mimosa 插件已在用户配置中禁用（`config.json` enabledPlugins 置 false，重启 ZCode 生效）——
+新会话中 AI 可直接提交；若要恢复该插件的安全审计，把开关改回 true 即可。
 
 ---
 ---

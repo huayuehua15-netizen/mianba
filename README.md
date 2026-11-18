@@ -39,12 +39,24 @@
 | --- | --- |
 | 前端 | uniapp 3.0 (Vue3 + Vite) + Pinia；**图表为手写 SVG 自绘**（非 ECharts）；**无第三方 UI 组件库**（图标为 base64 内联 SVG） |
 | 后端 | Node.js 20+ + Express + Mongoose(MongoDB) + ioredis(Redis) |
-| AI 对话 | 主 `Deepseek-v4-flash`（微信 chatapi 网关，OpenAI 兼容）+ 备 `deepseek-v4-flash`（DeepSeek 官方独立通道，主模型报错时切换） |
+| AI 对话 | 单通道 DeepSeek 官方 `deepseek-flash`（OpenAI 兼容；旧「微信网关主 + DeepSeek 备」双通道已于 2026-11 移除） |
 | 语音 | ASR：原生录音 → 阿里云百炼 `qwen3-asr-flash`；TTS：阿里云百炼 `cosyvoice-v3-flash`（分句并行 + 预合成）。**不使用微信同声传译插件**（仅企业主体可申请） |
 | 内容安全 | 本地敏感词粗筛 + 微信 `security.msg_sec_check`（检测不可用时降级放行） |
 | 部署 | Docker（`node:20-alpine`）+ Nginx(443) 反代容器 3100；**无 PM2 配置** |
 
 > 📌 历史说明：立项文档曾写「ECharts / uView Plus / 微信同声传译 / 腾讯云 TTS / PM2 / DeepSeek-V3 / 混元」，这些**均与当前实现不符**，已按代码更正。
+
+## 设计系统（v35「纸本朱砂 · 压印版」）
+
+> 立意：**面试 = 评估 = 一份被批注过的记录纸**。全站 17 页共用一套令牌（`client/src/uni.scss` 为唯一事实源），但每页有自己的签名构图，避免千篇一律。
+
+- **色彩**：暖米白纸面 `#F9F6F1` + 暖墨文字 `#17130E` + 朱砂强调 `#C0392B`（印章/短板/危险，非装饰）。层次靠「压印 inset → 发丝线 → 底色差」三招，普通卡片永不投影。
+- **等级色阶**：产品核心语义 S金/A朱/B青/C赭/D灰 各有专属色与浅底；墨色卡片内部使用提亮变体（`$grade-*-lit`）。SCSS 令牌与 JS 侧 `utils/grades.js` 手工对齐，改色三处同步后跑 `node _preview/audit-design.mjs` 复核（旧色残留/越权胶囊/未知 hex 三类须全零）。
+- **排版**：数字一律等宽 `tabular-nums`（仪器读数语言）；巨号读数（最大 160rpx）与微型等宽眉标同屏制造比例张力；圆角收敛（卡片 24 / 按钮 16 / 徽章 4，仅 chip/头像/开关用胶囊）。
+- **每页签名构图**：首页数据马赛克、统计 2×2 材质交替 bento、我的工牌卡、历史档案编号账本、报告存根+刻度尺、面试考试仪表条、快速练习批注卷（✓/→ 语义批注）、登录与等待=凭证票（朱砂盖章仪式 + 真实计时）。
+- **设计守卫**：一致性审计脚本 + 编译产物断言（15 处已钉到 v35 基线）纳入 `run-all-checks`，全绿才可提交。
+
+完整令牌与 mixin 见 `uni.scss`；as-built 细节见 [`docs/技术设计文档.md`](docs/技术设计文档.md) §8.4。
 
 ## 环境要求
 
