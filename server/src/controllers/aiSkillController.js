@@ -21,6 +21,7 @@ const PositionQuestion = require('../models/PositionQuestion')
 const interviewService = require('../services/interviewService')
 const aiService = require('../services/aiService')
 const contentSecurity = require('../utils/contentSecurity')
+const dailyQuota = require('../utils/dailyQuota')
 const logger = require('../utils/logger')
 // 计分口径全站唯一来源（与统计页/勋章同源，避免「统计页 5.4 分、播报念 65 分」）
 const {
@@ -76,17 +77,22 @@ const resolveUser = async (req) => {
 
 const difficultyLabel = (d) => ({ easy: '简单', medium: '中等', hard: '困难' }[d] || '中等')
 
+/* S2 修复：外部入参一律「是字符串才收」——本组接口直接对接微信 AI 平台，
+ * 此前对象/数组入参会被 .trim() 抛错（落到兜底文案）或被 String() 变成
+ * '[object Object]' 拼进 prompt / 入库。统一在这里收敛。 */
+const safeStr = (v, max = 50) => (typeof v === 'string' ? v.trim().slice(0, max) : '')
+
 /**
  * Skill 1: 发起面试
  */
 exports.startInterview = async (req, res) => {
   try {
     const params = pickParams(req)
-    const rawPosition = (params.position || params.position_name || '').trim()
     // 岗位名会拼进 AI prompt 并入库，必须与 interviewController.create 同等净化：
     // 截断限长防 prompt 污染、内容安全检测防违规文案。
-    // 此前本入口直接调 createInterview，绕过了控制器层的这两道校验（另一条漏网入口）
-    const position = rawPosition.slice(0, 50)
+    // 此前本入口直接调 createInterview，绕过了控制器层的这两道校验（另一条漏网入口）。
+    // S2 修复：岗位名只收字符串（safeStr）。
+    const position = safeStr(params.position || params.position_name, 50)
     // interview_type 有 schema enum 约束，非法值会让 Interview.create 抛 ValidationError。
     // difficulty 与 rounds 都已校验，这里原先漏了，等于把外部传入的任意字符串直接写库
     const INTERVIEW_TYPES = ['专升本', '考研复试', '校招', '社招', '自定义']
@@ -118,6 +124,25 @@ exports.startInterview = async (req, res) => {
     }
 
     // 尝试匹配岗位库，拿到面试官人设
+    /* S5 修复：AI Skill 入口此前完全绕过每日限额 —— 小程序端入口都在
+       interviewController.create 里受 assertDailyQuota 约束，唯独这条
+       「微信 AI 唤起开面」的路径直接调 createInterview，可被用来刷场次
+       （每场都消耗首题 AI 调用 + TTS 预合成额度）。与小程序端同一把尺子；
+       限额语义按本端点的 reply 格式返回（不是 HTTP 429）。 */
+    try {
+      await dailyQuota.assertDailyQuota(user._id)
+    } catch (e) {
+      if (e.code === 'DAILY_LIMIT_REACHED' || e.code === 'QUOTA_CHECK_UNAVAILABLE') {
+        return res.json({
+          action: 'reply',
+          reply: e.code === 'DAILY_LIMIT_REACHED'
+            ? `今天的 ${e.quota?.limit || 10} 场免费模拟面试已用完，明天 0 点自动恢复。可以先在小程序里用「快速练习」练单题，不占用面试场次。`
+            : '服务繁忙，暂时无法开始新的面试，请稍后再试。'
+        })
+      }
+      throw e
+    }
+
     const matched = await Position.findOne({ name: position, is_active: true })
 
     const result = await interviewService.createInterview({
@@ -152,9 +177,9 @@ exports.startInterview = async (req, res) => {
 exports.quickPractice = async (req, res) => {
   try {
     const params = pickParams(req)
-    // 与 startInterview 一致：座位名限长，避免超长文本进 prompt
-    const position = (params.position || params.position_name || '').trim().slice(0, 50)
-    const topic = (params.topic || params.question_type || '').trim()
+    // 与 startInterview 一致：岗位名限长，避免超长文本进 prompt（S2 修复：只收字符串）
+    const position = safeStr(params.position || params.position_name, 50)
+    const topic = safeStr(params.topic || params.question_type, 30)
     const difficulty = ['easy', 'medium', 'hard'].includes(params.difficulty) ? params.difficulty : 'medium'
 
     let question = null
@@ -228,9 +253,10 @@ exports.quickPractice = async (req, res) => {
 exports.reviewAnswer = async (req, res) => {
   try {
     const params = pickParams(req)
-    const question = (params.question || '').trim()
-    const answer = (params.answer || '').trim()
-    const position = (params.position || params.position_name || '').trim()
+    // S2 修复：question/answer/position 只收字符串；answer 截 5000 与作答接口同上限
+    const question = safeStr(params.question, 500)
+    const answer = safeStr(params.answer, 5000)
+    const position = safeStr(params.position || params.position_name, 50)
 
     if (!question || !answer) {
       return res.json({
@@ -263,7 +289,11 @@ exports.reviewAnswer = async (req, res) => {
       if (await contentSecurity.checkAIOutput(s)) suggestions.push(s)
     }
     const replyLines = [
-      `本次评分：${result.score}分`,
+      /* 修复（实测复现）：AI 兜底（服务不可用）时 result.score 为 null，
+         直接模板拼接会把字面量「null」印给用户 ——「本次评分：null分」。
+         无有效分数就如实说明未评分，与小程序端 quick-practice 的
+         「本次未能评分」口径一致（aiService.quickReview 的 fallback 约定）。 */
+      Number.isFinite(result.score) ? `本次评分：${result.score}分` : '本次未能完成评分（AI 服务暂时不可用），可稍后再试。',
       commentSafe
     ]
     if (strengths.length) replyLines.push(`做得好的地方：${strengths.join('；')}`)

@@ -14,12 +14,15 @@ exports.create = async (req, res, next) => {
       position_id, position_name, interview_type, difficulty,
       total_rounds, answer_mode, timer_enabled, custom_questions, tts_voice
     } = req.body
-    if (!position_name) {
+    /* S2 修复：岗位名只收字符串。旧实现 `if (!position_name)` 只挡空值，
+       对象/数组会被 String() 静默变成 '[object Object]' / 去括号内容 ——
+       入库并拼进 AI prompt（truthy 的垃圾值一路穿透到报告页）。 */
+    if (!position_name || typeof position_name !== 'string' || !position_name.trim()) {
       return res.status(400).json(error(CODES.BAD_REQUEST, '请选择目标岗位'))
     }
     // 岗位名会直接拼入 AI prompt 并入库：限长防 prompt 污染，内容安全检测防违规文案
     //（此前无长度限制也无检测，是内容安全链路的另一个漏网入口）
-    const safePositionName = String(position_name).trim().slice(0, 50)
+    const safePositionName = position_name.trim().slice(0, 50)
     await contentSecurity.checkText(safePositionName, { scene: 'position_name' })
 
     const rounds = Number(total_rounds) || 8
@@ -176,7 +179,17 @@ exports.submitAnswer = async (req, res, next) => {
       res.write(`event: error\ndata: ${JSON.stringify({ code, message: safeMessage })}\n\n`)
       res.end()
     } else if (!res.headersSent) {
-      res.status(err.statusCode || 500).json(error(code, safeMessage))
+      /* 业务码 >=1000 的 AppError（1001 AI 异常 / 1002 内容安全）按约定 statusCode=200，
+         那是给「普通 JSON 接口」的语义（HTTP 200 + 响应体 code 区分）。但 SSE 端点在
+         flushHeaders 之前失败时绝不能回 200 —— 客户端 streamRequest 对 200 一律按成功
+         resolve，parseSSE 收不到 complete/error 帧，真实原因会被吞掉，用户只会看到
+         「AI 未返回内容，请重试」（实测复现：含敏感词的回答 → HTTP 200 + code 1002）。
+         这里把业务错误映射为 422，message 原样下发
+         （客户端 streamRequest 已支持解析非 200 响应体里的 message）。 */
+      const httpStatus = err instanceof AppError
+        ? (err.statusCode === 200 ? 422 : err.statusCode)
+        : (err.statusCode || 500)
+      res.status(httpStatus).json(error(code, safeMessage))
     }
   }
 }

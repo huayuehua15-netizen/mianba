@@ -262,15 +262,38 @@ const processAnswer = async (params) => {
     result.should_follow_up = false
   }
 
-  // 校验分数范围（1-10）
+  // 字段契约钳制（round_score / round_comment，见 normalizeAIResult）
+  return normalizeAIResult(result, { current_round })
+}
+
+/* ===== AI 返回结果的字段契约钳制（导出供回归探针直调）=====
+ * 大模型偶发违反 JSON 契约。旧代码只在 round_score「是对象」时做钳制，
+ * 非对象会原样穿透到 InterviewRound.updateOne —— 子文档路径 CastError
+ * → 整条作答请求 500（实测复现：round_score 为数字 7 时
+ *   `Cast to Embedded failed for value "7" (type number)`）。
+ * 规则：
+ *   · round_score 非对象 → 置空 + fallback 标记（与「AI 调用失败轮次」同语义：
+ *     报告生成时按未评分处理、尝试补评，绝不写脏数据也不造假分）；
+ *   · round_score 是对象 → 五维逐项钳到 1-10（缺失/NaN 归 5，保持原行为）；
+ *   · round_comment 非字符串 → 转字符串并截断 200 字（对象进 String 子文档
+ *     路径会 CastError；数字/布尔直接 String()）。 */
+const normalizeAIResult = (result, { current_round } = {}) => {
   const dims = ['expression_logic', 'professional_depth', 'adaptability', 'fluency', 'structure_completeness']
-  if (result.round_score && typeof result.round_score === 'object') {
+  if (!result.round_score || typeof result.round_score !== 'object') {
+    logger.warn(`AI 返回的 round_score 非对象（${result.round_score === null ? 'null' : typeof result.round_score}），本轮按未评分处理: round=${current_round}`)
+    result.round_score = undefined
+    result.fallback = true
+  } else {
     dims.forEach(key => {
       const v = Number(result.round_score[key])
       result.round_score[key] = Math.max(1, Math.min(10, Number.isFinite(v) ? v : 5))
     })
   }
-
+  if (result.round_comment !== undefined && result.round_comment !== null && typeof result.round_comment !== 'string') {
+    result.round_comment = (typeof result.round_comment === 'object'
+      ? JSON.stringify(result.round_comment)
+      : String(result.round_comment)).slice(0, 200)
+  }
   return result
 }
 
@@ -551,5 +574,6 @@ module.exports = {
   quickReview,
   generatePracticeQuestion,
   buildFallbackAnswerResult,
+  normalizeAIResult,
   sessionManager
 }

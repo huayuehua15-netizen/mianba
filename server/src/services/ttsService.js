@@ -354,6 +354,16 @@ const startJob = (text, voice, owner = null) => {
       }
       job.done = true
     })
+    .catch((e) => {
+      /* 兜底（第二轮审查发现）：链内任何意外异常（如缓存淘汰排序抛错）都不能让
+         job 永不 done —— 否则客户端会一直轮询到 45s 超时，同时产生
+         unhandledRejection（app.js 全局 handler 只记日志不处理）。
+         按「整组失败」标记，与全部段失败同语义；error 保持字符串（客户端契约）。 */
+      logger.warn(`TTS job ${id} 合成链异常，标记失败: ${e && e.message}`)
+      job.error = job.error || '分段合成失败，请稍后再试'
+      job.errorCode = job.errorCode || null
+      job.done = true
+    })
 
   return { job_id: id, done: false, urls: [], error: null }
 }

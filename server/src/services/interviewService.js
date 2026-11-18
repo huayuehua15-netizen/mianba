@@ -12,6 +12,17 @@ const contentSecurity = require('../utils/contentSecurity')
 const { withLock } = require('../utils/distributedLock')
 const { NotFoundError, ForbiddenError, BadRequestError } = require('../utils/errors')
 
+/* ===== 题型归一（导出供回归探针直调）=====
+ * InterviewRound.question_type 是 schema 硬枚举，而 AI 返回的 question_type 不受我们控制：
+ * 首轮落库走 InterviewRound.create()（带 schema 校验）—— AI 一旦返回枚举外的值
+ * （如「开场白」），整个 POST /interviews 会 ValidationError 失败（实测复现）。
+ * 后续轮次走 updateOne 虽不校验，但脏题型会流入报告/统计口径，同样要归一。
+ * 统一按模型枚举归到 fallback（首题→「自我介绍」，后续→「专业知识」）。 */
+const ROUND_TYPE_ENUM = InterviewRound.schema.path('question_type').enumValues
+const normalizeQuestionType = (type, fallback = '专业知识') =>
+  (type && ROUND_TYPE_ENUM.includes(type) ? type : fallback)
+exports.normalizeQuestionType = normalizeQuestionType
+
 /**
  * 从岗位题库抽一道题作为 AI 出题参考。
  *
@@ -104,6 +115,8 @@ exports.createInterview = async (params) => {
   }
 
   // 创建面试记录
+  // tts_voice / custom_questions 随面试落库（B5 修复）：此前只存在 Redis 会话里，
+  // Redis 丢失后从 DB 重建的会话会丢音色（预合成缓存必 miss）、丢剩余自定义题。
   const interview = await Interview.create({
     user_id,
     position_id,
@@ -114,6 +127,8 @@ exports.createInterview = async (params) => {
     answer_mode,
     timer_enabled,
     interviewer_persona,
+    tts_voice: tts_voice || '',
+    custom_questions: cleanCustomQuestions,
     status: 'in_progress'
   })
 
@@ -155,11 +170,14 @@ exports.createInterview = async (params) => {
   }
 
   // 保存第一轮
+  // 首题题型钳制（B3 修复）：AI 可能返回枚举外题型，create() 带 schema 校验会
+  // 让整个创建请求失败 —— 统一归一后再落库。
+  firstQuestion.question_type = normalizeQuestionType(firstQuestion.question_type, '自我介绍')
   await InterviewRound.create({
     interview_id: interview._id,
     round_number: 1,
     question: firstQuestion.content,
-    question_type: firstQuestion.question_type || '自我介绍'
+    question_type: firstQuestion.question_type
   })
 
   // 保存会话到Redis（含自定义题目队列，供后续轮次优先使用）
@@ -277,6 +295,10 @@ const _processAnswer = async (params) => {
   if (!session) {
     // 从数据库恢复会话
     const rounds = await InterviewRound.find({ interview_id }).sort({ round_number: 1 })
+    // 恢复路径同样重建已问题目/题型，保证题库去重与题型轮换在会话丢失后仍生效
+    const rebuiltUsedQuestions = rounds
+      .map(r => [r.question, ...(r.follow_ups || []).map(f => f.question)].filter(Boolean))
+      .flat()
     session = {
       interview_id,
       user_id,
@@ -289,10 +311,16 @@ const _processAnswer = async (params) => {
         follow_up_count: r.follow_up_count || 0,
         follow_ups: r.follow_ups || []
       })),
-      // 恢复路径同样重建已问题目/题型，保证题库去重与题型轮换在会话丢失后仍生效
-      used_questions: rounds.map(r => [r.question, ...(r.follow_ups || []).map(f => f.question)].filter(Boolean)).flat(),
+      used_questions: rebuiltUsedQuestions,
       asked_types: [...new Set(rounds.map(r => r.question_type).filter(Boolean))],
-      custom_questions: [],
+      /* 修复（实测复现）：重建会话此前把 tts_voice / custom_questions 硬编码为空 ——
+         用户选的音色丢失（预合成缓存必 miss）、剩余自定义题被静默丢弃。
+         两者现已随 Interview 落库：音色直接恢复；
+         自定义题按「已问过的题面」扣除后继续使用
+         （shift 消费过的题会作为某轮 question 出现在 rebuiltUsedQuestions 里）。 */
+      tts_voice: interview.tts_voice || '',
+      custom_questions: (Array.isArray(interview.custom_questions) ? interview.custom_questions : [])
+        .filter(q => !rebuiltUsedQuestions.includes(q)),
       history_summary: ''
     }
   }
@@ -402,6 +430,19 @@ const _processAnswer = async (params) => {
     currentRoundData.user_answer = answer
   }
 
+  /* ===== R 修复（结束面试竞态）：推进流程前复查最新状态 =====
+     AI 调用耗时数秒~60s，期间用户可能已在另一请求里「结束面试」——
+     completeInterview 会用【不含本轮作答】的对话生成报告并标记 completed。
+     若这里照旧推进，会出现：悬空的下一轮（详情页多一个未作答轮次）、
+     已 completed 的面试再次触发报告生成、为已离开的用户白烧 TTS 预合成。
+     上面的写块已把本轮作答落库（数据保留），此处复查：已结束就到此为止，
+     不再推进轮次 / 不再推送 / 不再 TTS / 不再触发报告。 */
+  const freshInterview = await Interview.findById(interview_id).select('status').lean()
+  if (freshInterview && freshInterview.status === 'completed') {
+    logger.warn(`面试已结束，进行中的回答仅落库、不再推进流程: interview=${interview_id}, round=${round_number}`)
+    return aiResult
+  }
+
   // 流式推送结果（触发前端状态机）。
   // 注意带上 question_type：前端按此展示题目类型标签并写报告，缺少会全部落入「专业知识」
   if (onChunk) {
@@ -478,12 +519,13 @@ const _processAnswer = async (params) => {
 
       // 并发防重：双提交（连点/断线重发）可能同时对同一轮次 create 撞唯一索引 E11000。
       // 用 upsert + $setOnInsert 保证轮次只创建一次，先到的写入生效，后续请求静默复用。
+      // 题型同样过枚举钳制（B3 修复）：updateOne 虽不校验，脏题型会流入报告/统计口径。
       await InterviewRound.updateOne(
         { interview_id, round_number: nextRound },
         {
           $setOnInsert: {
             question: aiResult.content,
-            question_type: aiResult.question_type || '专业知识'
+            question_type: normalizeQuestionType(aiResult.question_type)
           }
         },
         { upsert: true }

@@ -66,26 +66,34 @@ module.exports = async function authMiddleware(req, res, next) {
   req.userId = decoded.userId
   req.openid = decoded.openid
 
-  // 修复 P1-3：校验 tokenVersion。带 tv 字段的 token 必须与 DB 当前 tv 一致；
-  // 历史 token（无 tv 字段）走兼容路径——只要用户当前 tokenVersion=0 也通过。
-  // 这样升级期间（老 token 还没过期）不会强制全员登出。
-  if (typeof decoded.tv === 'number') {
-    let user
-    try {
-      user = await User.findById(decoded.userId).select('tokenVersion').lean()
-    } catch (err) {
-      // DB 故障：明确交给 errorHandler（500/503），绝不伪装成 401
-      logger.error(`鉴权查询用户失败（数据库异常，非 token 问题）: userId=${decoded.userId}, ${err.message}`)
-      return next(err)
-    }
-    if (!user) {
-      return res.status(401).json(error(CODES.UNAUTHORIZED, '账号不存在或已注销'))
-    }
-    const currentTv = user.tokenVersion || 0
-    if (decoded.tv !== currentTv) {
-      logger.warn(`token 已失效（tokenVersion 不匹配）: userId=${decoded.userId}, token.tv=${decoded.tv}, current.tv=${currentTv}`)
+  /* 修复 P1-3：校验 tokenVersion。带 tv 字段的 token 必须与 DB 当前 tv 一致；
+     历史 token（无 tv 字段）**不能完全跳过校验** —— 实测复现：登出（tokenVersion++）
+     后，无 tv 的旧 token 仍能 HTTP 200 通过，tokenVersion 的吊销语义对它完全失效
+     （且此类 token 若签发时未设过期时间则永不过期）。
+     兼容路径收紧为：仅当用户当前 tokenVersion 仍为 0（从未吊销过）才放行；
+     一旦吊销过（登出/清空数据），历史 token 一律 401。
+     迁移窗口过后（所有在途 token 均带 tv），此分支自然消亡。 */
+  const legacyToken = typeof decoded.tv !== 'number'
+  let user
+  try {
+    user = await User.findById(decoded.userId).select('tokenVersion').lean()
+  } catch (err) {
+    // DB 故障：明确交给 errorHandler（500/503），绝不伪装成 401
+    logger.error(`鉴权查询用户失败（数据库异常，非 token 问题）: userId=${decoded.userId}, ${err.message}`)
+    return next(err)
+  }
+  if (!user) {
+    return res.status(401).json(error(CODES.UNAUTHORIZED, '账号不存在或已注销'))
+  }
+  const currentTv = user.tokenVersion || 0
+  if (legacyToken) {
+    if (currentTv !== 0) {
+      logger.warn(`无 tv 的历史 token 被拒绝（账号已吊销过 token）: userId=${decoded.userId}, current.tv=${currentTv}`)
       return res.status(401).json(error(CODES.UNAUTHORIZED, '登录已失效，请重新登录'))
     }
+  } else if (decoded.tv !== currentTv) {
+    logger.warn(`token 已失效（tokenVersion 不匹配）: userId=${decoded.userId}, token.tv=${decoded.tv}, current.tv=${currentTv}`)
+    return res.status(401).json(error(CODES.UNAUTHORIZED, '登录已失效，请重新登录'))
   }
   next()
 }

@@ -27,7 +27,10 @@ exports.quickAnswer = async (req, res, next) => {
     // 内容安全检测（文档 §7.7）
     await contentSecurity.checkText(answer, { scene: 'practice_answer' })
 
-    const result = await aiService.quickReview(question, answer, position_name)
+    /* S2 修复：position_name 只收字符串 —— 此前对象/数组会原样拼进
+       quickReview 的 prompt（数字/对象被 String() 后产生垃圾内容）。 */
+    const safePosition = typeof position_name === 'string' ? position_name.trim().slice(0, 50) : ''
+    const result = await aiService.quickReview(question, answer, safePosition)
 
     // AI 输出安全兜底
     const safe = await contentSecurity.checkAIOutput(result.comment || '')
