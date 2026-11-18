@@ -234,11 +234,23 @@ const streamRequest = (options) => {
             reject(Object.assign({}, res.data, { statusCode: 401, authRequired: true, message: loggedOut ? '请先登录' : '登录已过期，请重试' }))
             return
           }
-          const msg = (res.data && res.data.message)
-            ? res.data.message
+          /* 修复（实测复现）：responseType=arraybuffer 时 res.data 是 ArrayBuffer，
+             直接 res.data.message 恒为 undefined —— 服务端下发的真实原因
+             （如 SSE 端点 422 + code 1002「内容包含违规信息」）会被吞成笼统文案。
+             先解码再解析 JSON 取 message；decodeChunk 是流式 UTF-8 解码器，
+             对完整 buffer 同样适用。 */
+          let serverData = null
+          try {
+            const text = res.data instanceof ArrayBuffer
+              ? decodeChunk(res.data)
+              : (typeof res.data === 'string' ? res.data : '')
+            serverData = text ? JSON.parse(text) : null
+          } catch (e) { serverData = null }
+          const msg = (serverData && serverData.message)
+            ? serverData.message
             : (res.statusCode >= 500 ? '服务暂时不可用，请稍后重试' : '请求失败，请重试')
           if (!options.silent) uni.showToast({ title: msg, icon: 'none' })
-          reject(Object.assign({}, res.data, { statusCode: res.statusCode, message: msg }))
+          reject(Object.assign({}, serverData || {}, { statusCode: res.statusCode, message: msg }))
           return
         }
         resolve(res)
@@ -292,7 +304,15 @@ const streamRequest = (options) => {
     if (!res.ok) {
       // 非 2xx：HTTP 401 / 500 等要走 reject，否则 SSE 永远不进入 catch
       if (res.status === 401) clearAuth()
-      const msg = res.status >= 500 ? '服务暂时不可用，请稍后重试' : `请求失败（${res.status}）`
+      /* 与小程序端同口径：尽量透传服务端 message（如 422 + 1002「内容包含违规信息」），
+         没有就回落到状态码文案。 */
+      let serverMsg = ''
+      try {
+        const text = await res.text()
+        const data = text ? JSON.parse(text) : null
+        if (data && typeof data.message === 'string') serverMsg = data.message
+      } catch (e) { serverMsg = '' }
+      const msg = serverMsg || (res.status >= 500 ? '服务暂时不可用，请稍后重试' : `请求失败（${res.status}）`)
       // 不弹 toast：交给上层 page/store 统一提示（避免与页面内 toast 重复）
       throw Object.assign(new Error(msg), { statusCode: res.status })
     }

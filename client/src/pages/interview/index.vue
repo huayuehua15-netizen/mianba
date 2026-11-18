@@ -1173,6 +1173,25 @@ const handleEndInterview = () => {
   // 防重复点击：生成报告较慢，连点「结束」会触发两次 finishInterview，
   // 导致重复生成报告、跳转错乱
   if (isEnding.value) return
+  /* R 修复（结束面试竞态）：AI 处理中（isLoading）本轮作答尚未落库，
+     此时结束会用「不含最后一答」的对话生成报告。发送/切模式/语音按钮
+     都有 isLoading 守卫，唯独这里漏了 —— 补上如实告知的分叉文案：
+     默认引导等待（SSE 常态几秒），坚持结束的用户明确知道后果
+     （服务端配套守卫：已结束的面试只落库作答、不再推进轮次/报告）。 */
+  if (interviewStore.isLoading) {
+    uni.showModal({
+      title: '面试官正在思考',
+      content: 'AI 正在处理你的上一条回答，现在结束的话，这一轮作答不会包含在报告里。建议等回答处理完再结束（通常只需几秒）。',
+      confirmText: '仍然结束',
+      cancelText: '等一等',
+      success: (res) => { if (res.confirm) confirmEndInterview() }
+    })
+    return
+  }
+  confirmEndInterview()
+}
+
+const confirmEndInterview = () => {
   uni.showModal({
     title: '结束面试',
     content: '确定要结束当前面试并生成报告吗？',

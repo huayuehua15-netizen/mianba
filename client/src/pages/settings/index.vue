@@ -432,12 +432,17 @@ const onClearCacheConfirm = () => {
        用户点过「确定退出当前账号吗」再清一次缓存，退出状态就被静默撤销了，
        而本弹窗文案承诺的是「不影响登录态」——它确实没删 token，但删掉了比 token
        更关键的意愿标记，等于承诺没兑现。
-       api_base_url 也一并保护：它是联调用的后端地址覆盖，属开发态配置。 */
+       api_base_url 也一并保护：它是联调用的后端地址覆盖，属开发态配置。
+       `mianba_account_authorized` 与 `wx_identity_fp` 同理必须保护（实测发现的同族缺陷）：
+         · 前者是「用户已授权建档」标记 —— 被清掉后，token 过期时 wxLogin(false)
+           会拒绝静默重登（用户已授权过却要重新点「微信一键登录」），
+           「不影响登录态」的承诺同样没兑现；
+         · 后者是登录弹窗展示的微信身份指纹，属账号级凭证而非缓存。 */
     const safeKeys = [
       'token', 'userInfo', 'voiceBroadcast', 'haptic', 'fontSize', 'keepProgress',
       'current_custom_questions', 'custom_questions', 'mianba_privacy_agreed',
       'interview_progress', 'wxUserInfo', 'lastTtsVoice', 'medalSeen',
-      'mianba_logged_out', 'api_base_url'
+      'mianba_logged_out', 'api_base_url', 'mianba_account_authorized', 'wx_identity_fp'
     ]
     const info = uni.getStorageInfoSync()
     ;(info.keys || []).forEach(k => {
