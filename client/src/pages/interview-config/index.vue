@@ -283,6 +283,27 @@
         <view class="start-btn-sheen"></view>
       </view>
     </view>
+    <!-- 未登录整页门：直接盖住整页，用户看不到也点不到配置表。
+         三个理由，都是被真实反馈逼出来的：
+         ① 配置项预先填好默认值，会让用户以为「已经能开始了」，点下去却没反应；
+         ② uni.showModal 在开发者工具/部分机型上出现过静默不弹（fail 回调都不报），
+            登录这种前置条件不能押在一个可能不出现的弹层上 —— 入口直接画在页面里；
+         ③ 这里的文案**全部写成静态文本、不用 {{ }} 绑定**。之前用绑定渲染，
+            产物里出现 expression 串位（正文被渲染成 true、按钮显示成岗位选择器的
+            「请选择岗位」），属于 mp 编译器在超大模板 + 条件分支下的绑定错位。
+            登录卡是维权入口，不能带这种不确定性，所以一个绑定都不留。 -->
+    <view v-if="!userStore.isLoggedIn" class="login-gate">
+      <view class="gate-card">
+        <text class="gate-kicker">SIGN IN FIRST</text>
+        <text class="gate-title">登录后配置你的模拟面试</text>
+        <text class="gate-body">用微信身份创建账号，只使用 openid 作为身份标识；不会获取你的昵称、头像和手机号。面试记录与评分报告都保存在这个账号下。</text>
+        <view class="gate-btn" hover-class="hover-press" @click="onLoginTap">
+          <text class="gate-btn-text">微信一键登录</text>
+        </view>
+        <text class="gate-foot">免费使用 · 每天 10 场</text>
+        <text class="gate-link" hover-class="hover-press" @click="openPrivacy">隐私政策</text>
+      </view>
+    </view>
 
     <!-- 开场加载层：后端同步生成首题（AI 最长 60s），必须给出有品牌感的等待。
          v35.3 第二十一批：等待凭证票 —— 印章入场仪式 + 真实计时 + 岗位/难度/轮次回显 -->
@@ -314,6 +335,9 @@ import LoadingOverlay from '@/components/loading-overlay/loading-overlay.vue'
 import MorphIcon from '@/components/morph-icon/morph-icon.vue'
 
 const interviewStore = useInterviewStore()
+/* 用户 store 提到 setup 顶层：模板要用它显示「登录后开始」的按钮文案，
+   未登录状态因此**不用点也能看见**（此前只有点下去才知道，用户以为按钮坏了）。 */
+const userStore = useUserStore()
 
 const interviewTypes = [
   { label: '专升本', value: '专升本' },
@@ -432,6 +456,13 @@ const canStart = computed(() => !!form.value.position_name)
 const quota = ref(null)
 const quotaExhausted = computed(() => !!(quota.value && quota.value.limit && quota.value.remaining <= 0))
 const loadQuota = async () => {
+  /* 未登录不打 quota（P1：401 会触发静默重登，绕过合规告知）。
+   * 后端 GET /interviews/quota 整组挂了 authMiddleware，未登录必返 401；
+   * 而 request.js 的 401 分支会 clearAuth + wxLogin() 静默重登——
+   * silent:true 只压 toast、压不住这个副作用。结果就是用户还没在
+   * startInterview 的「登录说明」弹窗点同意，账号已经被偷偷建好了。
+   * 额度本就是登录用户才有的概念，未登录时无需查询，也避免控制台 401 噪音。 */
+  if (!useUserStore().isLoggedIn) return
   try {
     const q = await getDailyQuota()
     if (q && typeof q.remaining === 'number') quota.value = q
@@ -502,37 +533,56 @@ const pulsePicked = () => {
   }, 20)
 }
 
-const startInterview = async () => {
-  if (!canStart.value) {
-    uni.showToast({ title: '请选择目标岗位', icon: 'none' })
-    return
-  }
-  // 登录前置：主动退出过的用户走到这里必然 401，与其让用户等 15s 超时后
-  // 看到「创建面试失败」（文案还误导），不如当场给出登录引导
-  const userStore = useUserStore()
-  if (!userStore.isLoggedIn) {
-    /* 这一处本来就有「请先登录」弹窗，直接把它当作合规告知载体，
-       避免连弹两个 modal。文案与全站 LOGIN_CONSENT_TEXT 保持一致：
-       明确只使用 openid、不取昵称/头像/手机号。 */
-    uni.showModal({
-      title: '登录说明',
-      content: '登录后会使用你的微信身份标识（openid）创建账号，用于保存面试记录与评分报告。\n\n我们不会获取你的微信昵称、头像、手机号。完整说明见「我的 → 设置 → 隐私政策」。',
-      confirmText: '同意并登录',
-      cancelText: '暂不登录',
-      success: (r) => {
-        if (!r.confirm) return
-        uni.showLoading({ title: '登录中...', mask: true })
-        userStore.wxLogin(true)
-          .then(() => { startInterview() })
-          .catch(() => uni.showToast({ title: '登录失败，请重试', icon: 'none' }))
-          .finally(() => uni.hideLoading())
-      },
-      fail: () => {}
+/* 登录合规告知的正文，直接写在模板的 .gate-body 里（静态文本）。
+ * 口径与全站 LOGIN_CONSENT_TEXT 一致（只使用 openid，不取昵称/头像/手机号）。
+ * 不再做成常量再 {{ }} 渲染：mp 编译器在超大模板 + 条件分支下会把表达式串位。 */
+
+/* 未登录时的登录动作。
+ * 这里**不走 uni.showModal**：这条链路在真机和开发者工具上都出现过
+ * 静默不弹（连 fail 回调都不来），用户看到的就是「点了没反应」。
+ * 登录是硬前置，入口就必须是页面里一个真实存在、看得见摸得着的按钮。 */
+const loggingIn = ref(false)
+const onLoginTap = () => {
+  if (loggingIn.value) return
+  loggingIn.value = true
+  uni.showLoading({ title: '登录中...', mask: true })
+  userStore.wxLogin(true)
+    .then(() => {
+      // 登录态刚建立：此时才补拉额度（未登录时 loadQuota 会主动跳过）
+      loadQuota()
+      uni.showToast({ title: '登录成功', icon: 'none' })
     })
+    .catch(() => uni.showToast({ title: '登录失败，请重试', icon: 'none' }))
+    .finally(() => {
+      loggingIn.value = false
+      uni.hideLoading()
+    })
+}
+
+/* 登录卡片上的隐私政策入口：合规告知不能只写在文字里，得能点开原文 */
+const openPrivacy = () => {
+  uni.navigateTo({ url: '/pages/privacy/index' })
+}
+
+const startInterview = async () => {
+  /* 未登录时下方行动区整块不渲染（换成登录卡片），所以这里是纯防御：
+     真走到了说明是登录态在两次渲染之间被清掉了，直接回退，不弹任何东西。 */
+  if (!userStore.isLoggedIn) {
     return
   }
-  // 防重复点击：AI 生成首题较慢，连点会创建出多场面试、浪费额度也污染历史列表
-  if (starting.value) return
+  if (!canStart.value) {
+    // 已登录但没选岗位：不能只闪一句 toast —— 顺手把岗位选择器展开，
+    // 用户一眼就知道该点哪里（toast 负责说明，展开负责指路）。
+    expanded.value = true
+    uni.showToast({ title: '请先选择目标岗位', icon: 'none' })
+    return
+  }
+  // 防重复点击：AI 生成首题较慢，连点会创建出多场面试、浪费额度也污染历史列表。
+  // 这里必须给反馈——静默 return 在小程序里就等于"点了没反应"。
+  if (starting.value) {
+    uni.showToast({ title: '正在准备面试，请稍候', icon: 'none' })
+    return
+  }
 
   /* 额度耗尽：不发注定失败的请求，直接给出明确的恢复时间。
      后端也会拦（429），这里只是让用户少等一次网络往返、早点知道原因。 */
@@ -588,6 +638,14 @@ const startInterview = async () => {
   } catch (e) {
     if (destroyed) return
     starting.value = false
+    /* 401/authRequired 说明本地 token 早已失效（request.js 已 clearAuth 并试过静默重登）。
+       此时 isLoggedIn 已经变 false，模板会自动把整张表单换成登录卡片 ——
+       页面自己会「变成要登录的样子」，不需要再弹一个可能不出现的 modal，
+       这里只需用 toast 说清楚刚才发生了什么。 */
+    if (e && (e.statusCode === 401 || e.authRequired)) {
+      uni.showToast({ title: '登录已过期，请重新登录', icon: 'none' })
+      return
+    }
     uni.showToast({ title: e?.message || '创建面试失败，请重试', icon: 'none' })
   }
 }
@@ -740,6 +798,8 @@ onShow(() => {
  *      这样"我选了哪档"一眼可读，三档之间也有了层级，而不是三颗同权按键。
  * ========================================================================== */
 .page {
+  /* 底部留白盖住固定的 .footer。未登录时整个 footer 不渲染（换成登录卡片），
+     所以这里只需要按登录后的底栏高度留白。 */
   padding: 16rpx $page-padding calc(232rpx + env(safe-area-inset-bottom));
   background: $paper;
   min-height: 100vh;
@@ -1425,4 +1485,89 @@ onShow(() => {
 }
 /* 禁用态箭头是白色图标，压在浅底上会"消失"——压暗到不可读以下反而更糊，
    保持原样即可（视觉上按钮整体已是浅灰块，读者不会去找图标）。 */
+
+/* ===== 未登录登录卡 =====
+ * 未登录时整张配置表不渲染，页面只留这一张卡。
+ * 排版沿用纸本语言：等宽眉标 + 大标题 + 说明 + 墨底主按钮，
+ * 与报告页空态、历史页空态是同一套「一页只说一件事」的构图。 */
+/* 整页门：未登录时盖住整页，配置表既不显示也点不到 */
+.login-gate {
+  position: fixed;
+  left: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 0 $page-padding calc(60rpx + env(safe-area-inset-bottom));
+  background: $paper;
+  box-sizing: border-box;
+}
+.gate-card {
+  padding: 48rpx 40rpx 44rpx;
+  background: $paper-card;
+  border: 1rpx solid $rule;
+  border-radius: $radius-md;
+  box-sizing: border-box;
+}
+.gate-kicker {
+  display: block;
+  font-family: $font-mono;
+  font-size: 21rpx;
+  font-weight: $weight-semibold;
+  letter-spacing: 0.18em;
+  color: $verm;
+}
+.gate-title {
+  display: block;
+  margin-top: 18rpx;
+  font-size: 40rpx;
+  line-height: 1.35;
+  color: $text-1;
+  font-weight: $weight-heavy;
+  letter-spacing: 0.01em;
+}
+.gate-body {
+  display: block;
+  margin-top: 22rpx;
+  font-size: 24rpx;
+  line-height: 1.8;
+  color: $text-2;
+}
+/* 主按钮与底栏「开始面试」同材质同高度：登录就是这一页此刻的主操作 */
+.gate-btn {
+  margin-top: 44rpx;
+  height: 104rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: $ink-gradient;
+  box-shadow: $ink-edge;
+  border-radius: $radius-btn;
+  transition: opacity $motion-fast $ease-out, transform $motion-fast $ease-out;
+}
+.gate-btn-text {
+  font-size: 31rpx;
+  font-weight: $weight-bold;
+  color: #FFFFFF;
+  letter-spacing: 0.04em;
+}
+.gate-foot {
+  display: block;
+  margin-top: 24rpx;
+  text-align: center;
+  font-size: 22rpx;
+  color: $text-3;
+  letter-spacing: 0.02em;
+}
+.gate-link {
+  display: block;
+  margin-top: 12rpx;
+  text-align: center;
+  font-size: 22rpx;
+  color: $text-4;
+  text-decoration: underline;
+}
 </style>

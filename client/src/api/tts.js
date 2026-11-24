@@ -6,11 +6,15 @@ import http from './request'
 // silent：TTS 失败时要静默回落微信插件，不能每个请求都弹 toast
 export const textToSpeechApi = async (text, voice) => {
   const res = await http.request({ url: '/tts', method: 'POST', data: { text, voice }, timeout: 30000, silent: true })
-  if (res && res.done && Array.isArray(res.urls) && res.urls.length) {
-    return { urls: res.urls }
+  const urls = Array.isArray(res && res.urls) ? res.urls : []
+  if (res && res.done && urls.length) {
+    return { urls, done: true }
   }
   if (res && res.job_id) {
-    return { jobId: res.job_id }
+    /* 合成进行中，但后端可能已带回首段（题目生成时的预合成命中）。
+       旧实现这里只返回 jobId、丢掉 urls，客户端必须再 GET 一次才知道首段就绪 ——
+       弱网下来回几百毫秒，正是"等一会才开口"的来源。首段带上，拿到即播。 */
+    return { jobId: res.job_id, urls, done: false }
   }
   throw new Error('TTS 响应异常')
 }

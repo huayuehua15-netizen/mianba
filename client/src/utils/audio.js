@@ -48,8 +48,26 @@ export const playAudio = (url, opts = {}) => {
 
 export const stopAudio = () => {
   // 整次播放作废：销毁当前实例 + 让 playTts 的分段循环不再创建新实例
+  // 仅供「页面级主动停止」（卸载 / 离开 / 结束面试）调用：作废所有代际。
   playGeneration = -1
   destroyCurrent()
+}
+
+/**
+ * playTts 内部中止「自己这一代」。
+ * ⚠️ 不能直接复用 stopAudio()：后者把 playGeneration 打成 -1，
+ *    而新一轮自动接播启动时已经 playGeneration++ 拿到了新代际 ——
+ *    若旧一轮发现自己过期后调用 stopAudio()，会把新代际一并作废，
+ *    结果就是「上一轮停了、新一轮却没开口」（连续作答时必现）。
+ * 按代际保护：只有自己仍是当前代际时才作废；若已被更新的代际接管，
+ * 静默退出，绝不碰全局代际与 currentCtx。
+ * @returns {boolean} 是否确实由本代主动中止
+ */
+const abortGeneration = (gen) => {
+  if (gen !== playGeneration) return false
+  playGeneration = -1
+  destroyCurrent()
+  return true
 }
 
 /**
@@ -117,6 +135,10 @@ const makeJobError = (job, fallback = '语音合成失败') => {
 }
 
 export const playTts = async (text, opts = {}) => {
+  // 换条先停旧音频实例（只销毁 ctx，不动代际）——否则上一轮的 mp3 会和新一轮
+  // 叠着响。必须在 playGeneration++ 之前：先 stop 旧 ctx，再开新代际，
+  // 这样旧轮苏醒时靠 gen 比对安静退出，不会再误碰新轮刚建的 ctx。
+  destroyCurrent()
   // 本次播放的代际：stopAudio 会把全局代际打成 -1，循环里据此判断是否已作废。
   // 用局部 gen 快照而非每次读全局，是为了「同一次调用内部状态一致」。
   playGeneration++
@@ -136,9 +158,14 @@ export const playTts = async (text, opts = {}) => {
   // 创建（或复用）合成 job；后端重启会丢内存 job，轮询 404 时自动重建一次
   const openJob = async () => {
     const post = await textToSpeechApi(text, opts.voice)
-    if (post.urls) return { jobId: null, urls: post.urls, done: true, error: null }
+    /* POST 可能带回首段（预合成命中）——即使 job 仍在进行中也要带进来。
+       旧实现只有在 post.urls 存在时直接当"全部完成"返回，否则 urls 一律丢掉，
+       首段明明已就绪却还要再 GET 一次，白等一个网络往返。 */
+    if (post.done && post.urls && post.urls.length) {
+      return { jobId: null, urls: post.urls, done: true, error: null }
+    }
     if (!post.jobId) throw new Error('TTS 响应异常')
-    return { jobId: post.jobId, urls: [], done: false, error: null }
+    return { jobId: post.jobId, urls: post.urls || [], done: false, error: null }
   }
 
   let job = await openJob()
@@ -169,36 +196,38 @@ export const playTts = async (text, opts = {}) => {
     return job
   }
 
-  // 等首段就绪（首段 ~2s；预合成命中时一次轮询即就绪）
-  await fetchState()
+  // 等首段就绪：POST 已带回首段时直接跳过等待（零轮询开口）；
+  // 预合成命中时一次轮询即就绪。轮询间隔 500ms → 200ms，弱网下少等 2~3 个来回。
+  // 间隔不能无限小：GET /tts/job/:id 每次都是真实 HTTP，200ms 是"快"与"不打爆服务端"的平衡点。
+  const POLL_MS = 200
   while (!job.urls[0]) {
-    if (cancelled()) { stopAudio(); return }
-    if (expired()) { stopAudio(); throw new Error('语音合成超时，请稍后重试') }
+    if (cancelled()) { abortGeneration(gen); return }
+    if (expired()) { abortGeneration(gen); throw new Error('语音合成超时，请稍后重试') }
     if (job.done) {
       throw makeJobError(job, 'TTS 首段缺失')
     }
-    await sleep(500)
+    await sleep(POLL_MS)
     await fetchState()
   }
 
   // 逐段播放：当前段就绪 → 播 → onEnded → 下一段（未就绪则等）
   let i = 0
   while (true) {
-    if (cancelled()) { stopAudio(); return }
+    if (cancelled()) { abortGeneration(gen); return }
     while (!job.urls[i]) {
       if (job.done) {
         if (job.error) throw makeJobError(job)
         if (typeof opts.onEnded === 'function') opts.onEnded()
         return
       }
-      if (cancelled()) { stopAudio(); return }
+      if (cancelled()) { abortGeneration(gen); return }
       // 同上：同样必须有上限，否则分段轮询也是无限循环
-      if (expired()) { stopAudio(); throw new Error('语音合成超时，请稍后重试') }
-      await sleep(500)
+      if (expired()) { abortGeneration(gen); throw new Error('语音合成超时，请稍后重试') }
+      await sleep(POLL_MS)
       await fetchState()
     }
     // 播放前最后校验一次代际：stopAudio 可能在上一段 onEnded 到此处之间触发
-    if (cancelled()) { stopAudio(); return }
+    if (cancelled()) { abortGeneration(gen); return }
     let settled = false
     await new Promise((resolve, reject) => {
       const ctx = uni.createInnerAudioContext()
@@ -214,7 +243,7 @@ export const playTts = async (text, opts = {}) => {
       ctx.play()
     })
     // 段播放结束就再校验代际：被 stop 后不再推进下一段
-    if (cancelled()) { stopAudio(); return }
+    if (cancelled()) { abortGeneration(gen); return }
     i++
     await fetchState()
     if (job.done && i >= job.urls.length) {

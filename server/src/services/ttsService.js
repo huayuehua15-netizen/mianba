@@ -234,12 +234,18 @@ const startJob = (text, voice, owner = null) => {
        · 他人任务：不复用，自建一个（宁可多合成一次，也不能给用户一个打不开的 id） */
   const running = jobs.get(hash)
   if (running && !running.done) {
+    /* 首段就绪就随这次响应一起下发，省掉客户端一次 GET 往返。
+       题目生成时的 prefetch 往往已把首段合成好，但旧实现这里固定返回空 urls，
+       客户端必须再发一次 GET /tts/job/:id 才知道首段已就绪 —— 这一来一回
+       在弱网下就是几百毫秒的"等一会才开口"。带上首段后客户端 POST 拿到即播。
+       只带首段（urls[0]），其余段仍在后台并行合成，客户端按既有逻辑渐进衔接。 */
+    const ready = running.urls[0] ? [running.urls[0]] : []
     if (owner === null || running.owner === owner) {
-      return { job_id: running.id, done: false, urls: [], error: null }
+      return { job_id: running.id, done: false, urls: ready, error: null }
     }
     if (running.owner === null) {
       running.owner = owner
-      return { job_id: running.id, done: false, urls: [], error: null }
+      return { job_id: running.id, done: false, urls: ready, error: null }
     }
     // 落到这里：他人正在合成同一文本 → 不复用，继续往下走自建 job
   }
