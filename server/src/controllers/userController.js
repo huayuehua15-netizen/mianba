@@ -329,12 +329,19 @@ exports.getStats = async (req, res, next) => {
       if (r._id && typeof r._id.getTimestamp === 'function') return r._id.getTimestamp()
       return null
     }
-    const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000)
+    /* 【2026-11-25 窗口 30 天 → 90 天】
+       用户 9-10 月练了 8 天、11 月回来练了今天这 2 场，中间空了 45 天。
+       30 天窗口把他全部历史都切掉了，趋势只剩今天一个点 ——
+       他看到的是「我练了这么多场，趋势怎么就一个点」，第一反应是系统把记录弄丢了。
+       90 天能覆盖一个季度的练习节奏，既保留"看近期走势"的意义，又不会把认真练过的人清空。
+       前端标题读 TREND_WINDOW_DAYS 动态渲染，别再写死"近30天"。 */
+    const TREND_WINDOW_DAYS = 90
+    const trendWindowStart = new Date(Date.now() - TREND_WINDOW_DAYS * 24 * 60 * 60 * 1000)
     // 趋势线与平均分同源：未作答的场次按 0 分落点（诚实反映「这场没答」），
     // 但不沿用库里那些旧代码遗留的虚高 total_score（否则会造出不存在的峰）。
     const recentReports = scoreReports.filter(r => {
       const t = reportTime(r)
-      return t && t >= thirtyDaysAgo
+      return t && t >= trendWindowStart
     })
     const trendMap = new Map()
     recentReports.forEach(r => {
@@ -355,9 +362,14 @@ exports.getStats = async (req, res, next) => {
     const trend = Array.from(trendMap.entries())
       .map(([date, v]) => ({
         date,
-        /* 整天一场都没评出分 → null（不画点）；否则按"当天均分/当天场次"，
-           未作答场次仍按 0 分计入分母（既定诚实口径，防靠不答刷分）。 */
-        score: v.scoredCount > 0 ? Math.round((v.sum / v.count) * 10) / 10 : null
+        /* 【2026-11-25 明确口径：未作答一律按 0 分算】
+           上一版这里对「整天一场都没评出分」返回 null（折线断开），理由是
+           「0 分=考砸了，null=没测出来」含义相反。用户的判断更直接：
+           「未作答统一给老子按零分算」——他练过的每一天都要在图上留下痕迹，
+           哪怕那天只打开面试没答。断开等于把他练过的日子抹掉。
+           所以：只要有报告，这天就有一个点；当天均分 = 当天所有报告分数之和 / 当天场次数，
+           未作答场次的 scoreOf 本来就是 0，自然压低当天均分，这也符合"缺勤算 0"。 */
+        score: Math.round((v.sum / v.count) * 10) / 10
       }))
       .sort((a, b) => a.date.localeCompare(b.date))
 
@@ -440,6 +452,14 @@ exports.getStats = async (req, res, next) => {
       scored_interview_count: scoreReports.length,
       streak_days: streakDays,
       recent_trend: trend,
+      /* 前端标题/文案必须跟着窗口走，不能再写死"近30天"——否则后端改成 90 天、
+         标题还写 30 天，用户看到的字与图对不上，又是一轮"你们在骗我"。 */
+      trend_window_days: TREND_WINDOW_DAYS,
+    /* 趋势里为什么点很少，得让用户看见原因（2026-11-25 线上质疑：
+       「我练了这么多场，怎么一场都没达标」——他确实点了 20 多次开始面试，
+       但其中 18 场第一题都没作答就退出了，趋势自然只有一个点。
+       不把「没作答的场次」摆出来，用户只会看到「场次 27」与「趋势 1 个点」自相矛盾）。 */
+    unanswered_interviews: interviews.filter((i) => !((i.completed_rounds || 0) > 0)).length,
       heatmap,
       heatmap_range: heatmapRange,
       // 各勋章的解锁状态 / 达成日期 / 进度（驱动勋章墙与详情弹层）。

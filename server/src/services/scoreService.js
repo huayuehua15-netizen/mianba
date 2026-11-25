@@ -131,9 +131,26 @@ const _generateReport = async (interview_id, user_id) => {
      但线上还有另一类——用户答了实质内容、round_score 却整个是空（评分调用
      中途失败没写兜底标记）。这类轮次既不进补评、又被 unscored_rounds 计入
      「未评估」，结果永久拉低分数且无人修复。现在一并纳入补评。 */
-  const fallbackRounds = rounds.filter(r =>
-    (r.score_fallback || !r.round_score) && r.question_type !== '自我介绍' && String(r.user_answer || '').trim()
-  )
+  /* 该轮是否有追问作答（2026-11-25 线上真实案例）。
+     追问是同一道题的深化：用户在主答后又被追问 1-2 次，往往在这上面写的字数比主答
+     还多（线上实测主答 565 字 + 追问 4725/5389 字）。但评分只记在主回答的 round_score
+     上，追问内容**完全不参与评分** —— 用户答了一万多字，报告只按主答那 5 分算成 36 分，
+     他的原话是「我练这么多场，怎么一场都没达标」。追问必须一并计入补评。 */
+  const hasFollowUpAnswer = (r) =>
+    Array.isArray(r.follow_ups) &&
+    r.follow_ups.some((f) => String((f && f.user_answer) || '').trim())
+
+  const fallbackRounds = rounds.filter((r) => {
+    const mainAnswered = String(r.user_answer || '').trim()
+    const fuAnswered = hasFollowUpAnswer(r)
+    // 主答与追问都没内容 → 真的没答，不补评（补了也是凭空造分）
+    if (!mainAnswered && !fuAnswered) return false
+    /* 纯自我介绍轮（无追问）维持「不计分」，这是 2026-10-08 定的口径：
+       首问只让人自我介绍，不能当作岗位能力证据。但一旦有追问，说明面试官已经
+       就内容深挖过了，那就是真实的能力表现，必须评。 */
+    if (r.question_type === '自我介绍' && !fuAnswered) return false
+    return r.score_fallback || !r.round_score || fuAnswered
+  })
   if (fallbackRounds.length > 0) {
     const recovered = await aiService.rescoreRounds({
       position_name: interview.position_name,
@@ -141,7 +158,10 @@ const _generateReport = async (interview_id, user_id) => {
       rounds: fallbackRounds.map(r => ({
         round_number: r.round_number,
         question: r.question,
-        answer: r.user_answer
+        answer: r.user_answer,
+        follow_ups: Array.isArray(r.follow_ups)
+          ? r.follow_ups.map(f => ({ question: f.question, user_answer: f.user_answer }))
+          : []
       }))
     })
     if (recovered) {
@@ -166,9 +186,10 @@ const _generateReport = async (interview_id, user_id) => {
     }
   }
 
-  // 收集各轮评分：自我介绍轮不计分；兜底且未补评成功的轮次同样不计分
+  // 收集各轮评分：兜底且未补评成功的轮次不计分；
+  // 自我介绍轮只有在「有追问」时才算（追问意味着面试官已就内容深挖，是真实能力证据）
   let scoredRounds = rounds.filter(r =>
-    r.round_score && r.question_type !== '自我介绍' && !r.score_fallback
+    r.round_score && !r.score_fallback && (r.question_type !== '自我介绍' || hasFollowUpAnswer(r))
   )
   /* 兜底（2026-11-25 线上真实案例）：整场只有首轮拿到真实评分，而那轮
      question_type 被标成「自我介绍」—— 用户明明答了一大段技术内容、界面也
@@ -190,7 +211,9 @@ const _generateReport = async (interview_id, user_id) => {
   }
   // 被排除的轮次数（有作答、却没有任何真实评分）
   const unscoredRounds = rounds.filter(r =>
-    r.question_type !== '自我介绍' && (!r.round_score || r.score_fallback) && String(r.user_answer || '').trim()
+    (r.question_type !== '自我介绍' || hasFollowUpAnswer(r)) &&
+    (!r.round_score || r.score_fallback) &&
+    (String(r.user_answer || '').trim() || hasFollowUpAnswer(r))
   ).length
   /* 「只答了自我介绍」的独立计数（真机数据暴露的 bug 修复，2026-10-08）
    *

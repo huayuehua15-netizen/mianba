@@ -94,7 +94,7 @@
         <!-- 次级数据行：近30天真实最高分，给主角平均分一个佐证，
              也让这块区域的信息密度配得上它的版面权重 -->
         <view class="hero-sub" v-if="bestRecent !== null">
-          <text class="hero-sub-key">近30天最佳</text>
+          <text class="hero-sub-key">近{{ trendWindowDays }}天最佳</text>
           <text class="hero-sub-val">{{ bestRecent }} 分</text>
         </view>
         <!-- 段位刻度尺：细线轨道 + 段位刻度线 + 游标，把一个死数字变成一台有方向的仪表。
@@ -193,7 +193,7 @@
       <view class="tile tile-span">
         <view class="tile-head">
           <text class="section-index">02</text>
-          <text class="section-title">分数趋势 · 近30天</text>
+          <text class="section-title">分数趋势 · 近{{ trendWindowDays }}天</text>
           <text class="tile-head-en">TREND</text>
         </view>
         <!-- 同上：SVG 渲染，无原生层，弹窗开关零影响。
@@ -384,29 +384,56 @@ const radarSampleText = computed(() => {
   return n > 0 ? `基于 ${n} 场已评分面试` : ''
 })
 
-const trendOption = computed(() => {
+/* 有效分数点：后端 recent_trend[].score 为 null 表示「这天有面试但没评出分」，
+   不是 0 分。若直接交给图表，echart 的 Number(null) || 0 会把这些点
+   画到 0 刻度，趋势线俯冲到 0 —— 与「平均分 82.3·A 级」自相矛盾
+   （后端 userController 注释里明确点名要避免的）。
+   这里只保留有效分数点：折线只连真实成绩，空缺日自然断开，
+   不引入任何新的图表几何分支（smoothPathD 的钳制逻辑保持不变）。 */
+const trendPoints = computed(() => {
   const trend = stats.value?.recent_trend
-  if (!trend || trend.length === 0) return null
-  /* 后端 recent_trend[].score 为 null 表示「这天有面试但没评出分」，
-     不是 0 分。若直接交给图表，echart 的 Number(null) || 0 会把这些点
-     画到 0 刻度，趋势线俯冲到 0 —— 与「平均分 82.3·A 级」自相矛盾
-     （后端 userController 注释里明确点名要避免的）。
-     这里只保留有效分数点：折线只连真实成绩，空缺日自然断开，
-     不引入任何新的图表几何分支（smoothPathD 的钳制逻辑保持不变）。 */
-  const valid = trend.filter((t) => {
-    const s = Number(t?.score)
-    return Number.isFinite(s) && s > 0
-  })
-  if (valid.length === 0) return null
-  const xData = valid.map((t) => t.date)
-  const yData = valid.map((t) => Number(t.score))
-  return getLineOption(xData, yData)
+  if (!trend || trend.length === 0) return []
+  /* 【2026-11-25 口径变更：未作答一律 0 分，不再过滤】
+     旧实现用 `s > 0` 只留"真实成绩"，理由是 0 分（考砸）与 null（没测出来）
+     含义相反。但用户的判断更直接：「未作答统一给老子按零分算」——
+     他要看到自己练过的每一天，哪怕那天只打开面试没答。
+     后端 userController 已同步改成只要有报告就落点（未作答场次 scoreOf 为 0），
+     这里再按 > 0 过滤就等于把后端刚补上的点又扔掉。只排除 null / NaN 兜底。 */
+  return trend.filter((t) => t && Number.isFinite(Number(t.score)))
 })
-// 空态分两种：从没面过（真没数据）/ 面过但都在 30 天前（数据过期）。
-// 前者催他去练，后者告诉他历史还在、只是窗口内没有——不能说「暂无数据」。
+
+const trendOption = computed(() => {
+  const valid = trendPoints.value
+  /* v35.10 真机 bug 修复：原来只判 `valid.length === 0`，而 echart 的
+     buildLine 在 `xData.length < 2` 时直接 return 空的 els（它认为
+     1 个点画不出趋势）。两者判据不一致，于是「近 30 天只有 1 天有成绩」
+     时卡片渲染成一个**完全空白的白块** —— 既没有折线，也没有空态文案，
+     用户看到的就是"分数趋势不见了"。
+     这里把门槛提到 2，让 1 个点落到 v-else 的空态分支，
+     由 trendEmptyText 给一句准确的话。 */
+  if (valid.length < 2) return null
+  return getLineOption(valid.map((t) => t.date), valid.map((t) => Number(t.score)))
+})
+// 空态分三种，要各说各的：只有一天有成绩（画不出趋势）/ 从没面过（真没数据）/
+// 面过但都在 30 天前（数据过期）。对刚练完的人说「没有记录」等于否定他那一场 ——
+// 所以第一种要说明"按天汇总"这个机制，否则今天连练四场的人会以为系统只算了一场。
+/* 趋势窗口由后端给（trend_window_days），标题与空态文案都读它。
+   写死"近30天"的代价：后端把窗口调到 90 天后，字还是 30 天，
+   用户看到的文案与图对不上，只会更不信任。 */
+const trendWindowDays = computed(() => Number(stats.value?.trend_window_days) || 90)
+
 const trendEmptyText = computed(() => {
+  /* 只有 1 天有记录（哪怕这点是 0 分）：说明窗口内真的只练过一天。
+     skipped 是全历史未作答场次，用它说明"场次多但趋势点少"的原因。 */
+  const skipped = Number(stats.value?.unanswered_interviews) || 0
+  const win = trendWindowDays.value
+  if (trendPoints.value.length === 1) {
+    return skipped > 0
+      ? `近${win}天只有 1 天有记录，另有 ${skipped} 场未作答（按 0 分计）`
+      : '趋势按天汇总，再练一天就能连成线'
+  }
   if (avgScore.value === null) return '暂无足够数据，多完成几次面试即可看到趋势'
-  return '近30天没有新的面试记录，完成一场即可看到走势'
+  return `近${win}天没有新的面试记录，完成一场即可看到走势`
 })
 
 const heatmapData = computed(() => {

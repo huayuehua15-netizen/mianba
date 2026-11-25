@@ -35,10 +35,17 @@ ${full_conversation}
   "weaknesses": ["待改进1（具体，结合回答内容）", "待改进2", "待改进3"],
   "suggestions": ["具体可执行的改进建议1", "改进建议2", "改进建议3"],
   "round_comments": [
-    {"round_number": 1, "question": "问题原文", "comment": "针对该轮的具体点评"}
+    {"round_number": 1, "question": "该轮问题前40字（过长用…截断，禁止整段复制）", "comment": "针对该轮的具体点评"}
   ],
   "next_recommendation": "推荐下次练习方向（具体到岗位/题型/知识点）"
 }
+
+【字数上限】（硬性，超了整份报告会被截断成无效 JSON，用户就什么都看不到）
+- dimension_comments 每个维度 ≤ 60 字
+- strengths / weaknesses / suggestions 每条 ≤ 25 字，各 3 条
+- round_comments 每条 comment ≤ 80 字；question 只取问题前 40 字，绝不整段复制
+- next_recommendation ≤ 50 字
+- 宁可精炼，不要长篇：这是给用户在手机上扫一眼的，不是写论文
 
 【评分等级对应】
 S: 90-100, A: 80-89, B: 70-79, C: 60-69, D: 60以下
