@@ -601,10 +601,24 @@ exports.completeInterview = async (interview_id, user_id) => {
   // 避免「状态已结束但报告永远缺失」的悬挂态（旧实现在改状态后才生成报告）。
   if (interview.status === 'in_progress') {
     const report = await scoreService.generateReport(interview_id, user_id)
+    /* 2026-11-25：duration_seconds 不能假设 started_at 一定有值。
+     * schema 里它是 `default: Date.now`，但历史数据（以及早期手工导入的记录）
+     * 可能是 null —— `interview.started_at.getTime()` 直接抛
+     * TypeError: Cannot read properties of null，errorHandler 兜成 500
+     * 「服务器内部错误」。用户的表现是「报告已经生成了，却提示服务器内部错误」。
+     * 报告生成是这一步最贵、最不可重试的动作，绝不能因为它后面这行统计字段而失败。 */
+    const startedAtMs = interview.started_at ? new Date(interview.started_at).getTime() : NaN
+    const hasStartedAt = Number.isFinite(startedAtMs)
+    if (!hasStartedAt) {
+      logger.warn(`面试缺 started_at，时长记为 0: interview=${interview_id}`)
+    }
+    const durationSeconds = hasStartedAt
+      ? Math.max(0, Math.floor((Date.now() - startedAtMs) / 1000))
+      : 0
     await Interview.findByIdAndUpdate(interview_id, {
       status: 'completed',
       completed_at: new Date(),
-      duration_seconds: Math.floor((Date.now() - interview.started_at.getTime()) / 1000)
+      duration_seconds: durationSeconds
     })
     await aiService.sessionManager.deleteSession(interview_id)
     return { interview_id, report_id: report._id, status: 'completed' }

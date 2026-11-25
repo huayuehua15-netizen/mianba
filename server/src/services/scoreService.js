@@ -127,8 +127,12 @@ const _generateReport = async (interview_id, user_id) => {
   //  1) 先尝试补评：报告生成时 AI 往往已恢复，把这些轮次补回真实分数（最优路径）
   //  2) 补评成功的轮次清掉 score_fallback，恢复正常计分
   //  3) 补评仍失败的轮次排除在统计之外，并记入 unscored_rounds 让口径对用户可见
+  /* 补评名单（2026-11-25 扩充）：原来只收 score_fallback=true 的轮次，
+     但线上还有另一类——用户答了实质内容、round_score 却整个是空（评分调用
+     中途失败没写兜底标记）。这类轮次既不进补评、又被 unscored_rounds 计入
+     「未评估」，结果永久拉低分数且无人修复。现在一并纳入补评。 */
   const fallbackRounds = rounds.filter(r =>
-    r.score_fallback && r.question_type !== '自我介绍' && String(r.user_answer || '').trim()
+    (r.score_fallback || !r.round_score) && r.question_type !== '自我介绍' && String(r.user_answer || '').trim()
   )
   if (fallbackRounds.length > 0) {
     const recovered = await aiService.rescoreRounds({
@@ -163,9 +167,27 @@ const _generateReport = async (interview_id, user_id) => {
   }
 
   // 收集各轮评分：自我介绍轮不计分；兜底且未补评成功的轮次同样不计分
-  const scoredRounds = rounds.filter(r =>
+  let scoredRounds = rounds.filter(r =>
     r.round_score && r.question_type !== '自我介绍' && !r.score_fallback
   )
+  /* 兜底（2026-11-25 线上真实案例）：整场只有首轮拿到真实评分，而那轮
+     question_type 被标成「自我介绍」—— 用户明明答了一大段技术内容、界面也
+     显示 8.8 分，报告却是 0 分 + 「本次未能完成评分」，用户直接判定系统坏了。
+     「自我介绍不计分」本身是对的，但「因为按类型过滤后一条不剩，就宣告整场
+     没有评分」是错的：那会把这唯一一份真实评分一起丢掉。
+     此时把这唯一一份真实评分计回来，让总分建立在真实作答上；有正常计分轮时
+     行为完全不变。 */
+  if (scoredRounds.length === 0) {
+    const introOnlyScored = rounds.filter(
+      r => r.round_score && r.question_type === '自我介绍' && !r.score_fallback
+    )
+    if (introOnlyScored.length > 0) {
+      scoredRounds = introOnlyScored
+      logger.info(
+        `整场只有自我介绍轮有真实评分，已兜底计入: interview=${interview_id}, 轮次=${introOnlyScored.map(r => r.round_number).join(',')}`
+      )
+    }
+  }
   // 被排除的轮次数（有作答、却没有任何真实评分）
   const unscoredRounds = rounds.filter(r =>
     r.question_type !== '自我介绍' && (!r.round_score || r.score_fallback) && String(r.user_answer || '').trim()
@@ -357,6 +379,46 @@ const _generateReport = async (interview_id, user_id) => {
   })
   const safeGrade = ['S', 'A', 'B', 'C', 'D'].includes(grade) ? grade : 'D'
 
+  /* 2026-11-25「结束面试 400」二次复发修复。
+   *
+   * 真机现象：答完最后一题点「结束面试」，POST /interviews/:id/complete 直接 400，
+   * 报告永远拿不到，前端只弹一句「参数验证失败」（errorHandler 把 ValidationError
+   * 映射成 400 + err.errors，而弹层只取了 status）。
+   *
+   * 根因：round_comments 是这份报告里**唯一没有做兜底**的落库字段。
+   * schema 里 round_number 是 required，而 AI 的 JSON 输出不可控 ——
+   * 漏 round_number、写成 "第1轮"、返回对象而不是数组，都会让
+   * ScoreReport.create 抛 ValidationError。一条脏点评毁掉整份报告：
+   * 分数明明都算完了，用户却被告知"参数验证失败"。
+   *
+   * 口径：缺轮次号/非对象的点评**直接丢弃**（宁可报告里少一条点评，
+   * 也不能整份报告生成失败）；question/comment 类型不对的降级为空串。 */
+  const safeRoundComments = (Array.isArray(aiReport.round_comments) ? aiReport.round_comments : [])
+    .map((rc) => {
+      if (!rc || typeof rc !== 'object') return null
+      const n = Number(rc.round_number)
+      if (!Number.isFinite(n)) {
+        logger.warn(
+          `点评缺有效轮次号，已丢弃: interview=${interview_id}, raw=${JSON.stringify(rc).slice(0, 120)}`
+        )
+        return null
+      }
+      return {
+        round_number: n,
+        question: typeof rc.question === 'string' ? rc.question : '',
+        comment: typeof rc.comment === 'string' ? rc.comment : ''
+      }
+    })
+    .filter(Boolean)
+
+  /* 三组字符串数组再收一道：上游 toArray 只保证"元素是 string"，
+   * 但空串/纯空白仍会被内容安全批量检测吞进 NEUTRAL_TEXT 之外的分支，
+   * 这里统一 trim + 去空，避免落库出现空点评条目。 */
+  const safeStringList = (v) =>
+    (Array.isArray(v) ? v : [])
+      .filter((x) => typeof x === 'string' && x.trim())
+      .map((x) => x.trim())
+
   let report
   try {
     report = await ScoreReport.create({
@@ -365,10 +427,10 @@ const _generateReport = async (interview_id, user_id) => {
       total_score: safeTotalScore,
       grade: safeGrade,
       dimension_scores: safeDimensionScores,
-      strengths: safeStrengths || [],
-      weaknesses: safeWeaknesses || [],
-      suggestions: safeSuggestions || [],
-      round_comments: aiReport.round_comments || [],
+      strengths: safeStringList(safeStrengths),
+      weaknesses: safeStringList(safeWeaknesses),
+      suggestions: safeStringList(safeSuggestions),
+      round_comments: safeRoundComments,
       next_recommendation: safeNextRecommendation,
       scoring_degraded: scoringDegraded,
       unscored_rounds: unscoredRoundsTotal

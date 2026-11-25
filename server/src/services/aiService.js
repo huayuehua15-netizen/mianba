@@ -305,7 +305,7 @@ const generateScoreReport = async (params) => {
   const prompt = scoreReportPrompt({ position_name, interview_type, total_rounds, difficulty, round_scores, full_conversation })
   let content
   try {
-    content = await callChat([{ role: 'user', content: prompt }], { temperature: 0.3, maxTokens: 3000 })
+    content = await callChat([{ role: 'user', content: prompt }], { temperature: 0.3, maxTokens: 8000 })
   } catch (e) {
     logger.warn(`评分报告 AI 调用失败，使用兜底文案: ${e.message}`)
     return {
@@ -323,7 +323,16 @@ const generateScoreReport = async (params) => {
     }
   }
   try {
-    return await parseAIJson(content, '请严格按照JSON格式输出评分报告，字段包括total_score, grade, dimension_comments, strengths, weaknesses, suggestions, round_comments, next_recommendation。')
+    const parsed = await parseAIJson(content, '请严格按照JSON格式输出评分报告，字段包括total_score, grade, dimension_comments, strengths, weaknesses, suggestions, round_comments, next_recommendation。')
+    /* 2026-11-25：parseAIJson 只保证"JSON 解析成功"，不保证**是个对象**。
+     * AI 偶尔会只回一个字面量 `null`（或 `[]`、`"ok"`）—— 那也能 JSON.parse 成功，
+     * 于是这里把 null 原样返回，调用方 scoreService 读 aiReport.strengths 时抛
+     * TypeError → errorHandler 兜到 500，用户看到「服务器内部错误」。
+     * 落成一条硬校验：不是普通对象就走下面的兜底文案。 */
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      throw new Error(`评分报告返回结构异常（${parsed === null ? 'null' : Array.isArray(parsed) ? 'array' : typeof parsed}）`)
+    }
+    return parsed
   } catch (e) {
     logger.warn(`评分报告解析失败，使用兜底文案: ${e.message}`)
     return {
@@ -357,45 +366,55 @@ const rescoreRounds = async (params) => {
   if (!config.ai.apiKey) return null
 
   const prompt = rescoreRoundsPrompt({ position_name, difficulty, rounds })
-  let content
-  try {
-    // temperature 调低：补评是「还原既有标准」，不需要发散
-    content = await callChat([{ role: 'user', content: prompt }], { temperature: 0.2, maxTokens: 1200 })
-  } catch (e) {
-    logger.warn(`补评 AI 调用失败，这些轮次将不计入统计: ${e.message}`)
-    return null
-  }
-
-  let parsed
-  try {
-    parsed = await parseAIJson(content, '请严格按照JSON格式输出，只包含 scores 数组。')
-  } catch (e) {
-    logger.warn(`补评结果解析失败，这些轮次将不计入统计: ${e.message}`)
-    return null
-  }
-
-  const list = Array.isArray(parsed?.scores) ? parsed.scores : null
-  if (!list || list.length === 0) return null
-
   const dims = ['expression_logic', 'professional_depth', 'adaptability', 'fluency', 'structure_completeness']
   const validRoundNumbers = new Set(rounds.map(r => Number(r.round_number)))
-  const result = {}
 
-  for (const item of list) {
-    const rn = Number(item?.round_number)
-    // 只接受本次请求过的轮次，且五维都必须能转成有限数——半个分数比没有分更糟
-    if (!validRoundNumbers.has(rn)) continue
-    const score = {}
-    let ok = true
-    for (const d of dims) {
-      const v = Number(item[d])
-      if (!Number.isFinite(v)) { ok = false; break }
-      score[d] = Math.max(1, Math.min(10, Math.round(v)))
+  /* 2026-11-25：补评不能再「一次失败就放弃」。
+   * 实测 generateScoreReport 的 JSON 会跑到 4000 token 量级（5 轮 + 五维点评），
+   * 补评虽然只回分数，但 1200 的上限在多轮时同样会被截断 —— 截断后
+   * parseAIJson 的「重试」救不回来（同一 prompt 每次截在同一处），于是补评
+   * 返回 null → 该轮不计分 → scoredRounds 为空 → 整场报告标成 scoring_degraded，
+   * 用户看到的是「0 分 + 本次未能完成评分」，而他其实答了。
+   *
+   * 三条改动：①上限 1200 → 2000；②调用失败与解析失败都重试一次（上游抖动是常态）；
+   * ③只有「两次都拿不到任何有效轮次」才返回 null。
+   * 只重试一次 —— 报告生成在请求链路里（前端 60s 上限），不能无限拖长。 */
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    let content
+    try {
+      // temperature 调低：补评是「还原既有标准」，不需要发散
+      content = await callChat([{ role: 'user', content: prompt }], { temperature: 0.2, maxTokens: 2000 })
+    } catch (e) {
+      logger.warn(`补评 AI 调用失败（第 ${attempt}/2 次）: ${e.message}`)
+      continue
     }
-    if (ok) result[rn] = score
+
+    try {
+      const parsed = await parseAIJson(content, '请严格按照JSON格式输出，只包含 scores 数组。')
+      const list = Array.isArray(parsed?.scores) ? parsed.scores : []
+      const result = {}
+      for (const item of list) {
+        const rn = Number(item?.round_number)
+        // 只接受本次请求过的轮次，且五维都必须能转成有限数——半个分数比没有分更糟
+        if (!validRoundNumbers.has(rn)) continue
+        const score = {}
+        let ok = true
+        for (const d of dims) {
+          const v = Number(item[d])
+          if (!Number.isFinite(v)) { ok = false; break }
+          score[d] = Math.max(1, Math.min(10, Math.round(v)))
+        }
+        if (ok) result[rn] = score
+      }
+      if (Object.keys(result).length > 0) return result
+      logger.warn(`补评返回里没有可用轮次（第 ${attempt}/2 次）: scores=${list.length}`)
+    } catch (e) {
+      logger.warn(`补评结果解析失败（第 ${attempt}/2 次）: ${e.message}`)
+    }
   }
 
-  return Object.keys(result).length > 0 ? result : null
+  logger.warn('补评两次均未拿到有效分数，这些轮次将不计入统计')
+  return null
 }
 
 /**
