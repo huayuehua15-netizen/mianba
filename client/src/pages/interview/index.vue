@@ -351,7 +351,7 @@
             v-model="inputText"
             class="text-input"
             placeholder="输入你的回答..."
-            placeholder-style="color: #C2B8AC"
+            placeholder-style="color: #877D71"
             :maxlength="2000"
             auto-height
             :fixed="true"
@@ -1192,9 +1192,22 @@ const handleEndInterview = () => {
 }
 
 const confirmEndInterview = () => {
+  /* 未答轮次提醒（2026-11-25）：线上真实案例 —— 用户配 8 轮只答了 1 轮自我介绍
+     就点了结束，报告随后是 0 分且显示「本次未能完成评分」。弹窗当时只问
+     「确定要结束吗」，完全没告诉他还剩 7 轮没答、也没说分数会受影响。
+     这里按实际作答数算出剩余轮次，把数字和后果都摆到弹窗里。 */
+  const rounds = interviewStore.rounds || []
+  const answered = rounds.filter((r) => String(r.userAnswer || '').trim()).length
+  const totalRounds =
+    Number(interviewStore.currentInterview?.total_rounds) || rounds.length || 0
+  const remaining = totalRounds > answered ? totalRounds - answered : 0
+  const content =
+    remaining > 0
+      ? `本场共 ${totalRounds} 轮，你已作答 ${answered} 轮，还有 ${remaining} 轮没答。未作答的轮次不参与评分，现在结束的话报告分数会偏低（介绍轮不计分）。建议继续作答，确定要结束吗？`
+      : '确定要结束当前面试并生成报告吗？'
   uni.showModal({
     title: '结束面试',
-    content: '确定要结束当前面试并生成报告吗？',
+    content,
     success: async (res) => {
       if (res.confirm) {
         isEnding.value = true

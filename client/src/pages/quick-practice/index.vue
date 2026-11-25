@@ -76,7 +76,7 @@
         v-model="answer"
         class="answer-input"
         placeholder="输入你的回答，或点击下方按钮语音作答…"
-        placeholder-style="color: #C4BAAE"
+        placeholder-style="color: #877D71"
         :maxlength="2000"
         auto-height
       />

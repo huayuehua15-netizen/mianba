@@ -1,7 +1,9 @@
 <template>
-  <view class="interview-card" :class="'card-' + gradeKey" hover-class="hover-press" @click="$emit('click')">
-    <!-- 左侧等级色竖条：卡片唯一的彩色，一眼分级 -->
-    <view class="card-rail" v-if="data.total_score != null"></view>
+  <view class="interview-card" :class="['card-' + gradeKey, 'card-st-' + data.status]" hover-class="hover-press" @click="$emit('click')">
+    <!-- 左侧等级色竖条：卡片唯一的彩色，一眼分级。
+         进行中的卡没有分数（也就没有等级），但它同样是"记录"，
+         给一条朱砂竖轨——否则连开三场未完成的面试，列表会变成三块一模一样白板。 -->
+    <view class="card-rail" v-if="data.total_score != null || data.status === 'in_progress'"></view>
 
     <!-- 左侧主信息：岗位名 + 属性印章 + 单行元信息 -->
     <view class="card-main">
@@ -92,6 +94,9 @@ const formatTime = (d) => formatDate(d)
 .card-b .card-rail { background: $grade-b; }
 .card-c .card-rail { background: $grade-c; }
 .card-d .card-rail { background: $grade-d; }
+/* v35.6：未完成/中断的卡没有等级，竖轨退回状态色（与右侧脉冲点同源） */
+.card-st-in_progress .card-rail { background: $verm; }
+.card-st-interrupted .card-rail { background: $ash; }
 
 .card-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 12rpx; }
 
@@ -154,22 +159,26 @@ const formatTime = (d) => formatDate(d)
   display: flex;
   align-items: center;
   justify-content: center;
-  /* 描边 + 浅底：比纯色填充更"印刷"，也不抢左边竖轨的注意力 */
-  border: 1.5rpx solid currentColor;
-  background: rgba(255, 255, 255, 0.6);
+  /* v35.6：从「1.5rpx 描边 + 6% 浅底」改成**等级色实底 + 反白字**。
+   * 原因：1.5rpx 的描边章在 780 宽实拍里几乎是四个空心方框，
+   * 列表滚起来完全读不出"这场考得怎样"——而分级正是这张卡的第一职责。
+   * 实底后 S 级是真金、A 级是朱砂，与首页大印章是同一套材质语言。
+   * 内白框换成半透明白 inset（原来靠 border 撑，实底后 border 会脏边）。 */
+  box-shadow: inset 0 0 0 1.5rpx rgba(255, 255, 255, 0.30);
 }
 .grade-badge-text {
   font-family: $font-mono;
   font-size: 21rpx;
   font-weight: $weight-black;
   line-height: 1;
+  color: #FFFFFF;
 }
 /* 等级色（v35）：不再用灰阶 —— 灰阶在米白纸面上区分度太低 */
-.g-S { color: $grade-s; background: $grade-s-soft; }
-.g-A { color: $grade-a; background: $grade-a-soft; }
-.g-B { color: $grade-b; background: $grade-b-soft; }
-.g-C { color: $grade-c; background: $grade-c-soft; }
-.g-D { color: $grade-d; background: $grade-d-soft; }
+.g-S { background: $grade-s; }
+.g-A { background: $grade-a; }
+.g-B { background: $grade-b; }
+.g-C { background: $grade-c; }
+.g-D { background: $grade-d; }
 
 /* 无分数时的状态点：进行中给朱砂脉冲（与首页 resume 条目同源） */
 .card-state { display: flex; align-items: center; gap: 12rpx; flex-shrink: 0; }

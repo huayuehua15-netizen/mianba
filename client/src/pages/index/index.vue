@@ -506,6 +506,13 @@ const meterPct = computed(() => {
 })
 
 // 颗粒透明度：克制一点，只加"材质"不加亮度（0.5 会把黑卡提亮发灰）
+/* 实测结论（2026-11-25）：不要动这个值。
+ * grain.png 是 256×256、全白 + alpha 8~45；模板用 mode="aspectFill" 会把它
+ * 放大到卡面尺寸（约 2.5×），噪点被插值糊成**云状斑块** —— 提到 0.9 试过，
+ * 墨卡看起来像脏了 / 像低质量 JPEG，比平黑更差。
+ * 要真正做出纸纤维感，得先换一张与显示尺寸 1:1 的噪点图（256px 会被放大，
+ * 640px 又会让包体涨几百 KB，随机噪点几乎不可 PNG 压缩）。在换图之前，
+ * 0.35 是"有材质但看不见"的安全值 —— 它错在无收益，不错在难看。 */
 const grainOpacity = ref(0.35)
 
 const onAvatarError = () => {}
@@ -810,7 +817,16 @@ onPullDownRefresh(async () => {
   margin-bottom: $sp-6;
   border-radius: $radius-xl;
   background: $ink-gradient;
-  box-shadow: $ink-edge, $ink-shadow;
+  /* v35.6 鎏金：最外圈压一道 2rpx 的暖金内边（0.10）。
+   * 墨面卡原来是"纯黑压印"，边缘是冷白高光；加这一层后边缘带一点铜金，
+   * 像烫金书脊被手摸过的地方。
+   * v35.8 加厚：0.10 → 0.20 的外框 + 再套一圈 8rpx 的金色渐隐（0.055），
+   * 让墨卡边缘真正读得出"金"，而不是只在放大镜下的色差。 */
+  box-shadow:
+    $ink-edge,
+    $ink-shadow,
+    inset 0 0 0 1.5rpx rgba(217, 180, 90, 0.20),
+    inset 0 0 0 8rpx rgba(217, 180, 90, 0.055);
   transition: opacity $motion-base $ease-out, transform $motion-base $ease-out,
               box-shadow $motion-base $ease-out;
 }
@@ -928,11 +944,34 @@ onPullDownRefresh(async () => {
   align-items: center;
   justify-content: center;
   transform: rotate(-8deg);
-  /* 内外双框：外 1.5rpx 实线 + 内 1rpx 虚线的组合更像真章 */
-  border: 2rpx solid currentColor;
-  box-shadow: inset 0 0 0 4rpx rgba(255, 255, 255, 0.05);
-  background: rgba(255, 255, 255, 0.02);
+  /* v35.5：实底章的外框用半透明白，不用 currentColor ——
+     currentColor 现在是反白字的白，直接描边会是一条刺眼的白线。 */
+  border: 2rpx solid rgba(255, 255, 255, 0.36);
   opacity: 0.92;
+  /* v35.4：章面材质（吃色 + 内框 + 顶部凸起 + 边角吃墨）已收进
+     uni.scss 的 @mixin seal-material，由下面 .seal-s..d 各自 include —— 
+     因为那四层的底色是**等级色**，不同等级不能用同一套。
+     这里不再写 box-shadow / background，避免和 mixin 抢同一个属性。
+     双线章的内细框走 ::after（见下）。 */
+}
+/* 双线章的内圈：贴内 6rpx 的一道 1rpx 同色描边。 */
+.seal::after {
+  @include seal-frame(7rpx, 0.20);
+}
+/* v35.8：章外一圈"金托"。原来印章直接贴在墨面上，四边都是等级色，
+ * 唯独没有金属 —— 而真实印章常配金/铜章座。
+ * 这道 -7rpx 外扩的金线是全站金色最"贵"的一处：它不占版面，
+ * 只在章的外沿闪一下，配合 0.92 的章体透明度自然融进墨面。 */
+.seal::before {
+  content: '';
+  position: absolute;
+  top: -7rpx;
+  right: -7rpx;
+  bottom: -7rpx;
+  left: -7rpx;
+  border: 1.5rpx solid rgba(217, 180, 90, 0.34);
+  border-radius: 5rpx;
+  pointer-events: none;
 }
 .seal-letter {
   font-family: $font-mono;
@@ -949,12 +988,16 @@ onPullDownRefresh(async () => {
   margin-top: 4rpx;
   opacity: 0.8;
 }
-/* 五个等级各自的印泥色 —— v35.1：黑卡上必须用提亮版（一级色只有 ~3:1 会糊掉） */
-.seal-s { color: $grade-s-lit; }
-.seal-a { color: $grade-a-lit; }
-.seal-b { color: $grade-b-lit; }
-.seal-c { color: $grade-c-lit; }
-.seal-d { color: $grade-d-lit; }
+/* 五个等级各自的印泥色 —— v35.1：黑卡上必须用提亮版（一级色只有 ~3:1 会糊掉）
+ * v35.4：改由 seal-material 统一供给「印泥色 + 章面吃色 + 四层压印」，
+ * 页面这里只留一行 include，五个等级不会再各写一套 box-shadow 而彼此漂移。 */
+/* S 级是全局唯一的鎏金语义位：章面叠一道 135° 箔反光（gold-foil），
+   只加 background-image，不覆盖 seal-material 的四层压印。 */
+.seal-s { @include seal-material('s'); @include gold-foil; }
+.seal-a { @include seal-material('a'); }
+.seal-b { @include seal-material('b'); }
+.seal-c { @include seal-material('c'); }
+.seal-d { @include seal-material('d'); }
 
 /* ===== 巨号读数 ===== */
 .hero-readout {
@@ -971,6 +1014,14 @@ onPullDownRefresh(async () => {
   line-height: 0.94;
   letter-spacing: -5rpx;
   font-variant-numeric: tabular-nums;
+  /* v35.6 烫金（这是全站最应该"有金属"的一处）：
+   * 纯白在墨面上是"死白"，缺温度。物理依据——金箔压进纸面后，字的下缘会反出一线暖光。
+   * 所以是「0 1rpx 0 金」打底（下缘一线，像浮雕受光）+「0 4rpx 24rpx 金 0.14」极淡暖光。
+   * 不用 background-clip:text —— Skyline 不支持，部分微信版本会直接把字变黑块。 */
+  text-shadow:
+    0 1rpx 0 rgba(217, 180, 90, 0.72),
+    0 0 2rpx rgba(240, 208, 122, 0.30),
+    0 5rpx 30rpx rgba(217, 180, 90, 0.20);
 }
 .hero-unit {
   font-size: 26rpx;
@@ -978,17 +1029,42 @@ onPullDownRefresh(async () => {
   color: rgba(255, 255, 255, 0.5);
 }
 
-/* 距下一级的进度轨：细轨 + 等级色填充（v35.1 轨道提亮：0.12→0.18，低分时短填充不至于整条隐形） */
+/* 距下一级的进度轨：细轨 + 等级色填充（v35.1 轨道提亮：0.12→0.18，低分时短填充不至于整条隐形）
+ * v35.5：从"一根线"改成"仪表轨"——
+ *   ① 6rpx → 9rpx：4rpx 在 2x 屏上是 8 物理像素，细到读不出"还差多少"；
+ *   ② 轨道加 inset 暗边，让它凹进墨面（而不是浮在墨面上的灰条）；
+ *   ③ 叠 25/50/75 三道刻度（::after 压在填充之上，像仪表的刻度压在色条上）。
+ *      刻度是"进度条该有的度量"，也是这一块从装饰变成仪器的分界。 */
 .hero-gap { margin-top: 26rpx; }
 .hero-gap-track {
-  height: 6rpx;
-  border-radius: 3rpx;
-  background: rgba(255, 255, 255, 0.18);
+  position: relative;
+  height: 9rpx;
+  border-radius: 5rpx;
+  background-color: rgba(255, 255, 255, 0.16);
+  box-shadow: inset 0 1rpx 2rpx rgba(0, 0, 0, 0.30);
   overflow: hidden;
+}
+.hero-gap-track::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  pointer-events: none;
+  background-image:
+    linear-gradient(rgba(23, 19, 14, 0.34), rgba(23, 19, 14, 0.34)),
+    linear-gradient(rgba(23, 19, 14, 0.34), rgba(23, 19, 14, 0.34)),
+    linear-gradient(rgba(23, 19, 14, 0.34), rgba(23, 19, 14, 0.34));
+  background-size: 1rpx 100%, 1rpx 100%, 1rpx 100%;
+  background-position: 25% 0, 50% 0, 75% 0;
+  background-repeat: no-repeat;
 }
 .hero-gap-fill {
   height: 100%;
-  border-radius: 3rpx;
+  border-radius: 5rpx;
+  /* 填充顶部一道亮边：色条本身有厚度，不是一块平涂 */
+  box-shadow: inset 0 1rpx 0 rgba(255, 255, 255, 0.30);
   transition: width 0.6s $ease-out;
 }
 .hero-gap-text {
@@ -1034,11 +1110,14 @@ onPullDownRefresh(async () => {
   width: 42rpx;
   height: 42rpx;
   border-radius: $radius-xs;
-  background: $ink;
+  /* v35.8：箭头方块从墨黑改成朱砂实底 —— 墨卡上唯一的纯朱砂实体。
+     白按钮 + 朱砂方章，是这套"纸本朱砂"里最直接的"印"的隐喻。 */
+  background: $verm;
   display: flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
+  box-shadow: inset 0 1rpx 0 rgba(255, 255, 255, 0.20);
   transition: transform $motion-fast $ease-out;
 }
 .hero-press .hero-cta-arrow { transform: translateX(4rpx); }
@@ -1225,7 +1304,10 @@ onPullDownRefresh(async () => {
   padding: 24rpx 26rpx 22rpx;
   background: $ink-gradient;
   border-radius: $radius-lg;
-  box-shadow: $ink-edge, 0 10rpx 26rpx rgba(23, 19, 14, 0.22);
+  box-shadow:
+    $ink-edge,
+    0 10rpx 26rpx rgba(23, 19, 14, 0.22),
+    inset 0 0 0 1.5rpx rgba(217, 180, 90, 0.14);
   transition: opacity $motion-fast $ease-out, transform $motion-fast $ease-out;
 }
 .tile-go-press {
@@ -1236,7 +1318,10 @@ onPullDownRefresh(async () => {
   width: 44rpx;
   height: 44rpx;
   border-radius: $radius-sm;
-  background: rgba(255, 255, 255, 0.08);
+  /* v35.6 鎏金：图标底座从"8% 白方块"改成"金箔压块" —— 墨面上唯一的一小块金属 */
+  background-color: rgba(217, 180, 90, 0.12);
+  @include gold-foil;
+  box-shadow: inset 0 0 0 1rpx rgba(217, 180, 90, 0.24);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1321,14 +1406,27 @@ onPullDownRefresh(async () => {
   margin-bottom: $sp-4;
 }
 .section-title-wrap { display: flex; align-items: center; gap: 12rpx; flex: 1; min-width: 0; }
+/* 章节序号：从"一行朱砂小字"改成"朱砂实底小方标"（v35.8）。
+ * 原因：全站朱砂只以细线和小字形式出现，扫一眼几乎读不到红色 ——
+ * 而「01/02」正是这套版面里天然的编号位，方标比文字更像印刷品的章标。 */
 .section-title-no {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 40rpx;
+  height: 32rpx;
+  padding: 0 8rpx;
+  border-radius: $radius-xs;
+  background: $verm;
   font-family: $font-mono;
-  font-size: 21rpx;
+  font-size: 19rpx;
   font-weight: $weight-bold;
-  color: $verm;
+  color: #FFFFFF;
   letter-spacing: 0.5rpx;
   font-variant-numeric: tabular-nums;
   flex-shrink: 0;
+  /* 朱砂块也要有印泥的厚度：顶部一道极细亮边 */
+  box-shadow: inset 0 1rpx 0 rgba(255, 255, 255, 0.22);
 }
 .section-title {
   font-size: 33rpx;
@@ -1366,8 +1464,11 @@ onPullDownRefresh(async () => {
   font-weight: $weight-black;
   line-height: 1;
   letter-spacing: -3rpx;
-  color: transparent;
-  -webkit-text-stroke: 1rpx rgba(23, 19, 14, 0.14);
+  /* v35.6：`color: transparent` 只靠 -webkit-text-stroke 是单点故障——
+     只要某个渲染器不支持描边，整个序号直接消失。
+     改成"极淡实色打底 + 描边提线"：描边生效时是空心字，不生效时至少是一枚淡墨数字。 */
+  color: rgba(23, 19, 14, 0.07);
+  -webkit-text-stroke: 1.3rpx rgba(23, 19, 14, 0.30);
   pointer-events: none;
 }
 .hot-cat {
@@ -1388,7 +1489,10 @@ onPullDownRefresh(async () => {
 }
 .hot-foot { display: flex; align-items: center; gap: 10rpx; margin-top: 6rpx; }
 .hot-go { font-size: 21rpx; color: $verm; font-weight: $weight-semibold; }
-.hot-go-line { flex: 1; height: 1rpx; background: $rule; }
+/* v35.7：这条线原来是 flex:1，从「去练习」一路拉到卡片右边缘，
+ * 视觉上像一条没填完的横线（表单感），是这块最"业余"的元素。
+ * 收成 44rpx 的引导短线，颜色降到朱砂 34% —— 变成"索引指向"而不是"填空线"。 */
+.hot-go-line { width: 44rpx; height: 1rpx; background: rgba(192, 57, 43, 0.34); }
 
 /* ===== 骨架屏 ===== */
 .sk-wrap { }
@@ -1403,7 +1507,7 @@ onPullDownRefresh(async () => {
 .sk-row-foot { margin-top: 16rpx; }
 .skeleton {
   border-radius: $radius-xs;
-  background: linear-gradient(90deg, $paper-sunken 0%, #F7F3EC 50%, $paper-sunken 100%);
+  background: linear-gradient(90deg, $paper-sunken 0%, #FAF9F6 50%, $paper-sunken 100%);
   background-size: 200% 100%;
   animation: skShimmer 1.4s $ease-smooth infinite;
 }

@@ -87,11 +87,17 @@ $font-rounded: $font-sans;
  * ============================================================================ */
 
 /* ----- 纸面 ----- */
-$paper: #F9F6F1;              // 页面底（米白，★ 不是纯白；v35 比 v34 暖 2‰）
+/* v35.7 去黄：v35 的 $paper(#F9F6F1) 饱和度 40%，是"米黄"。
+ * 在手机实拍里（尤其低色准屏 + 系统的暖色温），这一层黄会被放大成"脏旧纸"，
+ * 而压在它上面的 $paper-card 是纯白，两者一冷一暖正好互相凸显对方的缺点：
+ * 底显脏、卡像贴纸。用户原话是"页面背景色黄不拉几的不好看"。
+ * 改法：保留色相（37°）与明度，饱和度压到 ~20% —— 仍然是暖白纸，但不是黄纸。
+ * 黄度（R−B）从 8 降到 4。 */
+$paper: #F7F6F3;              // 页面底（象牙白，★ 不是纯白；v35.7 去黄）
 $paper-card: #FFFFFF;         // 卡片底（纯白：比纸面"更亮"= 浮起）
-$paper-sunken: #F1ECE3;       // 凹槽 / 次级填充（比纸面"更暗"= 内凹）
+$paper-sunken: #EEEBE6;       // 凹槽 / 次级填充（比纸面"更暗"= 内凹）
 $paper-raise: #FFFDFA;        // 极轻微抬升（用于叠在卡片上的次级块）
-$paper-warm: #F5EFE4;         // 偏暖的次级面（用于"票据/存根"语义的块）
+$paper-warm: #F1EEE8;         // 偏暖的次级面（用于"票据/存根"语义的块）
 
 /* 兼容别名：旧的"背景"语义全部指向纸色 */
 $bg-page: $paper;
@@ -101,7 +107,7 @@ $bg-card: $paper-card;
 $bg-card-solid: $paper-card;
 $bg-muted: $paper-sunken;
 $bg-fill: $paper-sunken;
-$bg-fill-strong: #E7E0D4;
+$bg-fill-strong: #E1DED8;
 $bg-dark: $paper-sunken;
 $input-bg: $paper-sunken;
 $surface-glass: $paper-card;
@@ -112,7 +118,7 @@ $ink: #17130E;                // 主文字 / 标题 / 墨面板
 $ink-soft: #4A443C;           // 次文字
 $mauve: #877D71;              // 辅助文字
 $ash: #C2B8AC;                // 占位 / 禁用
-$hint: #E4DCD0;               // 极浅描边
+$hint: #DFDBD5;               // 极浅描边（v35.7 随纸面去黄）
 
 $text-primary: $ink;
 $text-secondary: $ink-soft;
@@ -172,8 +178,8 @@ $grade-c-lit: #C4895D;        // 赭石提亮
 $grade-d-lit: #A1968A;        // 石灰提亮（D 级也要在黑卡上看得见）
 
 /* ----- 描边（层次的主要手段）----- */
-$rule: #E4DCD0;               // 标准发丝线（★ 全站 hairlines 都用它）
-$rule-strong: #D2C8B8;        // 加重发丝线（分割大区块 / 输入框）
+$rule: #DFDBD5;               // 标准发丝线（★ 全站 hairlines 都用它；v35.7 去黄）
+$rule-strong: #CDC7BD;        // 加重发丝线（分割大区块 / 输入框）
 $rule-ink: rgba(255, 255, 255, 0.13);  // 深色底上的发丝线
 
 /* 兼容别名 */
@@ -406,15 +412,29 @@ $safe-bottom-gap: $sp-9;
   letter-spacing: -0.6rpx;
 }
 
-/* 区块序号：朱砂等宽两位（01 / 02）。本设计系统的"盖章"位之一。 */
+/* 区块序号：朱砂等宽两位（01 / 02）。本设计系统的"盖章"位之一。
+ * v35.8：从"一行朱砂小字"升级为**朱砂实底小方标 + 反白字**。
+ * 全站朱砂原先只以细线和小字出现，扫一眼读不到红 ——
+ * 而序号位本来就是印刷品上的"章标"，实底才配得上这个名字。
+ * 用了 display:inline-flex，因此在 <text> 里也能自成一块。 */
 @mixin mono-index {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 40rpx;
+  height: 30rpx;
+  padding: 0 8rpx;
+  border-radius: $radius-xs;
+  background: $verm;
   font-family: $font-mono;
-  font-size: 22rpx;
+  font-size: 19rpx;
   font-weight: $weight-bold;
-  color: $verm;
-  letter-spacing: 1rpx;
+  color: #FFFFFF;
+  letter-spacing: 0.5rpx;
   font-variant-numeric: tabular-nums;
   flex-shrink: 0;
+  /* 印泥的厚度：顶面一道极细亮边 */
+  box-shadow: inset 0 1rpx 0 rgba(255, 255, 255, 0.22);
 }
 
 /* 仪器读数：所有大数字的唯一配方。
@@ -496,4 +516,155 @@ $safe-bottom-gap: $sp-9;
   } @else {
     background: $grade-d-soft;
   }
+}
+
+/* ============================================================================
+ * 烫金箔 · gold-foil（v35.4 纸质打磨批）
+ *
+ * 用户点名要"鎏金"，但设计系统的铁律是「等级色只走语义位、不得大面积铺色」。
+ * 因此鎏金只给 S 级（最高荣誉）—— 而且不做"金色大字"那种廉价效果：
+ *   ⚠️ 微信 Skyline 不支持 background-clip，background-clip:text +
+ *      -webkit-text-fill-color:transparent 在部分安卓/iOS 会变黑块，禁用。
+ *
+ * 真正的烫金是**箔的方向性反光**：同一片金，迎光的一侧亮、背光的一侧沉。
+ * 用一道 135° 的 linear-gradient 叠在章面底色之上即可表达：
+ *   0%   暖白高光（箔反射窗外光）
+ *   42%  几乎透明（露出下面的等级色吃色，避免变成一块金砖）
+ *   100% 金色回光（箔的另一面）
+ * 只用 background-image，不碰 box-shadow —— 可以和 seal-material 的四层压印叠加，
+ * 两者互不覆盖。silk/webview 都稳定支持 linear-gradient。
+ * ========================================================================== */
+@mixin gold-foil {
+  background-image: linear-gradient(
+    135deg,
+    rgba(255, 236, 179, 0.24) 0%,
+    rgba(168, 132, 44, 0.03) 44%,
+    rgba(217, 180, 90, 0.18) 100%
+  );
+}
+
+/* ============================================================================
+ * 印章材质（v35.4 纸质打磨批）
+ *
+ * 问题：原来三处印章（首页 .seal / 报告页 .seal / 我的页 .hseal）都只是
+ *   「2rpx 等级色描边 + 2% 白底 + 一圈 4rpx 白内框」。
+ *   在墨面上读起来是一枚**线框图标**，不像盖上去的章 —— 因为它没有任何
+ *   「油墨压进纸纤维」的物理痕迹：没有吃色、没有边角吃墨更重、没有凸起。
+ *
+ * 解法：把"章"拆成四层物理事实，四层全用 inset 阴影表达
+ *   （小程序 Skyline 与 WebView 都稳定支持 box-shadow inset；
+ *    ⚠️ 不用 background-clip:text / mask，那套在部分微信安卓内核会变黑块）：
+ *
+ *   ① 章面吃色 —— background-color 用等级色的 6%：真章盖下去纸会吸走一层印泥，
+ *      纯白光板是"贴纸"，带一点等级色的光板才是"盖上去的"。
+ *      6% 是上限：再浓就变成彩色方块，违反「等级色只走语义位」的铁律。
+ *   ② 内框      —— inset 0 0 0 4rpx 白 5.5%：双线章的内圈。
+ *   ③ 顶部凸起  —— inset 0 1rpx 0 白 10%：章面比纸高一点点，光从左上来。
+ *   ④ 边角吃墨  —— inset 0 -4rpx 8rpx 黑 14% + 整体 inset 16rpx 黑 10%：
+ *      真实印章边缘压力最大、油墨最浓，中心反而因为章面磨损而略淡。
+ *      **这一层是"线框 → 实体"的关键**，也是原来最缺的。
+ *
+ * 用法：页面里 .seal-s { @include seal-material('s'); }
+ * ⚠️ 用了这个 mixin 的等级类会自带 box-shadow，因此**页面里 .seal 本体不要再写
+ *    box-shadow / background**，否则两者抢同一个属性，后写的赢、语义就乱了。
+ * ========================================================================== */
+@mixin seal-material($g) {
+  @if $g == 's' {
+    background-color: rgba(168, 132, 44, 0.9);
+    box-shadow:
+      inset 0 0 0 4rpx rgba(255, 255, 255, 0.30),
+      inset 0 2rpx 0 rgba(255, 255, 255, 0.22),
+      inset 0 -7rpx 12rpx rgba(60, 40, 0, 0.34),
+      inset 0 0 18rpx rgba(60, 40, 0, 0.16);
+  } @else if $g == 'a' {
+    background-color: rgba(192, 57, 43, 0.9);
+    box-shadow:
+      inset 0 0 0 4rpx rgba(255, 255, 255, 0.30),
+      inset 0 2rpx 0 rgba(255, 255, 255, 0.22),
+      inset 0 -7rpx 12rpx rgba(64, 12, 6, 0.34),
+      inset 0 0 18rpx rgba(64, 12, 6, 0.16);
+  } @else if $g == 'b' {
+    background-color: rgba(44, 95, 82, 0.9);
+    box-shadow:
+      inset 0 0 0 4rpx rgba(255, 255, 255, 0.30),
+      inset 0 2rpx 0 rgba(255, 255, 255, 0.22),
+      inset 0 -7rpx 12rpx rgba(6, 32, 26, 0.34),
+      inset 0 0 18rpx rgba(6, 32, 26, 0.16);
+  } @else if $g == 'c' {
+    background-color: rgba(150, 96, 58, 0.9);
+    box-shadow:
+      inset 0 0 0 4rpx rgba(255, 255, 255, 0.30),
+      inset 0 2rpx 0 rgba(255, 255, 255, 0.22),
+      inset 0 -7rpx 12rpx rgba(48, 24, 8, 0.34),
+      inset 0 0 18rpx rgba(48, 24, 8, 0.16);
+  } @else {
+    /* D 级单独一档（v35.7）：石灰本身就不饱和，#7E7468 压 90% 不透明，
+       在墨面上像贴了一张灰纸 —— 用户实拍（5.9 分 / D）正是这么读的。
+       换成墨面提亮灰 $grade-d-lit(#A1968A) 的 78%：半透油墨感，
+       比原来清楚，同时因为最不饱和而天然"退后"，符合 D 级的地位。
+       内白框同步降到 0.24，否则这级会借着白框反而比 C 级更显眼。 */
+    background-color: rgba(161, 150, 138, 0.78);
+    box-shadow:
+      inset 0 0 0 4rpx rgba(255, 255, 255, 0.24),
+      inset 0 2rpx 0 rgba(255, 255, 255, 0.18),
+      inset 0 -7rpx 12rpx rgba(28, 24, 20, 0.26),
+      inset 0 0 18rpx rgba(28, 24, 20, 0.12);
+  }
+  color: #FFFFFF;
+}
+
+/* 印章内细框（配 seal-material 用）：
+ * 贴在 .seal 内侧 6rpx 处的一道 1rpx 同色描边，和 inset 4rpx 的白内框一起
+ * 构成「外框实 / 内框虚」的双线章 —— 传统印章的双圈就是这个关系。
+ * 只描边不填充，因此不会遮住中间的等级字母。
+ * 用法：.seal::after { @include seal-frame; } */
+@mixin seal-frame($inset: 6rpx, $alpha: 0.22) {
+  content: '';
+  position: absolute;
+  top: $inset;
+  right: $inset;
+  bottom: $inset;
+  left: $inset;
+  border: 1rpx solid currentColor;
+  border-radius: 2rpx;
+  opacity: $alpha;
+  pointer-events: none;
+}
+
+/* ============================================================================
+ * 纸面印章材质（v35.4 纸质打磨批）
+ *
+ * 墨面印章靠"白边压黑底"造体积；纸面上的印章是**反过来**的：
+ * 纸是浅的、印泥是深的，章盖下去是「纸被压出凹痕 + 印泥渗进纤维」，
+ * 所以这里的四层全部换成浅色系，否则会变成一枚浮在纸上的彩色贴纸。
+ *
+ *   ① 压痕      —— inset 0 1rpx 2rpx rgba(23,19,14,.07)：章面比纸低一点点
+ *   ② 边沿吃墨  —— inset 0 0 0 3rpx 白 45%：印章边缘没沾到印泥的一圈留白，
+ *                  这是纸面印章最真实的一笔，也是把它和"色块"区分开的关键
+ *   ③ 内细框    —— 同 seal-frame，画双线章的内圈
+ *   ④ 极淡外沿  —— box-shadow 0 0 0 1rpx 等级色 8%：油墨毛边（**只有 1rpx**，
+ *                  不构成投影，因此不违反「普通卡片永不投影」）
+ *
+ * 用法：.hero-grade-g-s { @include seal-material-paper('s'); }
+ * ========================================================================== */
+@mixin seal-material-paper($g) {
+  @if $g == 's' {
+    background-color: $grade-s;
+  } @else if $g == 'a' {
+    background-color: $grade-a;
+  } @else if $g == 'b' {
+    background-color: $grade-b;
+  } @else if $g == 'c' {
+    background-color: $grade-c;
+  } @else {
+    background-color: $grade-d;
+  }
+  /* 纸面实底章：印泥直接压在纸上，边缘一圈没沾到印泥的留白（白 26%），
+     顶部 1rpx 亮边是纸纤维被压平后的反光，底部 4rpx 暗边是油墨最厚处。 */
+  color: #FFFFFF;
+  box-shadow:
+    inset 0 0 0 3rpx rgba(255, 255, 255, 0.26),
+    inset 0 2rpx 0 rgba(255, 255, 255, 0.18),
+    inset 0 -5rpx 9rpx rgba(23, 19, 14, 0.26),
+    0 0 0 1rpx rgba(23, 19, 14, 0.06);
 }

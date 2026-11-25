@@ -35,11 +35,12 @@ const t = (name, pass, detail) => results.push({ name, pass, detail })
 /* ---- 1. 新 token 编译进产物（$track / $text-muted 都落到 #f0f0f0 / #595959） ---- */
 {
   const files = readAll().map((f) => fs.readFileSync(f, 'utf8')).join('\n')
-  /* v35 基线（第十四批更新）：v34 换血后 $paper-sunken=#F1ECE3、$text-muted=#6B635A。
+  /* v35.7 基线（纸面去黄批更新）：$paper-sunken 由 #F1ECE3 调至 #EEEBE6
+     （配合 $paper #F9F6F1→#F7F6F3，把整页黄度压掉一半）。
      这两个落值若再变少，说明轨道/答案文字被改成了别的色 —— 这才是要守的事实。 */
-  t('$paper-sunken → #f1ece3 至少 3 处（report/profile/day-detail 等轨道统一）',
-    (files.match(/#f1ece3/gi) || []).length >= 3,
-    `实际 ${(files.match(/#f1ece3/gi) || []).length} 处`)
+  t('$paper-sunken → #eeebe6 至少 3 处（report/profile/day-detail 等轨道统一）',
+    (files.match(/#eeebe6/gi) || []).length >= 3,
+    `实际 ${(files.match(/#eeebe6/gi) || []).length} 处`)
   t('$text-muted → #6b635a 至少 2 处（help 答案等卡片内补充说明）',
     (files.match(/#6b635a/gi) || []).length >= 2,
     `实际 ${(files.match(/#6b635a/gi) || []).length} 处`)

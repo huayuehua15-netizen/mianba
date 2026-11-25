@@ -440,22 +440,23 @@ onPullDownRefresh(async () => { await loadData(true); uni.stopPullDownRefresh() 
   display: flex;
   align-items: center;
   justify-content: center;
-  /* v35：描边 + 浅底取代纯灰填充。
-     单色灰阶在米白纸面上区分度太低（S/A 同色、C 几乎看不见），
-     改用等级色后「91 S / 86 A / 78 B / 64 C」一眼扫得出好坏。 */
-  border: 1.5rpx solid currentColor;
+  /* v35.6：与首页/报告的大印章统一成"等级色实底 + 反白字"。
+     原来 1.5rpx 描边 + soft 浅底，在 780 宽实拍里是四个空心小方框，
+     账本滚起来读不出好坏；实底后 S 是真金、A 是朱砂，一眼分级。 */
+  box-shadow: inset 0 0 0 1.5rpx rgba(255, 255, 255, 0.30);
 }
 .grade-badge-text {
   font-family: $font-mono;
   font-size: 21rpx;
   font-weight: $weight-black;
   line-height: 1;
+  color: #FFFFFF;
 }
-.grade-badge.g-S { color: $grade-s; background: $grade-s-soft; }
-.grade-badge.g-A { color: $grade-a; background: $grade-a-soft; }
-.grade-badge.g-B { color: $grade-b; background: $grade-b-soft; }
-.grade-badge.g-C { color: $grade-c; background: $grade-c-soft; }
-.grade-badge.g-D { color: $grade-d; background: $grade-d-soft; }
+.grade-badge.g-S { background: $grade-s; }
+.grade-badge.g-A { background: $grade-a; }
+.grade-badge.g-B { background: $grade-b; }
+.grade-badge.g-C { background: $grade-c; }
+.grade-badge.g-D { background: $grade-d; }
 
 /* v35 新增：记录行左侧等级色竖条。
    贴在行首（不是卡片边缘，因为本页是"账本"而不是卡片列表），
@@ -489,7 +490,9 @@ onPullDownRefresh(async () => { await loadData(true); uni.stopPullDownRefresh() 
   line-height: 1;
   letter-spacing: -1rpx;
   color: transparent;
-  -webkit-text-stroke: 1rpx rgba(23, 19, 14, 0.17);
+  /* v35.4：与首页 hot-index 同步提亮（0.17 → 0.26）。档案编号要提供
+     "编过号"的节奏，但 0.17 在实拍里细到像噪点，失去编号语义。 */
+  -webkit-text-stroke: 1.2rpx rgba(23, 19, 14, 0.26);
   flex-shrink: 0;
   pointer-events: none;
   font-variant-numeric: tabular-nums;

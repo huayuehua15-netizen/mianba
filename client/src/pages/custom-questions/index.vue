@@ -47,14 +47,14 @@
           v-model="newItem.position_name"
           placeholder="比如：产品经理面试"
           maxlength="30"
-          placeholder-style="color: #C2B8AC"
+          placeholder-style="color: #877D71"
         />
         <text class="popup-label">题目（每行一道，单题 ≤ 500 字）</text>
         <textarea
           class="input-field popup-textarea"
           v-model="newQuestionsText"
           placeholder="每行一道题，如：你的优势是什么？；为什么选择我们公司？"
-          placeholder-style="color: #C2B8AC"
+          placeholder-style="color: #877D71"
           :maxlength="5000"
           auto-height
         />

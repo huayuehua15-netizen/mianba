@@ -181,17 +181,17 @@ const draw = (canvas) => {
   //   SUB   ← $ink-soft   #4A443C
   //   MUTED ← $mauve      #877D71
   //   FAINT ← $ash        #C2B8AC
-  //   TRACK ← $paper-sunken #F1ECE3
-  //   BAND  ← $paper      #F9F6F1
-  //   LINE  ← $rule       #E4DCD0
+  //   TRACK ← $paper-sunken #EEEBE6
+  //   BAND  ← $paper      #F7F6F3
+  //   LINE  ← $rule       #DFDBD5
   const INK = '#17130E'
   const INK_HI = '#2E2822'
   const SUB = '#4A443C'
   const MUTED = '#877D71'
   const FAINT = '#C2B8AC'
-  const TRACK = '#F1ECE3'
-  const BAND = '#F9F6F1'
-  const LINE = '#E4DCD0'
+  const TRACK = '#EEEBE6'
+  const BAND = '#F7F6F3'
+  const LINE = '#DFDBD5'
   const M = 24 // 统一左右页边距
 
   ctx.textBaseline = 'middle'

@@ -36,7 +36,7 @@
         <text class="hseal-cap">GRADE</text>
       </view>
 
-      <view class="hero-id">
+      <view class="hero-id" :class="{ 'has-seal': userStore.isLoggedIn && avgNum !== null }">
         <view class="avatar-wrap">
           <!-- 环绕光带：一道朱砂光束沿头像圆环缓慢巡游。
                遮罩原理：avatar-inner（墨圆）盖住中心，只有 4rpx 环露出光束。 -->
@@ -672,6 +672,22 @@ onHide(() => { pageVisible.value = false })
   gap: 22rpx;
   margin-top: 22rpx;
 }
+/* v35.4 修缺陷：印章（top 26 / right 30 / 92×92）与这一行压在同一垂直区间，
+ * 编辑钮排在行尾就钻到印章底下 —— 「两个元素互不知情」的典型塌陷。
+ *
+ * 试过让这一行横向退让（padding-right 96rpx），但算术上不成立：
+ *   卡片内容宽 594 = 头像 104 + 间隙 22 + 文字列 + 间隙 22 + 按钮 64 + 让位
+ *   → 让位 96 时文字列只剩 286rpx，副标题「完善资料，解锁专属练习计划」
+ *     需要 ~286rpx，正好卡在临界点被 ellipsis 砍成「…练习…」。
+ *   而要让按钮完全避开 92rpx 宽的印章，让位至少得 108rpx —— 更没戏。
+ * **同一条横线上装不下三者**，所以让步的必须是纵轴：
+ * 印章照旧压在右上角（那是设计意图，它就该压在边角上），身份行整体下移到
+ * 印章下缘之外，留 12rpx 呼吸。卡片因此高 52rpx —— 换来的是印章不被切、
+ * 文字不被截、按钮不被埋，三者都不打折。
+ * 用 :class 门控：未登录 / 无评分时没有印章，不该凭空多出这一条空白。 */
+.hero-id.has-seal {
+  margin-top: 74rpx;
+}
 
 /* 头像：墨圆 + 朱砂环绕光束（只有 4rpx 环露出光束） */
 .avatar-wrap {
@@ -814,7 +830,11 @@ onHide(() => { pageVisible.value = false })
   color: $text-1;
   letter-spacing: 0.2rpx;
 }
-.signature-block.is-empty .sig-text { color: $text-4; }
+/* v35.4：空态占位原本用 $text-4(#C2B8AC)，在纯白卡上对比度约 1.8:1，
+   实拍里那句「写下你的目标与心声…」几乎隐形。提到 $text-3($mauve #877D71)，
+   对比度约 3.6:1 —— 读得出是占位，又不会像正文那样抢戏。
+   ⚠️ 只改空态色，不改成 $text-2：那会让占位看起来像用户已经写好的签名。 */
+.signature-block.is-empty .sig-text { color: $text-3; }
 .sig-foot {
   display: flex;
   align-items: center;
@@ -840,14 +860,30 @@ onHide(() => { pageVisible.value = false })
   width: 92rpx;
   height: 92rpx;
   border-radius: $radius-sm;
-  border: 2rpx solid currentColor;
-  background: rgba(255, 255, 255, 0.03);
+  /* v35.5：实底章的外框用半透明白（currentColor 已是反白字的白，直接描边会刺眼） */
+  border: 2rpx solid rgba(255, 255, 255, 0.36);
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   transform: rotate(-6deg);
   opacity: 0.94;
+}
+/* v35.4：与首页/报告页印章统一材质（章面吃色 + 四层压印 + 双线内框）。 */
+.hseal::after {
+  @include seal-frame(6rpx, 0.20);
+}
+/* v35.8：章外金托，与首页/报告页印章同源（三页同一套章制）。 */
+.hseal::before {
+  content: '';
+  position: absolute;
+  top: -6rpx;
+  right: -6rpx;
+  bottom: -6rpx;
+  left: -6rpx;
+  border: 1.5rpx solid rgba(217, 180, 90, 0.32);
+  border-radius: 5rpx;
+  pointer-events: none;
 }
 .hseal-letter {
   font-family: $font-mono;
@@ -864,11 +900,12 @@ onHide(() => { pageVisible.value = false })
   margin-top: 4rpx;
   opacity: 0.8;
 }
-.hseal-s { color: $grade-s-lit; }
-.hseal-a { color: $grade-a-lit; }
-.hseal-b { color: $grade-b-lit; }
-.hseal-c { color: $grade-c-lit; }
-.hseal-d { color: $grade-d-lit; }
+/* S 级 = 唯一鎏金语义位 */
+.hseal-s { @include seal-material('s'); @include gold-foil; }
+.hseal-a { @include seal-material('a'); }
+.hseal-b { @include seal-material('b'); }
+.hseal-c { @include seal-material('c'); }
+.hseal-d { @include seal-material('d'); }
 
 .hero-rule-ink {
   height: 1rpx;

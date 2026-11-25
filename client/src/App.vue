@@ -214,6 +214,13 @@ view, text { -webkit-user-select: none; user-select: none; }
   background: $paper-card;
   border: 1rpx solid $rule;
   border-radius: $radius-lg;
+  /* v35.4「纸厚度」：原来白卡只有 1rpx 发丝线，像一张没有厚度的透明胶片。
+     用两道 inset 表达"这是一张有厚度的纸"(普通卡片永不投影 —— 所以只用 inset)：
+       · 底部 inset 0 -1rpx 暖黑 3.5%：纸的下沿自阴影（唯一真正在起作用的一道）
+       · 顶部 inset 0 1rpx 白 90%：上沿受光（纯白卡上几乎不可见，
+         但 .glass-panel 被 @extend 到带暖底的场景时会对齐高光语言）
+     两道都极淡，绝不改变卡片底色，也不会和白卡里的任何内容抢视线。 */
+  box-shadow: inset 0 1rpx 0 rgba(255, 255, 255, 0.9), inset 0 -1rpx 0 rgba(23, 19, 14, 0.05);
 }
 
 .card {
@@ -316,7 +323,25 @@ view, text { -webkit-user-select: none; user-select: none; }
 .btn-primary {
   background: $ink;
   color: #FFFFFF;
-  box-shadow: none;
+  /* v35.4「按压的重量」：原来纯黑 100rpx 厚块完全平，像一块贴图。
+     加两道极淡 inset，模拟墨块被压印在纸上的物理边缘：
+       · 顶沿 inset 0 1rpx 白 14%：墨面受光（与 $ink-edge 的语言一致）
+       · 底沿 inset 0 -2rpx 黑 18%：墨块压进纸里那道更深的边
+     不改底色、不加投影、不加字距 —— 100rpx 的手感和尺寸完全不变，
+     只是让它从"一块黑"变成"一块压上去的黑"。
+     ⚠️ 禁用态在下面显式 box-shadow:none 覆盖，保持"还没准备好"的灰平感。 */
+  box-shadow: inset 0 1rpx 0 rgba(255, 255, 255, 0.20), inset 0 -3rpx 0 rgba(0, 0, 0, 0.26);
+}
+/* v35.8 鎏金边：墨块再套一道 1rpx 的暗金内框（0.18）。
+ * 这是全站主按钮的统一"金边"，与墨面卡的金边同源 ——
+ * 单看仍是黑的，但边缘会返一点铜金色，像烫金书脊压过的地方。
+ * 0.18 是上限：再高就从"金边"变成"金框"，廉价。
+ * ⚠️ 禁用态继续 box-shadow:none，金的语义是"可用/贵重"。 */
+.btn-primary:not(.disabled) {
+  box-shadow:
+    inset 0 1rpx 0 rgba(255, 255, 255, 0.20),
+    inset 0 -3rpx 0 rgba(0, 0, 0, 0.26),
+    inset 0 0 0 1rpx rgba(217, 180, 90, 0.18);
 }
 /* 禁用态：凹槽底 + 辅助灰字（3.5:1，读作"还没准备好"而非"界面坏了"） */
 .btn-primary.disabled {

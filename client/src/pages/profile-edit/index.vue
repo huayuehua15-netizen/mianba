@@ -1017,6 +1017,11 @@ onUnload(() => {
   transform: translateY(100%);
   transition: transform $motion-slow $ease-out;
   padding-bottom: env(safe-area-inset-bottom);
+  /* 2026-11-25 真机缺陷修复：必须裁切。
+     原来没有 overflow，92vh 的岗位列表撑破 max-height 后直接画到弹层外面，
+     底部一行「AI Agent…」跑到"确定"按钮下面、甚至压到 home indicator 上。
+     顺带让上面的圆角真正生效（不裁切时圆角只切背景不切内容）。 */
+  overflow: hidden;
 }
 .sheet.show { transform: translateY(0); }
 
@@ -1080,7 +1085,21 @@ onUnload(() => {
   font-weight: $weight-bold;
 }
 
-.pos-scroll { flex: 1; min-height: 0; }
+/* 2026-11-25 真机缺陷修复：scroll-view 在微信 WebView 下必须拿到**确定高度**才滚动。
+   只写 flex:1 + min-height:0 时，部分安卓机/开发者工具会把高度算成"内容高度"，
+   于是 scroll-view 没有可滚区域 —— 手指划动落到 page 上，变成底层页面在滚。
+   height:0 + flex:1 是 flex 容器内给滚动视口定高的标准写法：先归零，再由剩余空间撑开。
+   max-height 做兜底（82vh 弹层减去头部/分类条/底部按钮约 26vh）。 */
+.pos-scroll {
+  flex: 1;
+  min-height: 0;
+  height: 0;
+  max-height: 56vh;
+  /* 双保险：即使某端 flex 定高失效，浏览器/WebView 也会按 overflow 给出滚动条，
+     不会退化成"高度=内容高度、一个像素都滚不动"。 */
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
 .pos-list { padding: 0 $page-padding; }
 .pos-item {
   display: flex;
@@ -1154,6 +1173,13 @@ onUnload(() => {
   padding: 18rpx $page-padding 20rpx;
   border-top: 1rpx solid $rule;
   flex-shrink: 0;
+  /* 2026-11-25：必须有实底。
+     列表一旦溢出（旧版没裁切），最后几行会从"确定"按钮和按钮下方透出来 ——
+     截图里那行半透明的「AI Agent…」就是这么钻出来的。
+     实底兜住之后，即使将来再有溢出也不会透字。 */
+  background: $paper;
+  position: relative;
+  z-index: 2;
 }
 .sheet-btn {
   display: flex;

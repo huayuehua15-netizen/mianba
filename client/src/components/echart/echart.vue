@@ -35,15 +35,34 @@
  */
 import { ref, computed, onMounted, onUnmounted, getCurrentInstance } from 'vue'
 
-/* 与 uni.scss 单色板对齐：改动此处须同步 uni.scss 的 $ink / $border-glass / $mauve */
-const INK = '#14110D'
-const GRID = '#E6DFD4'
-const GRID_SOFT = 'rgba(23,19,14,0.05)'
+/* 与 uni.scss 单色板对齐：改动此处须同步 uni.scss 的 $ink / $rule / $mauve
+ *
+ * v35.4 修正（2026-11-25，纸质打磨批）：这三个常量此前仍是 **v34 冷墨**的值 ——
+ * 文件头注释写着"与 uni.scss 对齐"，实际从 v35 换色起就没跟上：
+ *   INK    #14110D（冷墨）→ #17130E（$ink 暖墨）
+ *   GRID   #E6DFD4（旧浅描边）→ #E4DCD0（$rule）
+ *   TEXT_3 #8A8075（旧辅助灰）→ #877D71（$mauve）
+ * 后果是图表与全站不是同一支笔：冷墨在米白纸上偏灰，同一屏里雷达图的
+ * 网格比卡片描边更亮，读起来像"贴上去的截图"而不是画在纸上的。
+ * canvas/SVG 吃不到 SCSS 变量，只能在这里手工对齐。 */
+const INK = '#17130E'
+const GRID = '#E4DCD0'
+/* v35.4 二修（实拍复盘）：0.055 在 #F9F6F1 纸上混合后 ≈ rgb(237,234,229)，
+ * 与纸面只差 12 级灰度 —— 肉眼判定为"没画"。截图里五边形外框悬空、内圈虚线消失
+ * 就是这么来的。网格是坐标系，不是装饰：它必须比纸明显，又要比数据线明显弱。
+ * 0.13 混合后 ≈ rgb(219,215,208)，与 $rule(#E4DCD0) 同档，读起来是"印刷的浅墨线"；
+ * 数据线是 2.4px 实色朱砂，层级不会倒挂。 */
+const GRID_SOFT = 'rgba(23,19,14,0.13)'
+/* 刻度短线与轴线用同一支"更淡的笔"，它们比内圈虚线还要再轻一档 */
+const GRID_TICK = 'rgba(23,19,14,0.11)'
+/* 雷达最外环：坐标系边界，用 $rule-strong(#D5CCBE) 而不是 $rule ——
+ * 边界要比内部辅助线实一档，否则整张图在纸上看不出"范围"在哪 */
+const GRID_EDGE = '#D5CCBE'
 const AREA_FILL_TOP = 'rgba(23,19,14,0.14)'
 const AREA_FILL_BOTTOM = 'rgba(23,19,14,0)'
 const RADIAL_FILL_IN = 'rgba(23,19,14,0.15)'
 const RADIAL_FILL_OUT = 'rgba(23,19,14,0.035)'
-const TEXT_3 = '#8A8075'
+const TEXT_3 = '#877D71'
 
 const props = defineProps({
   option: { type: Object, required: true },
@@ -139,9 +158,12 @@ const smoothPathD = (pts, clampY) => {
 
 const polyPathD = (pts) => 'M' + pts.map((p) => `${fx(p.x)} ${fx(p.y)}`).join('L') + 'Z'
 
-const dotEls = (p, ink = INK) =>
-  `<circle cx="${fx(p.x)}" cy="${fx(p.y)}" r="4.5" fill="${ink}"/>` +
-  `<circle cx="${fx(p.x)}" cy="${fx(p.y)}" r="1.8" fill="#FFFFFF"/>`
+/* 数据节点：实心墨点 + 白心（精密仪表上的节点）。
+ * v35.4：半径与白心可调 —— 雷达图顶点用 5 / 1.9（比折线粗一档），
+ * 因为它承担"多边形拐角"的视觉锚定，太细会让图形显得没画完。 */
+const dotEls = (p, ink = INK, r = 4.5, core = 1.8) =>
+  `<circle cx="${fx(p.x)}" cy="${fx(p.y)}" r="${r}" fill="${ink}"/>` +
+  `<circle cx="${fx(p.x)}" cy="${fx(p.y)}" r="${core}" fill="#FFFFFF"/>`
 
 // ---------- 雷达图 ----------
 const buildRadar = (w, h, option) => {
@@ -220,15 +242,44 @@ const buildRadar = (w, h, option) => {
     if (radius < 32) break
   }
 
-  // 分层网格：内层虚线（更轻）+ 最外层实线（界定图形边界），精密仪表的刻度感
-  // v35：内层网格色可被 radar.gridSoft 覆盖（报告页调更淡，让数据形状跳出来）
+  /* 分层网格：内层虚线（更轻）+ 最外层实线（界定图形边界），精密仪表的刻度感
+   * v35：内层网格色可被 radar.gridSoft 覆盖（报告页调更淡，让数据形状跳出来）
+   *
+   * v35.4（纸质打磨批）：把"草图"变成"图纸"—— 三处一起改，缺一处都不成立：
+   *   ① 最外环从 1 加粗到 1.3，它是坐标系边界，不能和内部辅助线同粗细；
+   *   ② 内层虚线节拍由 3/4 改为 2.5/4.5 —— 虚线更碎，读作"辅助"而不是"另一条实线"；
+   *   ③ 每条轴上补 **刻度短线**（见下方 ticks）。刻度只画短线、**绝不画数字**：
+   *      2026-10-08 真机反馈已证明图内数字会和网格/多边形争视线，
+   *      而真正给出"仪器感"的是刻度本身，不是刻度值。 */
   for (let k = split; k >= 1; k--) {
     const r = (radius * k) / split
     const d = polyPathD(indicator.map((_, i) => pointAt(i, r)))
-    const dash = k === split ? '' : ' stroke-dasharray="3 4"'
-    const strokeColor = k === split ? GRID : gridSoft
-    els.push(`<path d="${d}" fill="none" stroke="${strokeColor}" stroke-width="1"${dash}/>`)
+    const isOuter = k === split
+    const dash = isOuter ? '' : ' stroke-dasharray="2.5 4.5"'
+    const strokeColor = isOuter ? GRID_EDGE : gridSoft
+    const width = isOuter ? 1.4 : 1
+    els.push(`<path d="${d}" fill="none" stroke="${strokeColor}" stroke-width="${width}"${dash}/>`)
   }
+
+  /* 轴刻度：每条主轴在 1/split 处画一根 3px 的垂直短线（垂直于该轴）。
+   * 这是"图纸"与"涂鸦"的分界 —— 没有刻度的多边形永远像手画的。
+   * 位置刻意压在网格交点上，与虚线交汇成"十字"，构成仪表盘语汇。 */
+  const tickLen = 3
+  indicator.forEach((_, i) => {
+    const ang = angleOf(i)
+    // 垂直于轴线方向：把轴向量旋转 90°
+    const px = -Math.sin(ang)
+    const py = Math.cos(ang)
+    for (let k = 1; k < split; k++) {
+      const r = (radius * k) / split
+      const c = pointAt(i, r)
+      els.push(
+        `<line x1="${fx(c.x - px * tickLen)}" y1="${fx(c.y - py * tickLen)}"` +
+        ` x2="${fx(c.x + px * tickLen)}" y2="${fx(c.y + py * tickLen)}"` +
+        ` stroke="${GRID_TICK}" stroke-width="1.3" stroke-linecap="round"/>`
+      )
+    }
+  })
 
   /* 量程提示：不放图内刻度数字（设计取舍，2026-10-08 二次修正）
    *
@@ -242,10 +293,10 @@ const buildRadar = (w, h, option) => {
    * 这里只保留 `radar.showScaleHint` 的语义位（由调用方决定是否显示外部说明），
    * 图内不再产生 radar-tick 标签。 */
 
-  // 轴线
+  // 轴线：比网格再轻一档 —— 轴线是"辅助"，数据多边形才是主角
   indicator.forEach((_, i) => {
     const p = pointAt(i, radius)
-    els.push(`<line x1="${fx(cx)}" y1="${fx(cy)}" x2="${fx(p.x)}" y2="${fx(p.y)}" stroke="${GRID}" stroke-width="1"/>`)
+    els.push(`<line x1="${fx(cx)}" y1="${fx(cy)}" x2="${fx(p.x)}" y2="${fx(p.y)}" stroke="${GRID_TICK}" stroke-width="1" stroke-opacity="0.85"/>`)
   })
 
   // 数据多边形
@@ -269,19 +320,28 @@ const buildRadar = (w, h, option) => {
     /* 同色多层描边 = 柔和光晕（宽度递减 / 透明度递增，纯黑叠加仍是黑白）
      * v35：传了 radar.strokeColor 时，三层光晕改为**由该色推导**的低透明度版本，
      * 这样等级色多边形的边缘仍然是柔和的（硬贴一个纯色描边会显得很"贴纸"）。
-     * 未传时走原来那三条固定值，输出与改动前逐字节一致。 */
+     * 未传时走原来那三条固定值，输出与改动前逐字节一致。
+     * v35.4：主描边 2 → 2.4，光晕 6/3.5 → 7/4。1px 级的线在 SVG 缩放后
+     * 只剩半透明的一层灰，这是"雷达图像铅笔草图"的直接原因。 */
     if (radar.strokeColor) {
-      els.push(`<path d="${d}" fill="none" stroke="${stroke}" stroke-opacity="0.10" stroke-width="6" stroke-linejoin="round"/>`)
-      els.push(`<path d="${d}" fill="none" stroke="${stroke}" stroke-opacity="0.20" stroke-width="3.5" stroke-linejoin="round"/>`)
-      els.push(`<path d="${d}" fill="none" stroke="${stroke}" stroke-width="2" stroke-linejoin="round"/>`)
+      els.push(`<path d="${d}" fill="none" stroke="${stroke}" stroke-opacity="0.10" stroke-width="7" stroke-linejoin="round"/>`)
+      els.push(`<path d="${d}" fill="none" stroke="${stroke}" stroke-opacity="0.20" stroke-width="4" stroke-linejoin="round"/>`)
+      els.push(`<path d="${d}" fill="none" stroke="${stroke}" stroke-width="2.4" stroke-linejoin="round"/>`)
     } else {
-      els.push(`<path d="${d}" fill="none" stroke="rgba(23,19,14,0.06)" stroke-width="6" stroke-linejoin="round"/>`)
-      els.push(`<path d="${d}" fill="none" stroke="rgba(23,19,14,0.12)" stroke-width="3.5" stroke-linejoin="round"/>`)
-      els.push(`<path d="${d}" fill="none" stroke="${INK}" stroke-width="2" stroke-linejoin="round"/>`)
+      els.push(`<path d="${d}" fill="none" stroke="rgba(23,19,14,0.06)" stroke-width="7" stroke-linejoin="round"/>`)
+      els.push(`<path d="${d}" fill="none" stroke="rgba(23,19,14,0.12)" stroke-width="4" stroke-linejoin="round"/>`)
+      els.push(`<path d="${d}" fill="none" stroke="${INK}" stroke-width="2.4" stroke-linejoin="round"/>`)
     }
 
-    // 顶点：白心黑环，像精密仪表上的节点
-    polyPts.forEach((p) => { els.push(dotEls(p, stroke)) })
+    /* 顶点：等级色实心 + 白心，再加一圈同色淡晕 —— 三个同心圆叠出的"焊点"。
+     * v35.4：原来是 r=4.5 的白心黑环，在 280px 高的图里太小，
+     * 五个拐角看起来像"线接头没接好"。现在 5 / 1.9 + 8.5 的 0.12 淡晕，
+     * 拐角被明确钉住，多边形才读得出"闭合的形状"。
+     * 淡晕必须垫在实心圆**下面**，否则会把白心糊住。 */
+    polyPts.forEach((p) => {
+      els.push(`<circle cx="${fx(p.x)}" cy="${fx(p.y)}" r="8.5" fill="${stroke}" fill-opacity="0.12"/>`)
+      els.push(dotEls(p, stroke, 5, 1.9))
+    })
   }
 
   // 维度标签（WXML 文字：center + middle 对齐，与旧 canvas textAlign/baseline 等价）
@@ -368,10 +428,13 @@ const buildLine = (w, h, option) => {
   // 数据节点：白心黑环（外黑内白），替代实心黑点，精密节点质感。
   // v34：**最后一个节点用朱砂**——趋势图上"我现在在哪"是唯一值得被标记的点，
   // 这正是本设计系统里朱砂的语义（被标定/被盖章的那一个）。
+  // v35.4：朱砂字面量 #BE3A2B（v34）→ #C0392B（$verm），并补一圈淡晕，
+  // 让"当前点"在 30 天的小圆点里也能被一眼找到。
   if (n <= 15) {
     pts.forEach((p, i) => {
       if (i === pts.length - 1 && n >= 2) {
-        els.push(`<circle cx="${fx(p.x)}" cy="${fx(p.y)}" r="5" fill="#BE3A2B"/>`)
+        els.push(`<circle cx="${fx(p.x)}" cy="${fx(p.y)}" r="9" fill="#C0392B" fill-opacity="0.10"/>`)
+        els.push(`<circle cx="${fx(p.x)}" cy="${fx(p.y)}" r="5" fill="#C0392B"/>`)
         els.push(`<circle cx="${fx(p.x)}" cy="${fx(p.y)}" r="1.9" fill="#FFFFFF"/>`)
       } else {
         els.push(dotEls(p))

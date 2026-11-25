@@ -28,6 +28,13 @@
       <!-- 顶部把手 -->
       <view class="lg-handle"></view>
 
+      <!-- 页眉小标（v35 eyebrow 语言）：与面试页 `INTERVIEW · 面试进行中`、
+           统计页 `DATA OVERVIEW`、报告页 `SCORE REPORT` 同一套 ——
+           mono 等宽 + 朱砂 + 宽字距。加它的理由：原本抽屉顶部从把手直接
+           跳到 IP + 标题，没有任何"这是哪一层"的上下文标记，在全站所有
+           页面都有 eyebrow 的情况下，这里独缺，观感上像半成品。 -->
+      <text class="lg-eyebrow">ACCOUNT · 登录</text>
+
       <!-- ===== v8 重构：从 6 个等重区块 → 3 个层级 =====
            问题（用户反馈「还是不好看」）：品牌区 / 凭证条 / 三行清单 / 协议 / 两个按钮
            一共 6 块，每块都占一整行、分量都差不多，眼睛没有落点。
@@ -291,7 +298,10 @@ onUnmounted(() => {
   padding: $sp-2 $page-padding calc(#{$sp-4} + env(safe-area-inset-bottom));
   display: flex;
   flex-direction: column;
-  box-shadow: $shadow-sheet;
+  /* 顶沿金线（v35.9）：白纸抽屉与遮罩交界处原来只有圆角，
+     加一道 2rpx 的暖金内描边 —— 读作"这叠纸的装订边"，
+     也让弹层的上边缘在深色遮罩上有明确的结束感。 */
+  box-shadow: $shadow-sheet, inset 0 3rpx 0 rgba(217, 180, 90, 0.30);
   transform: translateY(100%);
   transition: transform $motion-slow $ease-out;
 }
@@ -303,8 +313,21 @@ onUnmounted(() => {
   /* v35：把手不占胶囊名额；8rpx 高 + 10rpx 圆角渲染仍为全圆，视觉零变化 */
   border-radius: $radius-sm;
   background: $border-strong;
-  margin: 0 auto $sp-5;
+  margin: 0 auto $sp-3;
   flex-shrink: 0;
+}
+
+/* 页眉小标：mono + 朱砂 + 宽字距，与全站 eyebrow 同款。
+   放在把手与品牌区之间，给抽屉一个"层级身份"，不再是裸标题开场。 */
+.lg-eyebrow {
+  display: block;
+  font-family: $font-mono;
+  font-size: 19rpx;
+  font-weight: $weight-semibold;
+  color: $verm;
+  letter-spacing: 2.4rpx;
+  line-height: 1;
+  margin-bottom: $sp-3;
 }
 
 /* ===== ① 品牌区 =====
@@ -349,7 +372,9 @@ onUnmounted(() => {
    自定义题目弹窗同一材质语言。 */
 .lg-note {
   background: $paper-sunken;
-  box-shadow: $emboss-2;
+  /* 顶沿金线（v35.9）：凹槽卡与首页 hero 墨卡共用同一套"金边上沿"语言
+     —— 卡片从上方被光打到的那一毫米是暖金的，不是纯白高光的冷感。 */
+  box-shadow: $emboss-2, inset 0 1rpx 0 rgba(217, 180, 90, 0.20);
   border-radius: $radius-lg;
   padding: $sp-3 $sp-4;
   margin-bottom: $sp-5;
@@ -370,12 +395,15 @@ onUnmounted(() => {
 .lg-note-bubble {
   width: 28rpx;
   height: 28rpx;
-  border-radius: 8rpx;
+  border-radius: 9rpx;
   background: $ink;
   display: flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
+  /* 墨块顶光（v35.9）：纯黑小方块在浅凹槽上像一颗像素噪点，
+     加一道内高光 + 细金边后它才读作"压上去的墨印"而不是"渲染脏点"。 */
+  box-shadow: inset 0 1rpx 0 rgba(255, 255, 255, 0.20), inset 0 0 0 1rpx rgba(217, 180, 90, 0.24);
 }
 .lg-note-dot {
   width: 5rpx;
@@ -410,7 +438,9 @@ onUnmounted(() => {
   font-family: $font-sans;
   font-size: 21rpx;
   font-weight: $weight-medium;
-  color: $text-3;
+  /* 朱砂（v35.9）：原来和指纹一样是灰 —— 但"安全验证"是"这件事已经过验证"
+     的正面结论，灰字读起来像免责声明。朱砂在这里承担"已核验"的印记感。 */
+  color: $verm;
   letter-spacing: 0.5rpx;
   line-height: 1.3;
 }
@@ -438,7 +468,13 @@ onUnmounted(() => {
   width: 56rpx;
   height: 56rpx;
   border-radius: $radius-xs;
-  border: 2rpx dashed $rule-strong;
+  /* 未勾选态（v35.9）：虚线 → 实线 + 白底 + 极轻内压印。
+     虚线方框在纸面上读作"缺了一块"，像占位符没画完；
+     实线白底方框才读得懂是"一个等你盖章的空位"。
+     实拍对比：虚线在 1x 屏上还会断成几个灰点，几乎看不出是个框。 */
+  border: 1.5rpx solid $rule-strong;
+  background: $paper-card;
+  box-shadow: inset 0 1rpx 2rpx rgba(23, 19, 14, 0.045);
   flex-shrink: 0;
   display: flex;
   align-items: center;
@@ -456,8 +492,13 @@ onUnmounted(() => {
   right: -16rpx;
 }
 .lg-check.on {
-  background: $ink;
-  border: 2rpx solid $ink;
+  /* 朱砂实底（v35.9）：原来勾选是墨底 —— 墨底在这页已经有主按钮、微信气泡
+     两处在用，再让勾选框也用墨，整页三个黑块抢同一个落点。
+     朱砂是"确认/盖章"的语义色（全站印章、序号方标都用它），
+     勾选动作本身就是盖章，换朱砂后既分清了层级，也把朱砂带到登录这一步。 */
+  background: $verm;
+  border: 2rpx solid $verm;
+  box-shadow: inset 0 1rpx 0 rgba(255, 255, 255, 0.26), inset 0 -2rpx 4rpx rgba(0, 0, 0, 0.16);
 }
 .lg-check-mark {
   width: 13rpx;
@@ -486,10 +527,13 @@ onUnmounted(() => {
 }
 .lg-agree-normal { color: $text-3; }
 .lg-link {
-  color: $text-1;
+  /* 朱砂 + 去下划线（v35.9）：原来墨字 + underline —— 下划线是网页时代的
+     "超链接"符号，放在纸本朱砂这套语言里像没擦干净的浏览器默认样式；
+     而且两处下划线在 24rpx 上会糊成一条灰线，反而更难认出是「可点」。
+     改用朱砂 + 半粗：颜色本身就在说"这里能点"，也不需要额外标记。 */
+  color: $verm;
   font-weight: $weight-semibold;
-  text-decoration: underline;
-  text-underline-offset: 3rpx;
+  text-decoration: none;
 }
 .lg-link-press { opacity: $press-opacity; }
 
@@ -510,8 +554,12 @@ onUnmounted(() => {
   transition: opacity $motion-fast $ease-out, transform $motion-fast $ease-out;
 }
 .lg-btn-primary {
+  /* 未勾选态（v35.9）：凹槽底 + 一圈 1.5rpx 内描边。
+     只给 $emboss-1 的话，在纸面上它读作"一块浅灰"，像按钮坏了；
+     补上内描边之后才有"边界"—— 读作"一个凹陷的、还空着的槽位"，
+     勾选时墨从左侧灌进来，语义链才完整（空槽 → 盖章 → 墨锭）。 */
   background: $paper-sunken;
-  box-shadow: $emboss-1;
+  box-shadow: $emboss-1, inset 0 0 0 1.5rpx rgba(23, 19, 14, 0.075);
 }
 /* 黑材质揭示层：transform-origin 在左 → 读作"从左侧灌满" */
 .lg-btn-fill {
@@ -530,7 +578,9 @@ onUnmounted(() => {
 .lg-btn-fill-on { transform: scaleX(1); }
 /* 阴影挂在外层，不随 scale 变形 */
 .lg-btn.is-ready {
-  box-shadow: $ink-edge, $ink-shadow;
+  /* 金边（v35.9）：与全站 .btn-primary 的墨块金边同一配方 —— 登录是本页
+     唯一的"贵重动作"，勾选协议后它才从空位变成一块带金线的墨锭。 */
+  box-shadow: $ink-edge, $ink-shadow, inset 0 0 0 1rpx rgba(217, 180, 90, 0.18);
 }
 .lg-btn-text {
   position: relative;
@@ -545,12 +595,16 @@ onUnmounted(() => {
 
 .lg-btn-ghost {
   height: 76rpx;
-  margin-top: 4rpx;
+  margin-top: 12rpx;
   background: transparent;
   overflow: visible;
+  /* 发丝分隔（v35.9）：主按钮与"暂不登录"原本贴在一起、没有边界，
+     读起来像两个同级按钮；上方一条 1rpx 发丝线把它降级成"退出口"。 */
+  border-top: 1rpx solid $rule;
+  border-radius: 0;
 }
 .lg-btn-ghost-text {
   font-size: 25rpx;
-  color: $text-3;
+  color: $mauve;
 }
 </style>

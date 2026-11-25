@@ -881,7 +881,7 @@ onHide(() => {
   padding: 38rpx 34rpx 32rpx;
   border-radius: $radius-xl;
   background: $ink-gradient;
-  box-shadow: $ink-edge, $ink-shadow;
+  box-shadow: $ink-edge, $ink-shadow, inset 0 0 0 2rpx rgba(217, 180, 90, 0.10);
   margin-bottom: $sp-5;
 }
 .hero-grain {
@@ -958,9 +958,8 @@ onHide(() => {
   width: 118rpx;
   height: 118rpx;
   border-radius: $radius-xs;
-  border: 2rpx solid currentColor;
-  background: rgba(255, 255, 255, 0.03);
-  box-shadow: inset 0 0 0 4rpx rgba(255, 255, 255, 0.05);
+  /* v35.5：实底章的外框用半透明白（currentColor 已是反白字的白，直接描边会刺眼） */
+  border: 2rpx solid rgba(255, 255, 255, 0.36);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -969,6 +968,24 @@ onHide(() => {
   opacity: 0;
   z-index: 5;
   transition: transform $motion-base $ease-bounce, opacity $motion-base $ease-out;
+}
+/* v35.4：与首页 .seal 用同一套章面材质（吃色 + 压印四层），
+ * 不再各写一份 box-shadow/background —— 三处印章从此是同一个"章"。 */
+.seal::after {
+  @include seal-frame(7rpx, 0.20);
+}
+/* v35.8：章外金托，与首页 .seal::before 同源。
+ * 三页印章共用一套"实底 + 内细框 + 外金托"的章制。 */
+.seal::before {
+  content: '';
+  position: absolute;
+  top: -7rpx;
+  right: -7rpx;
+  bottom: -7rpx;
+  left: -7rpx;
+  border: 1.5rpx solid rgba(217, 180, 90, 0.34);
+  border-radius: 5rpx;
+  pointer-events: none;
 }
 .seal.landed {
   transform: rotate(-8deg) scale(1);
@@ -989,12 +1006,14 @@ onHide(() => {
   margin-top: 5rpx;
   opacity: 0.8;
 }
-/* 五级印泥色（墨面提亮版，见文件头 $g-*-lit 的说明） */
-.seal-s { color: $grade-s-lit; }
-.seal-a { color: $grade-a-lit; }
-.seal-b { color: $grade-b-lit; }
-.seal-c { color: $grade-c-lit; }
-.seal-d { color: $grade-d-lit; }
+/* 五级印泥色（墨面提亮版，见文件头 $g-*-lit 的说明）
+ * v35.4：一并带上章面吃色与四层压印，和首页印章保持同一材质。 */
+/* S 级 = 唯一鎏金语义位（gold-foil 只叠 background-image，不碰压印层） */
+.seal-s { @include seal-material('s'); @include gold-foil; }
+.seal-a { @include seal-material('a'); }
+.seal-b { @include seal-material('b'); }
+.seal-c { @include seal-material('c'); }
+.seal-d { @include seal-material('d'); }
 
 /* 眉标行：微型等宽英文 + 中文次级，压在巨号读数上面当"欄头" */
 .hero-eyebrow {
@@ -1040,6 +1059,11 @@ onHide(() => {
   line-height: 0.84;
   letter-spacing: -7rpx;
   font-variant-numeric: tabular-nums;
+  /* v35.6 烫金：与首页 hero-num 同一套（下缘一线金 + 极淡暖光），
+   * 报告页 160rpx 的字更大，金光晕半径同步放到 30rpx，否则和字重对不上。 */
+  text-shadow:
+    0 1rpx 0 rgba(217, 180, 90, 0.52),
+    0 5rpx 30rpx rgba(217, 180, 90, 0.14);
 }
 .hero-unit {
   font-size: 26rpx;

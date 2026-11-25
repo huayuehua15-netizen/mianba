@@ -16,7 +16,7 @@
         v-model="keyword"
         class="search-input"
         placeholder="搜索岗位"
-        placeholder-style="color: #C4BAAE"
+        placeholder-style="color: #877D71"
         confirm-type="search"
         @confirm="loadData"
         @input="onInput"

@@ -784,8 +784,10 @@ watch(avgScore, (v) => {
 .hero-eyebrow-text {
   font-size: 20rpx;
   font-weight: $weight-bold;
-  color: $ash;
-  letter-spacing: 4rpx;
+  /* v35.8：$ash(#C2B8AC) 在新纸面 #F7F6F3 上只有约 1.9:1 ——
+     这一行读作"分隔条没填完的文字"。提到 $mauve，字距收到 3rpx。 */
+  color: $mauve;
+  letter-spacing: 3rpx;
   flex-shrink: 0;
 }
 .hero-top {
@@ -806,13 +808,33 @@ watch(avgScore, (v) => {
      · v34 五个等级全是黑/灰，扫一眼分不出 S 和 C —— 等级是核心语义，必须上色。
    旋转 -6°：真盖章不会绝对水平，这一点点倾斜就是"人盖的"证据。 */
 .hero-grade {
+  position: relative; /* v35.4：::after 内框要相对章本身定位，必须有定位上下文 */
   padding: 8rpx 20rpx;
   border-radius: $radius-xs;
-  border: 2rpx solid currentColor;
+  /* v35.5：纸面实底章的外框用半透明白（currentColor 已是反白字的白） */
+  border: 2rpx solid rgba(255, 255, 255, 0.30);
   display: flex;
   align-items: center;
   justify-content: center;
   transform: rotate(-6deg);
+}
+/* 双线章的内圈（v35.4）：和墨面印章同一套双框语言，但因为这里章面小
+ * （92×48 左右），内框缩到 4rpx 才不会挤到字母。 */
+.hero-grade::after {
+  @include seal-frame(4rpx, 0.18);
+}
+/* v35.8：章外金托。这里是唯一的"纸面章"，金线在浅底上比墨面上更抢眼，
+ * 所以透明度降到 0.22（墨面用 0.32~0.34），否则会读成"金色描边框"。 */
+.hero-grade::before {
+  content: '';
+  position: absolute;
+  top: -6rpx;
+  right: -6rpx;
+  bottom: -6rpx;
+  left: -6rpx;
+  border: 1.5rpx solid rgba(168, 132, 44, 0.22);
+  border-radius: 5rpx;
+  pointer-events: none;
 }
 .hero-grade-letter {
   font-family: $font-mono;
@@ -820,15 +842,20 @@ watch(avgScore, (v) => {
   font-weight: $weight-black;
   line-height: 1.2;
   letter-spacing: -0.5rpx;
+  position: relative;
+  z-index: 1;
 }
-/* 五个等级各取印泥色（浅底 + 描边 + 同色字） */
-.hero-grade-g-s { color: $grade-s; background: $grade-s-soft; }
-.hero-grade-g-a { color: $grade-a; background: $grade-a-soft; }
-.hero-grade-g-b { color: $grade-b; background: $grade-b-soft; }
-.hero-grade-g-c { color: $grade-c; background: $grade-c-soft; }
-.hero-grade-g-d { color: $grade-d; background: $grade-d-soft; }
+/* 五个等级各取印泥色（浅底 + 描边 + 同色字）
+ * v35.4：改走 seal-material-paper —— 补上纸面压痕与边沿留白，
+ * 原来纯「浅底 + 描边」是一块彩色贴纸，没有盖上去的痕迹。 */
+/* S 级的纸面印章同样叠一道箔反光（鎏金只给最高级，符合语义位铁律） */
+.hero-grade-g-s { @include seal-material-paper('s'); @include gold-foil; }
+.hero-grade-g-a { @include seal-material-paper('a'); }
+.hero-grade-g-b { @include seal-material-paper('b'); }
+.hero-grade-g-c { @include seal-material-paper('c'); }
+.hero-grade-g-d { @include seal-material-paper('d'); }
 /* 兼容旧类名 .hero-grade-s（模板里 isSGrade 分支仍在用） */
-.hero-grade-s { color: $grade-s; background: $grade-s-soft; }
+.hero-grade-s { @include seal-material-paper('s'); @include gold-foil; }
 .hero-grade-s .hero-grade-letter { color: $grade-s; }
 
 .hero-num-row {
@@ -888,17 +915,22 @@ watch(avgScore, (v) => {
 .hero-meter { margin-top: 36rpx; }
 .hero-meter-track {
   position: relative;
-  height: 4rpx;
-  border-radius: 2rpx;
+  /* v35.6：4rpx → 6rpx。4rpx 在 2x 屏上是 8 物理像素，作为"这台仪表的量程基线"太细，
+     6rpx 才看得出它是一条轨道而不是一根头发；游标也才有地方落。 */
+  height: 6rpx;
+  border-radius: 3rpx;
   /* 归位灰阶（#E4E4E4 是板外私色） */
   background: $hint;
+  box-shadow: inset 0 1rpx 2rpx rgba(23, 19, 14, 0.10);
 }
 .hero-meter-fill {
   position: absolute;
   left: 0; top: 0; bottom: 0;
-  border-radius: 2rpx;
+  border-radius: 3rpx;
   /* 数据条转实色（单色体系里渐变只留给黑材质卡，数据可视化不在豁免列） */
   background: $ink;
+  /* v35.6：墨色填充顶端一道亮边——色条有厚度，不是一块平涂的黑 */
+  box-shadow: inset 0 1rpx 0 rgba(255, 255, 255, 0.22);
   /* 宽度由 JS 从 0 推到目标，这里负责滚过去。
    * v32：0.9s → 0.36s（$motion-slow，全站动效刻度上限）。
    * 0.9s 属于「自造长时长」：它让游标比别处所有动效都慢一倍以上，
@@ -908,23 +940,30 @@ watch(avgScore, (v) => {
 }
 .hero-meter-tick {
   position: absolute;
-  top: -5rpx;
-  bottom: -5rpx;
-  width: 1rpx;
-  background: #C8C8C8;
+  /* v35.6：#C8C8C8 是板外私色（不在 6 条底色/线条令牌里），
+     换成 $ash；同时 -5rpx → -7rpx、1rpx → 1.5rpx，
+     否则刻度和轨道挤成一根刺，读不出"档位"。 */
+  top: -7rpx;
+  bottom: -7rpx;
+  width: 1.5rpx;
+  background: $ash;
   transform: translateX(-50%);
+  border-radius: 1rpx;
 }
 .hero-meter-cursor {
   position: absolute;
   top: 50%;
-  width: 20rpx;
-  height: 20rpx;
-  margin-top: -10rpx;
-  margin-left: -10rpx;
+  /* v35.6：20rpx → 24rpx，并加一圈 4rpx 的淡墨外晕。
+     游标是这条仪表上唯一的"活物"，它必须比刻度明显一个量级。 */
+  width: 24rpx;
+  height: 24rpx;
+  margin-top: -12rpx;
+  margin-left: -12rpx;
   border-radius: 50%;
   background: #FFFFFF;
   /* 存在感改由加粗墨描边承担（原 4rpx+重落影在白底上发浮，违反"白底小元素无落影"） */
   border: 5rpx solid $ink;
+  box-shadow: 0 0 0 4rpx rgba(23, 19, 14, 0.06);
   /* 与 .hero-meter-fill 同一条时长（$motion-slow）：游标与墨段必须同步移动，
      否则会出现"条已经到了、珠子还在路上"的错位感。 */
   transition: left $motion-slow $ease-out;
@@ -940,12 +979,22 @@ watch(avgScore, (v) => {
   font-family: $font-mono;
   font-size: 19rpx;
   font-weight: 700;
-  color: #C8C8C8;
+  /* v35.8：五个刻度字母各按等级色上色（原来是一律 #C8C8C8 —— 板外私色，
+     且五级同色读不出"这是一把等级尺"）。
+     未激活压到 0.42：远看是一排淡彩刻度，近看才认得出 S 金 / A 朱 / B 青 / C 赭 / D 灰。 */
+  opacity: 0.42;
   line-height: 1;
-  transition: color $motion-base $ease-out, font-size $motion-base $ease-out;
+  transition: color $motion-base $ease-out, opacity $motion-base $ease-out,
+    font-size $motion-base $ease-out;
 }
+.hero-meter-letter:nth-child(1) { color: $grade-d; }
+.hero-meter-letter:nth-child(2) { color: $grade-c; }
+.hero-meter-letter:nth-child(3) { color: $grade-b; }
+.hero-meter-letter:nth-child(4) { color: $grade-a; }
+.hero-meter-letter:nth-child(5) { color: $grade-s; }
+/* 当前段位：满饱和 + 放大 —— 尺子上唯一"亮着"的那个刻度 */
 .hero-meter-letter.active {
-  color: $ink;
+  opacity: 1;
   font-size: 23rpx;
 }
 .hero-tip {
@@ -1021,13 +1070,18 @@ watch(avgScore, (v) => {
 .tile-ink {
   background: $ink-gradient;
   border-color: transparent;
-  box-shadow: $ink-edge;
+  /* v35.6 鎏金：与首页 hero / 报告 score-hero 同一道 2rpx 暖金内边，三块墨卡才算同一套材质 */
+  box-shadow: $ink-edge, inset 0 0 0 2rpx rgba(217, 180, 90, 0.10);
 }
 .tile-flame {
   width: 44rpx;
   height: 44rpx;
   border-radius: $radius-sm;
-  background: rgba(255, 255, 255, 0.08);
+  /* v35.6：连续天数的图标底座改金箔 —— 火苗本来就是暖色，
+     用白色底座等于把"火"画成了"电"。这里也是全站金色语义最正的一处。 */
+  background-color: rgba(217, 180, 90, 0.14);
+  @include gold-foil;
+  box-shadow: inset 0 0 0 1rpx rgba(217, 180, 90, 0.26);
   display: flex;
   align-items: center;
   justify-content: center;
