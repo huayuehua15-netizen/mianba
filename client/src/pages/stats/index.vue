@@ -1049,11 +1049,22 @@ watch(avgScore, (v) => {
 .bento {
   display: flex;
   flex-wrap: wrap;
-  gap: 16rpx;
+  /* gap 取名义间距的一半（名义 16rpx），另一半由 space-between 补到中间：
+     两块 = 100% − 16rpx，加 gap 8rpx 后仍余 8rpx 安全量，
+     space-between 把这 8rpx 分到中缝 → 视觉中缝仍是 16rpx，左右两列贴齐容器边。
+     这样既不踩 calc(50%-8rpx)+gap16rpx 恰好 100% 的临界线（部分安卓 WebView /
+     Skyline 下 rpx 取整会让第二格被 flex-wrap 挤到下一行、四宫格塌成一列），
+     也不改变原有版面节奏。 */
+  gap: 8rpx;
+  justify-content: space-between;
   margin-bottom: 44rpx;
 }
+/* 2×2 的稳定性：flex-basis 与 width 双写，兼容不同引擎取哪个；
+   min-width:0 防内容（长数字）把格子撑破。 */
 .tile {
+  flex: 0 0 calc(50% - 8rpx);
   width: calc(50% - 8rpx);
+  min-width: 0;
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
@@ -1063,7 +1074,9 @@ watch(avgScore, (v) => {
   border-radius: $radius-lg;
   min-height: 172rpx;
 }
-.tile-span { width: 100%; min-height: 0; }
+/* 跨栏瓦片（雷达/趋势/日历）必须覆盖上面的 flex-basis，
+   否则 flex 容器里 width:100% 会被 flex-basis 拉回半宽。 */
+.tile-span { flex: 0 0 100%; width: 100%; min-height: 0; }
 .tile-label {
   @include mono-label;
   margin-bottom: 16rpx;
