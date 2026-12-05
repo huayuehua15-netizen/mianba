@@ -18,7 +18,7 @@
       <image class="lg-mascot" src="/static/ip_mianba_smile.png" mode="aspectFit" />
       <text class="lg-title">登录后即可开始练习</text>
       <text class="lg-sub">快速练习需要登录才能出题与保存点评记录</text>
-      <view class="lg-btn" hover-class="hover-press" @click="onLogin">微信一键登录</view>
+      <view class="lg-btn" hover-class="hover-press" @click="onLogin">{{ LOGIN_ACTION }}</view>
     </view>
 
     <template v-else>
@@ -186,6 +186,8 @@ import { quickAnswer, getPracticeQuestion } from '@/api/interview'
 import { useUserStore } from '@/store/modules/user'
 import { gradeForScore } from '@/utils/grades'
 import LoginModal from '@/components/login-modal/login-modal.vue'
+/* 登录按钮文案：全站唯一事实源（微信端「微信一键登录」/ App 端「一键登录」） */
+import { LOGIN_ACTION } from '@/utils/login-copy'
 
 const userStore = useUserStore()
 

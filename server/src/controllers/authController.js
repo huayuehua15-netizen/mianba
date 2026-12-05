@@ -3,6 +3,7 @@ const jwt = require('jsonwebtoken')
 const config = require('../config')
 const User = require('../models/User')
 const { success, error } = require('../utils/response')
+const { isValidDeviceId, deviceIdToOpenid } = require('../utils/deviceIdentity')
 const logger = require('../utils/logger')
 
 /**
@@ -141,3 +142,83 @@ exports.logout = async (req, res, next) => {
     next(err)
   }
 }
+
+/**
+ * App 端设备登录（匿名账号）
+ * =====================================================================
+ * 为什么需要这个接口：上面的 login() 依赖 wx.login() 拿到的 code，
+ * 再由服务端调微信 jscode2session 换 openid。App 端没有 wx.login()，
+ * 整条链路不存在，只能另开一条。
+ *
+ * 为什么**不改** login() 而是新开路由：
+ *   login() 是小程序线上唯一登录路径，checkout 后 170 个产物的逐字节
+ *   回归比对就是围着它做的。在它内部加 if 分支，等于把一个已验证的路径
+ *   重新变成未验证的路径；新开一个路由则让小程序侧保持**零字节变化**。
+ *
+ * 身份构造：见 utils/deviceIdentity.js —— 设备号经 HMAC 单向散列后
+ * 加 `device:` 前缀当作 openid，不落明文、与微信 openid 不撞号、
+ * User 模型零迁移。
+ *
+ * 安全边界（务必理解，不要误以为它和微信登录等强度）：
+ *   · 设备号是前端上报的，**本质上是一个「知道就等于拥有」的凭据**。
+ *     谁拿到这个串就能登录该账号 —— 与「密码」同级，只是用户无需记忆。
+ *   · 因此它只用于 App 端的匿名试用账号，承载的是面试练习数据，
+ *     不接支付、不接实名。将来若要接付费，必须在此之上叠加真正的
+ *     账号绑定（手机号 / 邮箱 / Google 账号），不能直接沿用设备号。
+ *   · 接口按 IP 限流（见 routes/auth.js），防止批量刷号把 User 表灌满。
+ */
+exports.deviceLogin = async (req, res, next) => {
+  try {
+    const { device_id: deviceId } = req.body || {}
+
+    if (!isValidDeviceId(deviceId)) {
+      return res.status(400).json(error(400, '设备标识无效'))
+    }
+
+    const openid = deviceIdToOpenid(deviceId)
+
+    /* 与微信登录同一套原子 upsert：并发首次登录（同一台设备冷启动时
+       两个请求同时到达）不能因 openid 唯一索引撞 E11000 而失败。
+       语义与 authController.login 的 upsert 完全一致，只是 openid 来源不同。 */
+    const raw = await User.findOneAndUpdate(
+      { openid },
+      {
+        $set: { last_login_at: Date.now() },
+        $setOnInsert: { openid }
+      },
+      { new: true, upsert: true, includeResultMetadata: true, setDefaultsOnInsert: true }
+    )
+    const user = raw.value
+    // mongoose 8 用 includeResultMetadata 拿驱动层 ModifyResult；
+    // lastErrorObject.upserted 精确表示「本次是否新建」（并发下只有一个请求为 true）
+    const isNewUser = !!(raw.lastErrorObject && raw.lastErrorObject.upserted)
+
+    // 签发 JWT：载荷结构与微信登录完全相同（userId + openid + tv），
+    // 这样 middleware/auth.js 不需要任何改动就能校验 App 端 token。
+    const token = jwt.sign(
+      { userId: user._id, openid, tv: user.tokenVersion || 0 },
+      config.jwt.secret,
+      { expiresIn: config.jwt.expiresIn }
+    )
+
+    logger.info(`App 设备登录成功: userId=${user._id}, isNew=${isNewUser}`)
+
+    /* 不回 wx_identity：那个字段的语义是「这是真实微信登录」的可验证证据，
+       App 端没有微信身份，硬塞一个会让用户误以为走了微信授权。
+       前端据 auth_mode 区分展示，不要用 wx_identity 是否存在来判断登录方式。 */
+    res.json(success({
+      token,
+      user: {
+        id: user._id,
+        nickname: user.nickname,
+        avatar_url: user.avatar_url
+      },
+      is_new_user: isNewUser,
+      auth_mode: 'device'
+    }))
+  } catch (err) {
+    logger.error('App 设备登录异常', { message: err.message })
+    next(err)
+  }
+}
+

@@ -81,9 +81,17 @@
         </view>
       </view>
 
-      <!-- 页脚：发丝线之上的一段版权小字，册子的版权页 -->
+      <!-- 页脚：发丝线之上的一段版权小字，册子的版权页。
+           ⚠️ 「微信小程序开发大赛作品」只在小程序端显示：它是这个产品的出身，
+           在微信端是一句真实且有意义的说明；但在 Play 商店的 App 里，用户不知道
+           那是什么比赛，读起来像“这是个小程序，可能不该在这儿”。App 端只留版权。 -->
       <view class="footer-info">
+        <!-- #ifdef MP-WEIXIN -->
         <text class="footer-text">@2026 我的面试小屋 · 微信小程序开发大赛作品</text>
+        <!-- #endif -->
+        <!-- #ifndef MP-WEIXIN -->
+        <text class="footer-text">@2026 我的面试小屋</text>
+        <!-- #endif -->
         <text class="footer-text">本应用为 AI 学习辅助工具</text>
       </view>
     </view>

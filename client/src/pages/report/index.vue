@@ -257,7 +257,13 @@
       <view class="footer">
         <view class="btn-secondary" hover-class="hover-press" @click="goToHistory">查看历史</view>
         <view class="btn-primary" hover-class="hover-press" @click="practiceAgain">再练一次</view>
+        <!-- #ifdef MP-WEIXIN -->
+        <!-- ⚠️ 这个按钮必须和下面的弹层一起被 #ifdef 包住。原先只包了弹层，
+             App 端会留下一个「点得动、点完什么都没发生」的死按钮 —— 比没有更糟。
+             海报依赖小程序 Canvas 2D（类型节点 + canvasToTempFilePath 的 canvas 入参），
+             App 端没有等价实现，故整块入口在 App 端不出现。 -->
         <view class="btn-secondary share-poster-btn" hover-class="hover-press" @click="showPoster = true">分享成绩海报</view>
+        <!-- #endif -->
       </view>
 
       <!-- 分享海报弹出层（仅微信小程序端可用，Canvas 2D 绘制）

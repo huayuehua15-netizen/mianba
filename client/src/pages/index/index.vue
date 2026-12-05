@@ -291,7 +291,7 @@
     <!-- 未登录：给明确的登录入口（与统计/历史/快速练习页同语言） -->
     <view v-else-if="needLogin" class="login-guide">
       <text class="login-guide-tip">登录后查看你的面试记录与评分报告</text>
-      <view class="btn-retry" hover-class="hover-press" @click="onLogin">微信一键登录</view>
+      <view class="btn-retry" hover-class="hover-press" @click="onLogin">{{ LOGIN_ACTION }}</view>
     </view>
     <empty-state v-else-if="!loading && recentInterviews.length === 0" text="还没有面试记录，来一场真实的模拟面试吧" />
 
@@ -324,6 +324,8 @@ import { ICONS } from '@/utils/svg-icons'
 import { go, tab, NAV } from '@/utils/nav'
 import { useCountUp } from '@/composables/useCountUp'
 import LoginModal from '@/components/login-modal/login-modal.vue'
+/* 登录按钮文案：全站唯一事实源（微信端「微信一键登录」/ App 端「一键登录」） */
+import { LOGIN_ACTION } from '@/utils/login-copy'
 
 /* 本页是否前台：tabBar 页切走后仍挂在内存里，仪式宿主需要它来避免后台偷偷播完
    （详见 medal-ceremony-host 的 visible 注释）。 */

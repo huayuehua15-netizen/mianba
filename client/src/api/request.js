@@ -287,7 +287,85 @@ const streamRequest = (options) => {
   })
   // #endif
   // #ifndef MP-WEIXIN
-  // H5 等平台：fetch + ReadableStream
+  /* 非微信端（App / H5）：先能力探测，再选通路
+     =============================================================
+     这一段同时服务两个平台，但两者能用的东西完全不同，所以用**运行期探测**
+     而不是再拆一层条件编译 —— 多平台条件编译（#ifndef A || B）的语义容易写错，
+     一旦写错就是整段分支静默消失，接入方拿到 undefined 当成功，正是本项目
+     AGENTS.md 记过的「界面完全看不出异常」那类故障。
+
+     各平台的事实（均已查证，勿凭印象改）：
+       · H5：有原生 fetch + ReadableStream，能真正逐块读，保留打字机效果。
+       · App（app-service.js 跑在 JSCore / V8，不是 WebView）：**没有 fetch**，
+         调用即抛 `fetch is not defined`。只能退回 uni.request 整包取回。
+       · App 的 enableChunked + onChunkReceived：官方参数表标注仅「微信小程序」，
+         App 端不生效，所以不能照抄上面那段。
+       · plus.net.XMLHttpRequest：Android WebView 网络层会缓冲整个响应体，
+         readyState=3 时 responseText 恒为空，数据在 readyState=4 一次性到达，
+         拿不到真正增量 —— 用它也换不来流式。
+
+     所以：有 fetch 就走流式；没有就走「整包一次送达」。
+     这不是偷偷降级，是明确的功能对等：store/modules/interview.js 的 parseSSE
+     是按 `\n\n` 切帧的纯文本累加器，整包喂进去同样能解析出全部帧，
+     状态机 / 追问 / 轮次评分挂载全部照常，只是少了逐字动画。
+
+     ⚠️ 严禁为了「看起来像流式」而人为把整包切成多段：帧会被切断导致
+        JSON.parse 失败，complete 事件被丢弃，面试会静默卡在「思考中」。 */
+  if (typeof fetch !== 'function') {
+    return new Promise((resolve, reject) => {
+      let settled = false
+      const token = uni.getStorageSync('token')
+      uni.request({
+        url: BASE_URL + options.url,
+        method: options.method || 'POST',
+        data: options.data || {},
+        timeout: options.timeout || STREAM_TIMEOUT,
+        header: {
+          'Content-Type': 'application/json',
+          'Authorization': token ? `Bearer ${token}` : '',
+          'Accept': 'text/event-stream'
+        },
+        // SSE 是 text/event-stream，绝不能让框架先按 json 解析一遍
+        dataType: 'text',
+        responseType: 'text',
+        success: (res) => {
+          if (settled) return
+          settled = true
+          if (res.statusCode !== 200) {
+            if (res.statusCode === 401) {
+              clearAuth()
+              const loggedOut = (() => { try { return uni.getStorageSync('mianba_logged_out') === '1' } catch (e) { return false } })()
+              reject(Object.assign({}, res.data, { statusCode: 401, authRequired: true, message: loggedOut ? '请先登录' : '登录已过期，请重试' }))
+              return
+            }
+            // 与另两端同口径：尽量透传服务端 message（如 422 + 1002「内容包含违规信息」）
+            let serverData = null
+            try {
+              if (typeof res.data === 'string') serverData = JSON.parse(res.data)
+              else if (res.data && typeof res.data === 'object') serverData = res.data
+            } catch (e) { serverData = null }
+            const msg = (serverData && serverData.message)
+              ? serverData.message
+              : (res.statusCode >= 500 ? '服务暂时不可用，请稍后重试' : '请求失败，请重试')
+            if (!options.silent) uni.showToast({ title: msg, icon: 'none' })
+            reject(Object.assign({}, serverData || {}, { statusCode: res.statusCode, message: msg }))
+            return
+          }
+          // 整包一次性喂给累加器：parseSSE 会切出所有已完成帧
+          const text = typeof res.data === 'string' ? res.data : (res.data == null ? '' : String(res.data))
+          if (options.onChunk && text) options.onChunk(text)
+          resolve(res)
+        },
+        fail: (err) => {
+          if (settled) return
+          settled = true
+          reject(err)
+        }
+      })
+    })
+  }
+
+  // 以下为 H5 等有原生 fetch 的平台：fetch + ReadableStream 真流式
   // 关键：fetch 失败（断网/DNS/超时）、HTTP 非 200、reader.read() 抛错时都必须 reject，
   // 否则 .catch 不会被触发，调用方会拿到 undefined 以为是成功，面试流式 SSE 静默卡死
   const controller = typeof AbortController !== 'undefined' ? new AbortController() : null

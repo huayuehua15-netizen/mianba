@@ -296,9 +296,9 @@
       <view class="gate-card">
         <text class="gate-kicker">SIGN IN FIRST</text>
         <text class="gate-title">登录后配置你的模拟面试</text>
-        <text class="gate-body">用微信身份创建账号，只使用 openid 作为身份标识；不会获取你的昵称、头像和手机号。面试记录与评分报告都保存在这个账号下。</text>
+        <text class="gate-body">{{ LOGIN_GATE_BODY }}</text>
         <view class="gate-btn" hover-class="hover-press" @click="onLoginTap">
-          <text class="gate-btn-text">微信一键登录</text>
+          <text class="gate-btn-text">{{ LOGIN_ACTION }}</text>
         </view>
         <text class="gate-foot">免费使用 · 每天 10 场</text>
         <text class="gate-link" hover-class="hover-press" @click="openPrivacy">隐私政策</text>
@@ -333,6 +333,8 @@ import LoadingOverlay from '@/components/loading-overlay/loading-overlay.vue'
 // 显式引入：模板直接用了 <morph-icon>，原先靠全局 usingComponents 兜底。
 // 全局注册块已删除，补 import 后行为不变。
 import MorphIcon from '@/components/morph-icon/morph-icon.vue'
+/* 登录闸门文案：全站唯一事实源（微信端讲 openid，App 端讲本机随机标识） */
+import { LOGIN_GATE_BODY, LOGIN_ACTION } from '@/utils/login-copy'
 
 const interviewStore = useInterviewStore()
 /* 用户 store 提到 setup 顶层：模板要用它显示「登录后开始」的按钮文案，

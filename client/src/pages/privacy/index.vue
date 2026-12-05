@@ -61,13 +61,13 @@
            凹槽底方卡（$paper-sunken），是全篇唯一有底色的一段 —— 它是一次行动，不是条款。 -->
       <view class="contact-card">
         <text class="contact-title">还有疑问？</text>
-        <text class="contact-desc">在「帮助与反馈」页可以直接联系微信客服，工作日 9:00 - 21:00。</text>
+        <text class="contact-desc">{{ PLATFORM_CONTACT_TEXT }}</text>
         <view class="contact-btn" hover-class="hover-press" @click="goHelp">
           <text class="contact-btn-text">前往帮助与反馈</text>
         </view>
       </view>
 
-      <text class="doc-footnote">本政策适用于「我的面试小屋」微信小程序。继续使用即表示你已阅读并理解上述内容。</text>
+      <text class="doc-footnote">{{ PLATFORM_FOOTNOTE }}</text>
       <view class="page-safe-bottom"></view>
     </view>
   </view>
@@ -81,14 +81,50 @@ import { ICONS } from '@/utils/svg-icons'
    不取 new Date() —— 那样每次打开都显示"今天更新"，等于没有信息量。 */
 const updatedAt = '2026 年 9 月 19 日'
 
+/* ===== 平台相关口径（本页所有会在 App 端变成假话的表述都集中在这里）=====
+ * 为什么必须分流：小程序走微信 code2Session 拿 openid，App 走「本机随机标识 + 后端
+ *   HMAC」。同一份隐私政策搬到 Play 上，若还写着「通过微信开放能力获取 openid」
+ *   「不存储你的微信密码」，就是在申报一个并不存在的处理活动 —— Play 的数据安全
+ *   表单要求与实际行为逐项一致，这类表述属于虚假陈述。
+ *
+ * 为什么整块写在 script 里而不是模板里分两段：文案在 sections 数组里，模板不参与
+ *   拼接，两段各套一层 #ifdef 会把 sections 拆成碎片、改一次要同步三处。
+ * 变量名一律 PLATFORM_ 前缀，避免与文件里既有的 updatedAt / sections 混看。
+ *
+ * ⚠️ 每个变量都必须写成**两组完整声明**（`export let` 各一份），
+ *   不要写「先赋默认值、再在 #ifdef 里覆盖」。后者在小程序产物里会残留
+ *   两句赋值，默认值那句不会被 rollup 删掉（它看见的是「可能被读取的变量
+ *   被重新赋值」，属副作用）。实测残留过「本机身份标识」一句，
+ *   白占体积且让产物里混着两套口径。 */
+// #ifdef MP-WEIXIN
+let PLATFORM_PRODUCT = '本小程序'
+let PLATFORM_IDENTITY_ITEM =
+  '微信授权信息：登录时通过微信开放能力获取你的 openid（用于识别账号）。若你授权，还会获取昵称与头像。'
+let PLATFORM_IDENTITY_SERVICE = '微信开放平台：用于微信登录与账号识别（openid）。'
+let PLATFORM_PASSWORD_LINE = '我们不存储你的微信密码——小程序也无法获取它。'
+let PLATFORM_CONTACT_TEXT = '在「帮助与反馈」页可以直接联系微信客服，工作日 9:00 - 21:00。'
+let PLATFORM_FOOTNOTE = '本政策适用于「我的面试小屋」微信小程序。继续使用即表示你已阅读并理解上述内容。'
+let PLATFORM_HELP_NOTE = '如果你对本政策有任何疑问，或希望行使上述权利而操作上遇到困难，可以通过「帮助与反馈」页的微信客服入口联系我们。'
+// #endif
+// #ifndef MP-WEIXIN
+let PLATFORM_PRODUCT = '本应用'
+let PLATFORM_IDENTITY_ITEM =
+  '本机身份标识：登录时由本机随机生成一段标识符（不含设备型号、序列号、IMEI、Android ID、通讯录等信息），经服务端单向映射后用于识别账号。我们无法据此反查你的其他应用或真实身份，但同一标识对应的记录会一直归到同一账号下。'
+let PLATFORM_IDENTITY_SERVICE = '本机身份校验：用于登录与账号识别（不涉及任何第三方平台账号）。'
+let PLATFORM_PASSWORD_LINE = '我们不收集任何第三方账号密码，应用也不会向你索要密码。'
+let PLATFORM_CONTACT_TEXT = '在「帮助与反馈」页提交反馈，我们会尽快回复。'
+let PLATFORM_FOOTNOTE = '本政策适用于「我的面试小屋」应用。继续使用即表示你已阅读并理解上述内容。'
+let PLATFORM_HELP_NOTE = '如果你对本政策有任何疑问，或希望行使上述权利而操作上遇到困难，可以通过「帮助与反馈」页提交反馈联系我们。'
+// #endif
+
 const sections = [
   {
     title: '我们收集哪些信息',
     paras: [
-      '我们遵循「最少必要」原则，只收集运行本小程序所必需的信息：'
+      `我们遵循「最少必要」原则，只收集运行${PLATFORM_PRODUCT}所必需的信息：`
     ],
     items: [
-      '微信授权信息：登录时通过微信开放能力获取你的 openid（用于识别账号）。若你授权，还会获取昵称与头像。',
+      PLATFORM_IDENTITY_ITEM,
       '你主动填写的内容：昵称、头像、个人简介、教育阶段、目标岗位，以及自定义题目。',
       '面试练习数据：面试记录、你的回答文本、AI 评分与点评报告。',
       '语音数据（仅在开启语音功能时）：录音会经安全通道上传至服务端转写为文字，用于生成面试对话与评分，音频文件转写完成后不长期保存。未开启语音功能时不采集。',
@@ -113,7 +149,7 @@ const sections = [
     paras: [
       '你的数据存储在我们的服务器上，传输过程使用 HTTPS 加密，登录凭证采用带有效期的令牌（token），过期或退出登录后即失效。',
       '接口层对提交内容做类型与长度校验，防止被滥用为文件托管或注入通道。',
-      '我们不存储你的微信密码——小程序也无法获取它。'
+      PLATFORM_PASSWORD_LINE
     ]
   },
   {
@@ -122,7 +158,7 @@ const sections = [
       '我们不会向任何第三方出售、出租或交换你的个人信息。仅在以下必要情形下会与服务提供方产生数据交互：'
     ],
     items: [
-      '微信开放平台：用于微信登录与账号识别（openid）。',
+      PLATFORM_IDENTITY_SERVICE,
       '云服务商（阿里云）：承载服务器、数据库，以及语音转写与语音合成服务，仅处理为提供服务所必需的数据。',
       'AI 模型服务：你的回答文本会被发送至模型服务以生成评分与点评，仅用于本次生成，不用于训练。'
     ]
@@ -149,13 +185,13 @@ const sections = [
   {
     title: '政策的变更',
     paras: [
-      '当产品功能或法规要求发生变化时，我们可能更新本政策，并在此页面标注新的更新时间。若涉及对你权利的实质性影响，我们会在小程序内以显著方式提示。'
+      `当产品功能或法规要求发生变化时，我们可能更新本政策，并在此页面标注新的更新时间。若涉及对你权利的实质性影响，我们会在${PLATFORM_PRODUCT}内以显著方式提示。`
     ]
   },
   {
     title: '联系我们',
     paras: [
-      '如果你对本政策有任何疑问，或希望行使上述权利而操作上遇到困难，可以通过「帮助与反馈」页的微信客服入口联系我们。'
+      PLATFORM_HELP_NOTE
     ]
   }
 ]

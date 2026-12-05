@@ -62,17 +62,17 @@
       <view class="lg-note">
         <view class="lg-note-wx">
           <view class="lg-note-bubble"><view class="lg-note-dot"></view></view>
-          <text class="lg-note-wx-text">微信授权登录</text>
+          <text class="lg-note-wx-text">{{ LOGIN_CHANNEL }}</text>
           <!-- 指纹是"真实微信登录"的证据：openid 由微信服务端签发，前端无法伪造。
                有指纹时显示指纹，首次登录显示"安全验证"。
                ⚠️ 两种文案必须用**不同的类**：指纹是英文+数字，适合 mono 等宽
                （读起来像凭证、字符宽度不跳）；中文若也套 mono，会落到等宽字体的
                中文字形映射上，笔画发虚、字重偏细 —— 实测"安全验证"四字明显发飘。 -->
           <text class="lg-note-fp" v-if="wxFingerprint">{{ wxFingerprint }}</text>
-          <text class="lg-note-badge" v-else>安全验证</text>
+          <text class="lg-note-badge" v-else>{{ LOGIN_VERIFY_HINT }}</text>
         </view>
         <view class="lg-note-rule"></view>
-        <text class="lg-note-text">仅使用微信身份标识创建账号，用于保存面试记录与评分报告。不会获取昵称、头像、手机号。</text>
+        <text class="lg-note-text">{{ LOGIN_NOTE }}</text>
       </view>
 
       <!-- ③ 操作区 -->
@@ -101,7 +101,7 @@
         @click="onConfirm"
       >
         <view class="lg-btn-fill" :class="{ 'lg-btn-fill-on': agreed && !loading }"></view>
-        <text class="lg-btn-text">{{ loading ? '正在登录…' : '微信一键登录' }}</text>
+        <text class="lg-btn-text">{{ loading ? '正在登录…' : LOGIN_ACTION }}</text>
       </view>
       <view class="lg-btn lg-btn-ghost" hover-class="hover-press" @click="onCancel">
         <text class="lg-btn-ghost-text">暂不登录</text>
@@ -113,6 +113,13 @@
 <script setup>
 import { ref, watch, onUnmounted } from 'vue'
 import { go, NAV } from '@/utils/nav'
+/* 登录渠道文案：全站唯一事实源在 `@/utils/login-copy`（6 个登录入口共用一份），
+   这里只引用。为什么不能沿用微信端那句「仅使用微信身份标识创建账号」——
+   App 端没有微信 openid 可用，走的是本机随机标识 + 后端 HMAC 映射成
+   `device:<32hex>`，那句话在 App 上是假的；Play 的数据安全表单也要如实申报。
+   ⚠️ App 端文案刻意不写「匿名」：它绑着本机存储、卸载重装就取不回来，
+   说「匿名」会让用户以为是可丢弃的临时号。 */
+import { LOGIN_CHANNEL, LOGIN_VERIFY_HINT, LOGIN_ACTION, LOGIN_NOTE } from '@/utils/login-copy'
 
 const props = defineProps({
   visible: { type: Boolean, default: false },

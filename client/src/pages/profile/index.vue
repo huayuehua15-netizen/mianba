@@ -48,7 +48,7 @@
         </view>
 
         <view class="hero-id-text">
-          <text class="hero-name">{{ userStore.isLoggedIn ? (userStore.userInfo?.nickname || '微信用户') : '点击头像登录' }}</text>
+          <text class="hero-name">{{ userStore.isLoggedIn ? (userStore.userInfo?.nickname || DEFAULT_NICKNAME) : '点击头像登录' }}</text>
           <text class="hero-sub" v-if="userStore.isLoggedIn">{{ heroSubline }}</text>
         </view>
 
@@ -275,6 +275,8 @@ import ConfirmSheet from '@/components/confirm-sheet/confirm-sheet.vue'
 import { ICONS } from '@/utils/svg-icons'
 import { MEDAL_DEFS, buildMedals } from '@/utils/medals'
 import LoginModal from '@/components/login-modal/login-modal.vue'
+/* 默认昵称：全站唯一事实源（微信端「微信用户」/ App 端「本机用户」） */
+import { DEFAULT_NICKNAME } from '@/utils/login-copy'
 import MedalCeremonyHost from '@/components/medal-ceremony-host/medal-ceremony-host.vue'
 import MedalDetail from '@/components/medal-detail/medal-detail.vue'
 

@@ -311,6 +311,8 @@ import { useUserStore } from '@/store/modules/user'
 import { clearMyData, deleteAccount } from '@/api/user'
 import ConfirmSheet from '@/components/confirm-sheet/confirm-sheet.vue'
 import { ICONS } from '@/utils/svg-icons'
+/* 登录方式文案：全站唯一事实源（微信端讲 openid，App 端讲本机随机标识） */
+import { describeLoginWay } from '@/utils/login-copy'
 
 const userStore = useUserStore()
 const version = '1.0.0'
@@ -331,10 +333,9 @@ const fontOptions = [
   { value: 'large', label: '大' }
 ]
 
-const loginWay = computed(() => {
-  if (userStore.userInfo?.nickname) return '微信授权登录'
-  return '微信一键登录（免注册）'
-})
+/* 登录方式：文案按平台分流（微信端「微信授权登录/一键登录（免注册）」、
+   App 端「本机身份登录」）。口径集中在 @/utils/login-copy，别再往这里写死。 */
+const loginWay = computed(() => describeLoginWay(!!userStore.userInfo?.nickname))
 
 const STORAGE_KEYS = {
   voice: 'voiceBroadcast',
@@ -536,7 +537,37 @@ const checkUpdate = () => {
   um.onUpdateFailed(() => finish('新版本下载失败，请稍后再试'))
   // #endif
 
-  // #ifndef MP-WEIXIN
+  // #ifdef APP-PLUS
+  /* App 端没有微信那套 getUpdateManager：安卓包的更新由应用商店（Google Play）
+   * 统一分发，应用内既查不到渠道包版本，也没有「下载完等冷启动生效」的机制。
+   *
+   * 这里原来走的是 #ifndef MP-WEIXIN 兜底分支——一次 600ms 的 setTimeout 假装查过，
+   * 恒提示「当前已是最新版本」。用户以为真查了，实际什么都没发生，属于谎报。
+   * 改成如实告知更新途径 + 一键跳商店，让用户自己能去看。
+   *
+   * 为什么不在应用内做「检查更新接口」：那要自建版本号下发 + 强制跳转安装，
+   * 而 Play 政策要求通过 Play 分发更新（自行下载 APK 安装会被判违规），
+   * 所以应用内只做「引导去商店」，不做下载安装。 */
+  done()
+  uni.showModal({
+    title: '版本更新',
+    content: `当前版本 ${version}。应用更新由应用商店统一推送，是否前往商店查看新版本？`,
+    confirmText: '前往商店',
+    success: (r) => {
+      if (!r.confirm) return
+      const pkg = 'com.mianba.interview'
+      const openStore = () => plus.runtime.openURL('https://play.google.com/store/apps/details?id=' + pkg)
+      // 先试 market:// 协议直接唤起商店 App（未安装商店会走 errorCB 回落浏览器）
+      if (plus.os.name === 'Android') {
+        plus.runtime.openURL('market://details?id=' + pkg, openStore)
+      } else {
+        openStore()
+      }
+    }
+  })
+  // #endif
+
+  // #ifdef H5
   setTimeout(() => done('当前已是最新版本'), 600)
   // #endif
 }

@@ -37,8 +37,17 @@
       </view>
 
       <!-- 快捷联系：两个入口，通栏发丝线分隔（不用卡片包裹）。
-           图标用墨色线性（不再垫黑方块）—— 与设置页的目录行同一语言。 -->
+           图标用墨色线性（不再垫黑方块）—— 与设置页的目录行同一语言。
+
+           ⚠️ 平台差异（为什么这里要分两段）：
+             · 微信端两个 button 靠 open-type="contact" / "feedback" 唤起微信原生
+               客服会话与反馈问卷页，这是微信独有的开放能力。
+             · App 端没有 open-type，button 会退化成「看起来能点、点了没反应」的
+               死按钮 —— 比没有入口更糟。App 端的联系渠道是 Google Play 应用页面
+               上的「开发者联系方式」，故改成一条可复制的提示。
+           两段各用独立 #ifdef，小程序产物逐字不变（已用 check-mp-regression 验证）。 -->
       <view class="quick-actions">
+        <!-- #ifdef MP-WEIXIN -->
         <button class="qa-item" open-type="contact" hover-class="hover-press">
           <view class="qa-icon"><image class="qa-icon-img" :src="ICONS['help-circle']" mode="aspectFit" /></view>
           <view class="qa-info">
@@ -55,6 +64,25 @@
           </view>
           <image class="qa-arrow" :src="ICONS['chevron-right-ash']" mode="aspectFit" />
         </button>
+        <!-- #endif -->
+        <!-- #ifndef MP-WEIXIN -->
+        <button class="qa-item" hover-class="hover-press" @click="showContactWay">
+          <view class="qa-icon"><image class="qa-icon-img" :src="ICONS['help-circle']" mode="aspectFit" /></view>
+          <view class="qa-info">
+            <text class="qa-title">联系开发者</text>
+            <text class="qa-desc">通过应用商店页面的开发者联系方式</text>
+          </view>
+          <image class="qa-arrow" :src="ICONS['chevron-right-ash']" mode="aspectFit" />
+        </button>
+        <button class="qa-item" hover-class="hover-press" @click="openStorePage">
+          <view class="qa-icon"><image class="qa-icon-img" :src="ICONS['edit-pen']" mode="aspectFit" /></view>
+          <view class="qa-info">
+            <text class="qa-title">给个评价</text>
+            <text class="qa-desc">在应用商店留下你的意见</text>
+          </view>
+          <image class="qa-arrow" :src="ICONS['chevron-right-ash']" mode="aspectFit" />
+        </button>
+        <!-- #endif -->
       </view>
 
       <!-- 常见问题 -->
@@ -137,6 +165,61 @@ const goBack = () => {
   if (pages.length > 1) uni.navigateBack()
   else uni.switchTab({ url: '/pages/profile/index' })
 }
+
+/* ===== App 端「联系开发者 / 给个评价」（整段只在非微信端存在）=====
+ * 为什么不是弹个表单：App 里没有能收信的后端接口，也没有微信那套客服会话。
+ *   Google Play 要求开发者在商店页面留下可用的联系方式，用户在那里能找到人；
+ *   应用内再放一个「留言框」却没有收件方，等于骗用户白写一段话。
+ * 所以这里只做两件事：告诉他去哪找、把商店页拉起来。
+ * `showContactWay` 用 modal 而不是 toast —— 这段是要被读的，toast 一闪就没了。
+ *
+ * ⚠️ 整段用 #ifndef MP-WEIXIN 包住（不是只包模板）：模板里引用这两个函数的两个按钮
+ *   也在 #ifndef 里，小程序端两处一起消失，产物里不会留下「定义了但没人调用」
+ *   的死函数，也不会把 play.google.com 打进微信包。 */
+// #ifndef MP-WEIXIN
+const PLAY_PKG = 'com.mianba.interview'
+const showContactWay = () => {
+  uni.showModal({
+    title: '联系开发者',
+    content:
+      '请在应用商店本应用页面的「开发者联系方式」一栏找到我们的邮箱，说明遇到的问题与机型和系统版本，我们会尽快回复。',
+    showCancel: false,
+    confirmText: '知道了'
+  })
+}
+const openStorePage = () => {
+  const webUrl = 'https://play.google.com/store/apps/details?id=' + PLAY_PKG
+  /* 兜底一律「复制链接」：H5 端没有 plus.*，桌面浏览器也没有 market:// 协议，
+     直接跳可能整段静默失败；复制到剪贴板至少用户能自己粘出去。 */
+  const fallback = () => {
+    uni.setClipboardData({
+      data: webUrl,
+      success: () => uni.showToast({ title: '商店链接已复制', icon: 'none' })
+    })
+  }
+  // #ifdef APP-PLUS
+  try {
+    plus.runtime.openURL('market://details?id=' + PLAY_PKG, () => {
+      try { plus.runtime.openURL(webUrl) } catch (e) { fallback() }
+    })
+  } catch (e) {
+    fallback()
+  }
+  // #endif
+  /* ⚠️ 这里必须是 #ifdef H5，不能写 #ifndef APP-PLUS —— 后者在微信小程序构建时
+     同样成立，`window.open` 会被打进小程序产物，而且这函数在小程序里根本不该存在。
+     只用「等于 H5」把范围钉死。 */
+  // #ifdef H5
+  let opened = false
+  try {
+    opened = !!window.open(webUrl, '_blank')
+  } catch (e) {
+    opened = false
+  }
+  if (!opened) fallback()
+  // #endif
+}
+// #endif
 
 const navMetrics = ref({ statusBar: 44, capsuleGap: 96 })
 const initNavMetrics = () => {

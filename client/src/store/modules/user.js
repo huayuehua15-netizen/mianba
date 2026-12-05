@@ -1,9 +1,48 @@
 import { defineStore } from 'pinia'
 import { login as apiLogin, getUserStats, updateProfile } from '@/api/user'
+// #ifdef APP-PLUS
+// 只在 App 端引入：api/user.js 里的 deviceLogin 同样被 #ifdef APP-PLUS 包住，
+// 小程序构建时两边一起消失，不会出现「is not exported by」的打包错误。
+import { deviceLogin as apiDeviceLogin } from '@/api/user'
+// #endif
 import { useMedalStore } from '@/store/modules/medal'
 
 // 并发去重：多个页面同时触发登录时，共享同一次请求，避免重复 wx.login / 重复建号
 let loginPromise = null
+
+// 条件编译包住：小程序端不需要设备号，剥离后产物与改造前保持一致
+// #ifdef APP-PLUS
+/* App 端设备号（匿名账号的身份锚点）
+ * ------------------------------------------------------------------
+ * 为什么需要：App 端没有 wx.login()，拿不到微信 code，服务端也就换不到
+ * openid —— 微信登录链路在 App 上根本不存在。App 端改用「设备号」作为
+ * 身份锚点，由服务端 HMAC 后映射成 openid（见 server/src/utils/deviceIdentity.js）。
+ *
+ * 生成规则：首次登录前用 16 字节随机数生成 32 位 hex 并持久化。
+ *   · **绝不能**用 plus.device.uuid / IMEI / Android ID：那是系统级设备标识，
+ *     属于个人标识符，Google Play 的数据安全表单要求申报，且用户重置系统后
+ *     会变成一个全新的陌生账号、旧数据永久失联；
+ *   · 自生成随机串随 App 数据一起走（卸载即消失），语义上更接近「本机的登录凭据」
+ *     而不是「这台设备的指纹」，隐私面更干净。
+ *
+ * ⚠️ 它是「知道即拥有」的凭据：一旦泄漏等同于账号被接管（与密码同级）。
+ *    所以只存本地 storage，不上报给任何第三方，也不写进任何日志。 */
+const DEVICE_ID_KEY = 'mianba_device_id'
+
+const getOrCreateDeviceId = () => {
+  let id = ''
+  try { id = uni.getStorageSync(DEVICE_ID_KEY) || '' } catch (e) { id = '' }
+  if (/^[a-f0-9]{8,64}$/i.test(id)) return id
+
+  // 32 位 hex（16 字节熵）。不用 crypto.getRandomValues：App 逻辑层
+  // 跑在 JSCore/V8 里，不保证有它；而 Math.random 在这里足够 ——
+  // 这是「本机首次登录时生成一次的随机凭据」，不参与任何密码学协议。
+  let out = ''
+  for (let i = 0; i < 32; i++) out += Math.floor(Math.random() * 16).toString(16)
+  try { uni.setStorageSync(DEVICE_ID_KEY, out) } catch (e) { /* 存储失败则本次会话内有效 */ }
+  return out
+}
+// #endif
 
 // 「已退出登录」标记：设置后不再静默自动登录（微信 openid 无感重登会让「退出登录」形同虚设），
 // 直到用户显式登录（wxLogin(true)）才会清除标记重新建档
@@ -108,8 +147,21 @@ export const useUserStore = defineStore('user', {
             }
             res = await apiLogin(code)
             // #endif
-            // #ifndef MP-WEIXIN
-            // 非微信环境（H5 / 本地浏览器预览）模拟登录，便于联调 UI
+            // #ifdef APP-PLUS
+            /* App 端：没有 wx.login()，走设备号匿名登录。
+               旧实现在这里塞的是硬编码 `token: 'dev_token'` —— 那是个
+               前端自造的假 token，服务端一律 401，401 又会触发静默重登，
+               于是每次冷启动都撞一次 401 再被重登循环打回来：
+               表现就是「App 一打开就在转圈，什么都点不动」。
+               现在换成真登录：服务端校验设备号并签发真 JWT，
+               middleware/auth.js 不需要任何改动即可验签。 */
+            res = await apiDeviceLogin(getOrCreateDeviceId())
+            // #endif
+            // #ifdef H5
+            // 仅 H5 / 本地浏览器预览：模拟登录，便于联调 UI。
+            // 用精确的 #ifdef H5 而不是 #ifndef MP-WEIXIN || APP-PLUS ——
+            // 后者在部分编译器版本上语义不可靠，写错就会让这段假 token 漏到
+            // App 端（正是这次要修的病根）。H5 是唯一需要它的平台，就只写 H5。
             res = {
               token: 'dev_token',
               user: { id: '1', nickname: '开发者', avatar_url: '', is_new_user: false }

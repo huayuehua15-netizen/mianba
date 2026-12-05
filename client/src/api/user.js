@@ -1,7 +1,21 @@
 import http from './request'
 
-// 微信登录
+// 微信登录（仅小程序：uni.login 拿 code → 后端换 openid）
 export const login = (code) => http.request({ url: '/auth/login', method: 'POST', data: { code } })
+
+/* App 端匿名设备登录。
+   与 login() 是两条互不影响的路径：小程序端永远不进这个函数，
+   App 端因为没有 wx.login() 也永远进不了 login()。
+   设备号由 store/modules/user.js 生成并持久化，这里只负责透传。
+
+   条件编译包住整段：微信小程序构建时这个函数与它的 URL 常量会被彻底剥掉，
+   小程序产物保持与改造前一致。导入方（store/modules/user.js）同样用
+   #ifdef APP-PLUS 包住 import，两边必须同时存在或同时消失 ——
+   只包一边会让 Rollup 报「xxx is not exported by」。 */
+// #ifdef APP-PLUS
+export const deviceLogin = (deviceId) =>
+  http.request({ url: '/auth/device-login', method: 'POST', data: { device_id: deviceId } })
+// #endif
 
 // 获取用户统计
 export const getUserStats = () => http.request({ url: '/user/stats' })

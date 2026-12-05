@@ -466,19 +466,35 @@ const chooseAvatar = async () => {
     sourceType: ['album', 'camera'],
     success: (res) => {
       const tempPath = res.tempFilePaths[0]
-      // #ifdef MP-WEIXIN
-      // 尝试压缩后再读 base64（后端期望 base64）；压缩失败时直接读原图。
-      // 两次 readFile 都失败则把 tempPath 直接给 image 渲染（选图体验不受影响）
-      uni.compressImage({
+      /* App 端补齐（2026-12-05）：原来这里只有「微信压缩读 base64 / 其他端只写预览」两条路，
+         于是 App 上选完头像**能预览、avatarBase64Raw 却是空串**，
+         保存时 `if (avatarChanged.value && avatarBase64Raw)` 直接跳过 —— 头像被静默丢弃，
+         用户以为存上了、下次进来还是旧图。现在 App 与微信走同一条「压缩 → 读 base64」的路，
+         读文件的实现按平台分流（微信 getFileSystemManager / App plus.io），见下方 readAsBase64。
+         uni.compressImage 平台表：微信 √、App √、H5 ×，故用 #ifndef H5 包住。 */
+      // #ifndef H5
+      // 先压缩再读（后端期望 base64 data URL）；压缩失败时直接读原图。
+      // 读文件失败则明确 toast + 不标记 changed，让用户重选（宁可明确失败，不要假装成功）。
+      const compressOpts = {
         src: tempPath,
         quality: 60,
         success: (cRes) => readAsBase64(cRes.tempFilePath),
         fail: () => readAsBase64(tempPath)
-      })
+      }
+      // #ifdef APP-PLUS
+      /* App 端必须限制最长边：手机相机原图动辄 4000×3000，实测仅靠 quality:60
+         压完仍有 1MB 以上 base64，直接撞后端 750000 字符上限，用户只会看到
+         「图片过大」且没有替代路径（App 端没有微信那套系统级 compressImage 入口）。
+         compressedWidth 是 App 3.7.0+ 的参数，HBuilderX 5.26 的运行时远高于此。
+         1080px 对 96px 的头像显示尺寸足够，体积通常落在 100–200KB。 */
+      compressOpts.compressedWidth = 1080
       // #endif
-      // #ifndef MP-WEIXIN
-      avatarPreview.value = tempPath
-      avatarChanged.value = true
+      uni.compressImage(compressOpts)
+      // #endif
+      // #ifdef H5
+      /* H5 没有 compressImage（平台表 ×）。H5 不在本轮上架范围，
+         但「只做预览、不产出 base64」等于保存时静默丢图，所以同样走 readAsBase64。 */
+      readAsBase64(tempPath)
       // #endif
     },
     fail: (err) => {
@@ -501,42 +517,131 @@ const chooseAvatar = async () => {
   })
 }
 
-/* 把图片文件读成 data:image/jpeg;base64,... 存入**非响应式**的 avatarBase64Raw，
- * 同时用本地路径做预览。读失败时直接退到原路径（image 组件可直接渲染本地路径）。 */
+/* 统一的落地逻辑：体积校验 → 写入非响应式变量 → 用本地路径做预览。
+ * 三端（微信 / App / H5）都收口到这里，避免「某端忘了校验」或「某端阈值不一致」。
+ *
+ * payloadChars：base64 纯负载字符数（不含 `data:image/xxx;base64,` 前缀）。
+ *   为什么单独传而不直接用 dataUrl.length：历史阈值是按负载算的
+ *   （`fsRes.data.length > 740000`），若改成按整串算会平白缩小 23 个字符的余量，
+ *   属于无谓的行为变化。这里保留原口径。 */
+const commitAvatar = (dataUrl, previewPath, payloadChars) => {
+  /* 阈值必须与后端**严格一致**（P1 修复，2026-10-08）：
+     后端 userController.updateProfile 的判定是 `avatar.length > 750000` 直接 400。
+     而这里原来卡的是 1024*1024 = 1048576 字符，比后端宽 30 万字符 ——
+     于是 75 万~104 万之间的图会「本地通过、保存时才 400」，
+     注释里承诺的「避免到保存时才报错让用户白选一次」根本没兑现。
+     改为与后端同一个阈值（750000，含 `data:image/jpeg;base64,` 前缀），
+     留一点余量取 740000，确保本地判过的图后端一定收得下。 */
+  const len = typeof payloadChars === 'number' ? payloadChars : String(dataUrl || '').length
+  if (len > 740000) {
+    uni.showToast({ title: '图片过大，请换一张或裁剪后再试', icon: 'none' })
+    return
+  }
+  avatarBase64Raw = dataUrl
+  // 预览改用本地临时路径（filePath 即压缩后/原图路径，几十字节），
+  // 不把 740KB base64 推进 setData —— 用户随后改昵称时也不会重发它
+  avatarPreview.value = previewPath || ''
+  avatarError.value = false
+  avatarChanged.value = true
+}
+
+/* 读文件失败时绝不能把本地临时路径当 avatar_url（P1 修复，2026-10-08）：
+   `wxfile://tmp_xxx` / `http://tmp/xxx` 这类路径只有本机当前会话能访问，
+   提交给后端会被 magic bytes 校验拒掉（400：格式与内容不符），
+   而且用户直到点保存才会看到失败 —— 选图动作白做一次。
+   正确做法：提示失败 + 不标记 changed，让用户重选（宁可明确失败，不要假装成功）。 */
+const onReadAvatarFail = () => {
+  uni.showToast({ title: '读取图片失败，请重新选择', icon: 'none' })
+  avatarChanged.value = false
+}
+
+/* 把图片文件读成 data URL 存入**非响应式**的 avatarBase64Raw，同时用本地路径做预览。
+ * 三个平台分支各自的实现见下（微信 / App / H5），函数名与签名保持一致，
+ * 调用方（chooseAvatar）不需要知道平台差异。 */
+// #ifdef MP-WEIXIN
 const readAsBase64 = (filePath) => {
   uni.getFileSystemManager().readFile({
     filePath,
     encoding: 'base64',
     success: (fsRes) => {
-      /* 阈值必须与后端**严格一致**（P1 修复，2026-10-08）：
-         后端 userController.updateProfile 的判定是 `avatar.length > 750000` 直接 400
-         （且随后 slice(0, 500000) 兜底截断）。而这里原来卡的是 1024*1024 = 1048576 字符，
-         比后端宽 30 万字符 —— 于是 75 万~104 万之间的图会「本地通过、保存时才 400」，
-         注释里承诺的「避免到保存时才报错让用户白选一次」根本没兑现。
-         改为与后端同一个阈值（750000，含 `data:image/jpeg;base64,` 前缀），
-         留一点余量取 740000，确保本地判过的图后端一定收得下。 */
-      if (fsRes.data.length > 740000) {
-        uni.showToast({ title: '图片过大，请换一张或裁剪后再试', icon: 'none' })
-        return
-      }
-      avatarBase64Raw = `data:image/jpeg;base64,${fsRes.data}`
-      // 预览改用本地临时路径（filePath 即压缩后/原图路径，几十字节），
-      // 不把 740KB base64 推进 setData —— 用户随后改昵称时也不会重发它
-      avatarPreview.value = filePath || ''
-      avatarError.value = false
-      avatarChanged.value = true
+      commitAvatar(`data:image/jpeg;base64,${fsRes.data}`, filePath, fsRes.data.length)
     },
-    fail: () => {
-      /* 读文件失败时绝不能把本地临时路径当 avatar_url（P1 修复，2026-10-08）：
-         `wxfile://tmp_xxx` / `http://tmp/xxx` 这类路径只有本机当前会话能访问，
-         提交给后端会被 magic bytes 校验拒掉（400：格式与内容不符），
-         而且用户直到点保存才会看到失败 —— 选图动作白做一次。
-         正确做法：提示失败 + 不标记 changed，让用户重选（宁可明确失败，不要假装成功）。 */
-      uni.showToast({ title: '读取图片失败，请重新选择', icon: 'none' })
-      avatarChanged.value = false
-    }
+    fail: onReadAvatarFail
   })
 }
+// #endif
+
+// #ifdef APP-PLUS
+/* App 端读图片文件（2026-12-05 新增）
+ * ------------------------------------------------------------------
+ * `uni.getFileSystemManager()` 是微信小程序专有能力，App 逻辑层里不存在，
+ * 直接调会抛 "getFileSystemManager is not a function"。
+ * 走 HTML5+ 的 plus.io：resolveLocalFileSystemURL 拿 entry → entry.file() 拿 File
+ * → plus.io.FileReader.readAsDataURL 得到 `data:image/jpeg;base64,...`。
+ *
+ * ⚠️ mime 必须**原样透传**，不能像微信分支那样写死 jpeg：
+ *   后端 userController.updateProfile 的 magic bytes 校验会核对「声明的 mime」与
+ *   「实际二进制」是否一致（declaredType==='jpeg' 要求首字节 FF D8 FF）。
+ *   安卓相册里选的 PNG / WebP 若被打上 jpeg 前缀，保存时会被 400
+ *   「头像格式与内容不符」，用户又是白选一次。
+ *
+ * 回调风格捕不到异步异常，所以三处失败（解析路径 / 拿 File / 读内容）都显式失败，
+ * 否则选图卡在半路、按钮一直不可用。
+ */
+const readAsBase64 = (filePath) => {
+  const fail = () => onReadAvatarFail()
+  if (typeof plus === 'undefined' || !plus.io) { fail(); return }
+  /* 路径归一：App 端 chooseImage 的 tempFilePaths 有两种形态
+       · "_doc/uniapp_temp/xxx.jpg"       相对私有目录（直接可解析）
+       · "/storage/emulated/0/.../x.jpg"  或 "file:///storage/..." 绝对路径
+     resolveLocalFileSystemURL 对裸绝对路径不认，必须补 file:// 前缀，
+     否则会走 fail 分支、表现成「选完没反应」。 */
+  let url = String(filePath || '')
+  if (url.charAt(0) === '/' && url.slice(0, 7) !== 'file://') url = 'file://' + url
+  plus.io.resolveLocalFileSystemURL(
+    url,
+    (entry) => {
+      entry.file((file) => {
+        const reader = new plus.io.FileReader()
+        reader.onloadend = (evt) => {
+          const raw = evt && evt.target && evt.target.result
+          if (typeof raw !== 'string' || raw.indexOf('base64,') < 0) { fail(); return }
+          const comma = raw.indexOf(',')
+          commitAvatar(raw, filePath, raw.length - comma - 1)
+        }
+        reader.onerror = fail
+        try { reader.readAsDataURL(file) } catch (e) { fail() }
+      }, fail)
+    },
+    fail
+  )
+}
+// #endif
+
+// #ifdef H5
+/* H5 端读图片文件（2026-12-05 新增）
+ * H5 的 chooseImage 返回 blob: 临时地址，uni.compressImage 在 H5 不支持，
+ * 直接用 fetch 取回 blob 再交给 FileReader 转 dataURL。
+ * H5 不在本轮 Google Play 上架范围内，但同样不能「只预览不产出 base64」——
+ * 那等于保存时静默丢图。 */
+const readAsBase64 = (filePath) => {
+  if (typeof fetch !== 'function' || typeof FileReader === 'undefined') { onReadAvatarFail(); return }
+  fetch(filePath)
+    .then((r) => r.blob())
+    .then((blob) => {
+      const reader = new FileReader()
+      reader.onloadend = () => {
+        const raw = reader.result
+        if (typeof raw !== 'string' || raw.indexOf('base64,') < 0) { onReadAvatarFail(); return }
+        const comma = raw.indexOf(',')
+        commitAvatar(raw, filePath, raw.length - comma - 1)
+      }
+      reader.onerror = onReadAvatarFail
+      reader.readAsDataURL(blob)
+    })
+    .catch(onReadAvatarFail)
+}
+// #endif
 
 /* ===== 保存 ===== */
 /* 页面销毁标记（v31）：saveProfile 是一次网络往返，且成功后有 600ms 延迟返回。
@@ -621,6 +726,25 @@ onMounted(() => {
     })
   }
   // #endif
+
+  /* App 端键盘避让（2026-12-05 新增）
+   * App 逻辑层没有 wx.*，但 uni.onKeyboardHeightChange 在 App 端是官方支持的
+   * （HBuilderX 2.2.3+，offKeyboardHeightChange 3.1.0+）。已核对运行时实现：
+   * @dcloudio/uni-app-plus 在 plusGlobalEvent 上监听 'KeyboardHeightChange'
+   * 后 emit(ON_KEYBOARD_HEIGHT_CHANGE, {height})，所以回调拿到的就是键盘高度。
+   *
+   * 为什么不把上面那段 wx.* 改成 uni.* 让两端共用：那样会改动小程序产物，
+   * 而 uni.onKeyboardHeightChange 在微信端走的是 wrapper 代理层、
+   * 与直接调 wx.* 的传参路径不同（多一层 promisify 包装），
+   * 没必要为了省一段代码去动一个已经验证正常的端。
+   * 单独加一个 APP-PLUS 分支，小程序产物一个字节都不变。 */
+  // #ifdef APP-PLUS
+  if (typeof uni.onKeyboardHeightChange === 'function') {
+    uni.onKeyboardHeightChange((res) => {
+      keyboardHeight.value = res && res.height ? res.height : 0
+    })
+  }
+  // #endif
 })
 
 /* v30：几何初始化提到模块级 —— 必须**首帧就是真值**。
@@ -637,6 +761,13 @@ onUnload(() => {
   clearTimeout(backTimer)
   // #ifdef MP-WEIXIN
   if (typeof wx.offKeyboardHeightChange === 'function') wx.offKeyboardHeightChange()
+  // #endif
+  /* App 端注销（2026-12-05）：uni.offKeyboardHeightChange 官方支持 App 3.1.0+。
+   * 不传回调也能解绑（内部走 UniServiceJSBridge.off），但显式传同一个
+   * on/off 语义更清楚：这里没有跨页复用需求，所以不保存回调引用，
+   * 直接调用即可 —— 该页面只会注册一次，且 onUnload 之后不再需要监听。 */
+  // #ifdef APP-PLUS
+  if (typeof uni.offKeyboardHeightChange === 'function') uni.offKeyboardHeightChange()
   // #endif
 })
 </script>

@@ -1,0 +1,155 @@
+{
+  "components/voice-button/voice-button.js": "81379C9A19A52767761B8FF85EAAAADD4AD6B8A57EE460048D5402FF22405874",
+  "components/voice-button/voice-button.wxml": "078777F94C889A659B9ADE090176B91C3AA6F97BE6050FAC71F0E6F9C5878720",
+  "components/voice-button/voice-button.wxss": "AFBD383A64D8E6B91EF676871A35D089312E9D590281ED7BB0C78CBD53CBD663",
+  "pages/profile-edit/index.js": "7CBFF002351EAE4D7410816C9A51CD2F3C0C1FE50C1787471EC30F014ED93446",
+  "pages/profile-edit/index.wxml": "D9E41C08B0141876A3E008DD0AAD9F20AF0E4A31E3FF8AB3E9BC355A695495DB",
+  "pages/profile-edit/index.wxss": "666B7BEAC08DDB68A75816DD88209BC06867392AD6BE2E3B3839D1BA101CC5F1",
+  "pages/settings/index.js": {
+    "hash": "6349CECD0DB496250FB7952D2259DAC731A4EC8711286FBA378B9E9ABDCBD06A",
+    "reason": "登录/协议/隐私/帮助/关于五处平台文案分流；小程序端保留微信原文，产物仅SFC作用域哈希与条件编译位置变化"
+  },
+  "pages/settings/index.wxml": {
+    "hash": "BAE7585BA9C93DA45CEEC755876208628F29B54D9DC300886CACEEE451632459",
+    "reason": "settings检查更新改App分支，小程序端仅SFC作用域哈希变化"
+  },
+  "pages/settings/index.wxss": {
+    "hash": "46C190FDDB760DB37D2AA11D7C6C6800CF2F9DF427696C45A863366CCAC29509",
+    "reason": "settings检查更新改App分支，小程序端仅SFC作用域哈希变化"
+  },
+  "components/login-modal/login-modal.js": {
+    "hash": "E5E0A13D0CADE9C29416F70C4D8F5E0F6464F020E0D588F471A6B88066625ED3",
+    "reason": "登录/协议/隐私/帮助/关于五处平台文案分流；小程序端保留微信原文，产物仅SFC作用域哈希与条件编译位置变化"
+  },
+  "components/login-modal/login-modal.wxml": {
+    "hash": "28D961522A2F67476DDC4DCACCF2B453926550841D9257F4B943BB3A461D58A7",
+    "reason": "登录/协议/隐私/帮助/关于五处平台文案分流；小程序端保留微信原文，产物仅SFC作用域哈希与条件编译位置变化"
+  },
+  "components/login-modal/login-modal.wxss": {
+    "hash": "FDE2DFB50B7E8E14B61014F0A24FD067CDBF0CD8859CED8FC9FE5365E9D35ED1",
+    "reason": "登录/协议/隐私/帮助/关于五处平台文案分流；小程序端保留微信原文，产物仅SFC作用域哈希与条件编译位置变化"
+  },
+  "pages/about/index.js": {
+    "hash": "25F826425AF18AF9333BED7D70ED20561E3C88DBF14232D222636F70A681BA1F",
+    "reason": "登录/协议/隐私/帮助/关于五处平台文案分流；小程序端保留微信原文，产物仅SFC作用域哈希与条件编译位置变化"
+  },
+  "pages/about/index.wxml": {
+    "hash": "EEAC0C9984E16677D61DED2DC32768CF34447DB167CCAB1F0482C57D1243B285",
+    "reason": "登录/协议/隐私/帮助/关于五处平台文案分流；小程序端保留微信原文，产物仅SFC作用域哈希与条件编译位置变化"
+  },
+  "pages/about/index.wxss": {
+    "hash": "2D7D0AAC0BCCE62E2C712021207AE64785DA14AC9C42CA60B649B45024481F96",
+    "reason": "登录/协议/隐私/帮助/关于五处平台文案分流；小程序端保留微信原文，产物仅SFC作用域哈希与条件编译位置变化"
+  },
+  "pages/agreement/index.js": {
+    "hash": "DAEBFBA8D05D2EFD91E26F6A4A83F8BC42A77E38A6AE0728A59CDFCFFCC5F754",
+    "reason": "登录/协议/隐私/帮助/关于五处平台文案分流；小程序端保留微信原文，产物仅SFC作用域哈希与条件编译位置变化"
+  },
+  "pages/agreement/index.wxml": {
+    "hash": "13D6A90E11D90F1326759683430571C6EE210E6D81A12215C668AF7DACF09875",
+    "reason": "登录/协议/隐私/帮助/关于五处平台文案分流；小程序端保留微信原文，产物仅SFC作用域哈希与条件编译位置变化"
+  },
+  "pages/agreement/index.wxss": {
+    "hash": "EDEBD513B6A3A56EF5BE309C7D41B3D131D22D137EC28452F26338AD08B97CCC",
+    "reason": "登录/协议/隐私/帮助/关于五处平台文案分流；小程序端保留微信原文，产物仅SFC作用域哈希与条件编译位置变化"
+  },
+  "pages/help/index.js": {
+    "hash": "C5DEAAAD96E1E85578942FC9DE9CD675B76EE8D9EA7381EB10B37E92CB3EEAAF",
+    "reason": "登录/协议/隐私/帮助/关于五处平台文案分流；小程序端保留微信原文，产物仅SFC作用域哈希与条件编译位置变化"
+  },
+  "pages/help/index.wxml": {
+    "hash": "681F07179883EFF6DE7A673835FE3BD21B5EA479F690EFC2D49EB74D6AC29972",
+    "reason": "登录/协议/隐私/帮助/关于五处平台文案分流；小程序端保留微信原文，产物仅SFC作用域哈希与条件编译位置变化"
+  },
+  "pages/help/index.wxss": {
+    "hash": "C4CA9055CBED51A39FE761C43FF28344C1D3CF1A8743FE9F12E4AC791A9F10B7",
+    "reason": "登录/协议/隐私/帮助/关于五处平台文案分流；小程序端保留微信原文，产物仅SFC作用域哈希与条件编译位置变化"
+  },
+  "pages/index/index.js": {
+    "hash": "7F2620F6981A2F306D8F16900D91A031E32770EF5B494609373D2AB5065C7798",
+    "reason": "登录/协议/隐私/帮助/关于五处平台文案分流；小程序端保留微信原文，产物仅SFC作用域哈希与条件编译位置变化"
+  },
+  "pages/index/index.wxml": {
+    "hash": "4655643F967B26904FE532175C024361682CAC0E964B22D461B5A5FE8DA99217",
+    "reason": "登录/协议/隐私/帮助/关于五处平台文案分流；小程序端保留微信原文，产物仅SFC作用域哈希与条件编译位置变化"
+  },
+  "pages/index/index.wxss": {
+    "hash": "F611C1E3FF9B6830E759E5D971210E51B2D05BBA7A8C7D06CE6848608103D3EB",
+    "reason": "登录/协议/隐私/帮助/关于五处平台文案分流；小程序端保留微信原文，产物仅SFC作用域哈希与条件编译位置变化"
+  },
+  "pages/interview-config/index.js": {
+    "hash": "8D73A7CEF14EE7A6F3741547DDD767B6D8115DA259BF3AE6F93720144E1B7246",
+    "reason": "登录/协议/隐私/帮助/关于五处平台文案分流；小程序端保留微信原文，产物仅SFC作用域哈希与条件编译位置变化"
+  },
+  "pages/interview-config/index.wxml": {
+    "hash": "1D55D832E0D5EDC6BF2E6EDF4F7985E983E845DF905B066818945E85FE75EB3D",
+    "reason": "登录/协议/隐私/帮助/关于五处平台文案分流；小程序端保留微信原文，产物仅SFC作用域哈希与条件编译位置变化"
+  },
+  "pages/interview-config/index.wxss": {
+    "hash": "3FC69C9DD40699B497644AD4432DB6DE2825D68C65682252FBA94694E24D3943",
+    "reason": "登录/协议/隐私/帮助/关于五处平台文案分流；小程序端保留微信原文，产物仅SFC作用域哈希与条件编译位置变化"
+  },
+  "pages/privacy/index.js": {
+    "hash": "1DB8B2701B60BB4B33981527F82ED1C7EDDB59893821A3D38110BA01D06CBFE3",
+    "reason": "登录/协议/隐私/帮助/关于五处平台文案分流；小程序端保留微信原文，产物仅SFC作用域哈希与条件编译位置变化"
+  },
+  "pages/privacy/index.wxml": {
+    "hash": "7D15BD98DB37D1D27579AC459A95BE424ECAF14520AAA10413E96CDBC6A90A8B",
+    "reason": "登录/协议/隐私/帮助/关于五处平台文案分流；小程序端保留微信原文，产物仅SFC作用域哈希与条件编译位置变化"
+  },
+  "pages/privacy/index.wxss": {
+    "hash": "C4CB98BA36C23AB7838BF686A4D98BA32EF1516CB704267B946997AC0EE2DFC8",
+    "reason": "登录/协议/隐私/帮助/关于五处平台文案分流；小程序端保留微信原文，产物仅SFC作用域哈希与条件编译位置变化"
+  },
+  "pages/profile/index.js": {
+    "hash": "3D43C5B46A55ADE00666351040B33A5F061CB830A5031167AB4E210CDCD9ED73",
+    "reason": "登录/协议/隐私/帮助/关于五处平台文案分流；小程序端保留微信原文，产物仅SFC作用域哈希与条件编译位置变化"
+  },
+  "pages/profile/index.wxml": {
+    "hash": "63CC1D1B56BA2B745DD3F663968DF11630F59B1C4892E2AD3DE78297C7B689E8",
+    "reason": "登录/协议/隐私/帮助/关于五处平台文案分流；小程序端保留微信原文，产物仅SFC作用域哈希与条件编译位置变化"
+  },
+  "pages/profile/index.wxss": {
+    "hash": "E8AC5CCB1112260FEDAC960725A8BF3F71AF48F48782F07DDD2B25F408466F47",
+    "reason": "登录/协议/隐私/帮助/关于五处平台文案分流；小程序端保留微信原文，产物仅SFC作用域哈希与条件编译位置变化"
+  },
+  "pages/quick-practice/index.js": {
+    "hash": "F4E649EC08912580E9FD17A89129EF4774EDE1A00B5682B7A34F0FA81F4C0D2E",
+    "reason": "登录/协议/隐私/帮助/关于五处平台文案分流；小程序端保留微信原文，产物仅SFC作用域哈希与条件编译位置变化"
+  },
+  "pages/quick-practice/index.wxml": {
+    "hash": "7B7F5BC77D33B22BD4E443FBCC8FB143CDE25192A3D8CBDBA403E93B0CEBC6BF",
+    "reason": "登录/协议/隐私/帮助/关于五处平台文案分流；小程序端保留微信原文，产物仅SFC作用域哈希与条件编译位置变化"
+  },
+  "pages/quick-practice/index.wxss": {
+    "hash": "070CF417D14684248B02275E3B45F3E5DC1C1CD38816D45AF544C1079CF22BBE",
+    "reason": "登录/协议/隐私/帮助/关于五处平台文案分流；小程序端保留微信原文，产物仅SFC作用域哈希与条件编译位置变化"
+  },
+  "pages/report/index.js": {
+    "hash": "EADFA741AE686D4905A9737BB03442843A0EE66ABCEC1E9E4E1160828B4C729B",
+    "reason": "登录/协议/隐私/帮助/关于五处平台文案分流；小程序端保留微信原文，产物仅SFC作用域哈希与条件编译位置变化"
+  },
+  "pages/report/index.wxml": {
+    "hash": "59955BAA50691A54024BF44E0272FA3CA9AFA1FB1BFE182E9B586BD08C315DF9",
+    "reason": "登录/协议/隐私/帮助/关于五处平台文案分流；小程序端保留微信原文，产物仅SFC作用域哈希与条件编译位置变化"
+  },
+  "pages/report/index.wxss": {
+    "hash": "2B81E22F5EC249431E38A67C38928E6170878358A118191843A7A9CD8C011515",
+    "reason": "登录/协议/隐私/帮助/关于五处平台文案分流；小程序端保留微信原文，产物仅SFC作用域哈希与条件编译位置变化"
+  },
+  "pages/stats/index.js": {
+    "hash": "5EBFD9D96002BAAC3CB98BCF8D81B978C204835F232FB5317CB0097AE42D5823",
+    "reason": "登录/协议/隐私/帮助/关于五处平台文案分流；小程序端保留微信原文，产物仅SFC作用域哈希与条件编译位置变化"
+  },
+  "pages/stats/index.wxml": {
+    "hash": "B7F4727217CA6BEC50251887F5FA320B625EF6BD42177689FB0ACB7FEEE383F7",
+    "reason": "登录/协议/隐私/帮助/关于五处平台文案分流；小程序端保留微信原文，产物仅SFC作用域哈希与条件编译位置变化"
+  },
+  "pages/stats/index.wxss": {
+    "hash": "0C08E16E712FD4616FC410CF3FAEFA199BED8AA79FDE56817A8A7FC2A57ABFFA",
+    "reason": "登录/协议/隐私/帮助/关于五处平台文案分流；小程序端保留微信原文，产物仅SFC作用域哈希与条件编译位置变化"
+  },
+  "__added__": [
+    "utils/login-copy.js"
+  ]
+}

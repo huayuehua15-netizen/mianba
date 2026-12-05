@@ -1,4 +1,4 @@
-{
+﻿{
   "name": "我的面试小屋",
   "appid": "__UNI__MIANBAI",
   "description": "AI驱动的实时面试模拟小程序",
@@ -9,6 +9,8 @@
     "usingComponents": true,
     "nvueStyleCompiler": "uni-app",
     "compilerVersion": 3,
+    /* 启动图：与小程序共用「纸本朱砂」纸底（#F7F6F3），delay 0 表示首屏资源就绪即收，
+       不做品牌停留动画——冷启动时长优先于仪式感。未配 splashscreen 时默认用桌面图标。 */
     "splashscreen": {
       "alwaysShowBeforeRender": true,
       "waiting": true,
@@ -17,7 +19,78 @@
     },
     "modules": {},
     "distribute": {
-      "android": { "permissions": [] },
+      "android": {
+        /* ⚠️ packagename = Google Play 的应用唯一标识，上架后永久不可更改，
+           改它等于换一个新应用（老用户无法升级，评价与安装量全部丢失）。
+           规则：全小写、至少两段、仅字母数字与下划线、不得以数字开头。 */
+        "packagename": "com.mianba.interview",
+        /* targetSdkVersion：Google Play 自 2026-08-31 起，新应用与所有更新必须 ≥ API 36（Android 16）。
+           这项**只能升不能降**（高 target 的包无法被低 target 覆盖安装），所以一次到位设 36，
+           避免后续被迫换包名重发。Android 15 设备另有一条硬约束：target < 24 装不上。 */
+        "targetSdkVersion": 36,
+        /* minSdkVersion 24 = Android 7.0。两重考虑：
+           1) vue3 页面要求 Android System WebView ≥ 64（uni-app 硬性下限），Android 6 及以下
+              大量机型的 WebView 停留在 5x/6x 且已被厂商停更，装了也是白屏；
+           2) 24 以下机型在 2026 年的真实占比已低于 1%，不值得为其保留兼容分支与测试成本。 */
+        "minSdkVersion": 24,
+        /* ABI 过滤：只出 32 位 + 64 位 ARM。Google Play 要求提供 64 位版本（arm64-v8a），
+           32 位留着兜住老设备；x86/x86_64 只对模拟器有用，会白白撑大安装包。 */
+        "abiFilters": ["armeabi-v7a", "arm64-v8a"],
+        /* enableOAID 默认 true，会打包进 OAID 读取能力。本项目不做广告归因，用不上；
+           部分三星机型在读取 OAID 时有崩溃记录，且隐私检测工具会把它标成「设备标识符采集」，
+           上架前设为 false 可以少一类审核问询。 */
+        "enableOAID": false,
+        /* 权限按「功能即申明」原则逐条列出，不多给：
+           RECORD_AUDIO        —— 语音作答（uni.getRecorderManager 录音上传服务端 ASR）
+           MODIFY_AUDIO_SETTINGS —— 录音期间切换音频焦点，避免提示音混入作答
+           CAMERA              —— 拍摄头像（chooseImage 的 camera 来源）
+           相册读取/写入走 Android 的存储访问框架，由系统在运行时按场景授权，无需在此静态声明；
+           多写一条 CAMERA_WRITE 这类不存在的权限只会让审核多问一轮。 */
+        "permissions": [
+          "<uses-permission android:name=\"android.permission.RECORD_AUDIO\"/>",
+          "<uses-permission android:name=\"android.permission.MODIFY_AUDIO_SETTINGS\"/>",
+          "<uses-permission android:name=\"android.permission.CAMERA\"/>"
+        ]
+      },
+      /* 图标：全部由 scripts/gen_app_icons.py 按 VI 手册「同心墨印」公式生成，
+         尺寸与命名见 static/app-plus/app-icons/。改图标请改脚本后重跑，不要手工缩图——
+         48px 档的弧线数量与线宽是单独调过的，直接缩 1024 会糊成一片墨。 */
+      "icons": {
+        "android": {
+          "mdpi": "static/app-plus/app-icons/android-mdpi-48.png",
+          "hdpi": "static/app-plus/app-icons/android-hdpi-72.png",
+          "xhdpi": "static/app-plus/app-icons/android-xhdpi-96.png",
+          "xxhdpi": "static/app-plus/app-icons/android-xxhdpi-144.png",
+          "xxxhdpi": "static/app-plus/app-icons/android-xxxhdpi-192.png"
+        },
+        /* iOS 图标必须是直角且**不能带 alpha 通道**，否则提交 App Store 报
+           ERROR ITMS-90717（"can't be transparent nor contain an alpha channel"）。
+           icon-1024.png 由脚本以 RGB 模式导出，已去 alpha。 */
+        "ios": {
+          "appstore": "static/app-plus/app-icons/icon-1024.png",
+          "iphone": {
+            "app@2x": "static/app-plus/app-icons/ios-120.png",
+            "app@3x": "static/app-plus/app-icons/ios-180.png",
+            "spotlight@2x": "static/app-plus/app-icons/ios-80.png",
+            "spotlight@3x": "static/app-plus/app-icons/ios-120.png",
+            "settings@2x": "static/app-plus/app-icons/ios-58.png",
+            "settings@3x": "static/app-plus/app-icons/ios-87.png",
+            "notification@2x": "static/app-plus/app-icons/ios-40.png",
+            "notification@3x": "static/app-plus/app-icons/ios-60.png"
+          },
+          "ipad": {
+            "app": "static/app-plus/app-icons/ios-76.png",
+            "app@2x": "static/app-plus/app-icons/ios-152.png",
+            "proapp@2x": "static/app-plus/app-icons/ios-167.png",
+            "spotlight": "static/app-plus/app-icons/ios-40.png",
+            "spotlight@2x": "static/app-plus/app-icons/ios-80.png",
+            "settings": "static/app-plus/app-icons/ios-29.png",
+            "settings@2x": "static/app-plus/app-icons/ios-58.png",
+            "notification": "static/app-plus/app-icons/ios-20.png",
+            "notification@2x": "static/app-plus/app-icons/ios-40.png"
+          }
+        }
+      },
       "ios": {},
       "sdkConfigs": {}
     }

@@ -390,9 +390,10 @@ const getRecorder = () => {
   }
 
   recorder.onStart(handleStart)
-  /* 帧回调：驱动真实音量光晕（可选增强）。
-     必须容错——低版本基础库没有 onFrameRecorded，frameBuffer 也可能为空
-     （真机前若干帧就是空的），任何异常都不能影响录音本身。 */
+  // 帧回调：驱动真实音量光晕（可选增强）。
+  // 微信小程序：frameSize 有传 → 每 4KB 回调一次 mp3 分片。
+  // App：官方文档明确 onFrameRecorded「App 暂不支持」，这里 feature-detect
+  // 已经挡掉了（typeof 判断），光晕退回纯 CSS 呼吸，录音本身不受影响。
   try {
     if (typeof recorder.onFrameRecorded === 'function') {
       recorder.onFrameRecorded(handleFrame)
@@ -434,6 +435,7 @@ const ensureRecordScope = () => new Promise((resolve) => {
 
 // 读录音文件为 base64（Promise 化：旧实现在 success 里挂 async，异常会逃过 catch，
 // isRecognizing 可能永久为 true —— 那样按钮会一直按不动）
+// #ifdef MP-WEIXIN
 const readAsBase64 = (filePath) => new Promise((resolve, reject) => {
   uni.getFileSystemManager().readFile({
     filePath,
@@ -442,6 +444,51 @@ const readAsBase64 = (filePath) => new Promise((resolve, reject) => {
     fail: (err) => reject(new Error((err && err.errMsg) || '录音文件读取失败'))
   })
 })
+// #endif
+// #ifdef APP-PLUS
+/* App 端读录音文件
+ * ------------------------------------------------------------------
+ * `uni.getFileSystemManager()` 是微信小程序专有能力，App 逻辑层里不存在，
+ * 直接调会抛 "getFileSystemManager is not a function"。
+ * App 端走 HTML5+ 的 plus.io：resolveLocalFileSystemURL 拿到 entry，
+ * entry.file() 拿到 File，再用 plus.io.FileReader.readAsDataURL 转成
+ * data:audio/mpeg;base64,xxxx —— 去掉 dataURL 前缀就是服务端要的纯 base64。
+ * 回调风格无法 try/catch 捕获异步异常，所以三处失败（解析路径 / 拿 File /
+ * 读内容）都必须显式 reject，否则 recognizeFile 的 finally 不会执行，
+ * isRecognizing 会永久为 true（按钮从此按不动）。 */
+const readAsBase64 = (filePath) => new Promise((resolve, reject) => {
+  if (typeof plus === 'undefined' || !plus.io) {
+    reject(new Error('文件系统不可用，请重试'))
+    return
+  }
+  const fail = (e) => reject(new Error((e && (e.message || e.errMsg)) || '录音文件读取失败'))
+  /* 路径归一：App 端 onStop 的 tempFilePath 有两种形态
+       · "_doc/uniapp_temp/xxx.mp3"      相对私有目录（直接可解析）
+       · "/storage/emulated/0/.../x.mp3" 或 "file:///storage/..." 绝对路径
+     resolveLocalFileSystemURL 对裸绝对路径不认，必须补 file:// 前缀，
+     否则会走 fail 分支、表现成「录完没反应」。 */
+  let url = String(filePath || '')
+  if (url.charAt(0) === '/' && url.slice(0, 7) !== 'file://') url = 'file://' + url
+  plus.io.resolveLocalFileSystemURL(
+    url,
+    (entry) => {
+      entry.file((file) => {
+        const reader = new plus.io.FileReader()
+        reader.onloadend = (evt) => {
+          const raw = evt && evt.target && evt.target.result
+          if (typeof raw !== 'string') { fail(); return }
+          // readAsDataURL 结果形如 "data:audio/mpeg;base64,SUQz..."，只取逗号之后
+          const comma = raw.indexOf(',')
+          resolve(comma >= 0 ? raw.slice(comma + 1) : raw)
+        }
+        reader.onerror = fail
+        try { reader.readAsDataURL(file) } catch (e) { fail(e) }
+      }, fail)
+    },
+    fail
+  )
+})
+// #endif
 
 const recognizeFile = async (filePath) => {
   isRecognizing.value = true
@@ -526,7 +573,53 @@ const onTouchStart = async () => {
   startAmpTicker()
   startRecordTicker()
   // #endif
-  // #ifndef MP-WEIXIN
+  // #ifdef APP-PLUS
+  /* App 端录音
+   * ------------------------------------------------------------------
+   * 与小程序分支的三处差异，逐条说明为什么：
+   *
+   * ① 没有 ensureRecordScope()。它走的是 uni.getSetting / uni.authorize +
+   *    'scope.record' —— 那是**微信小程序的 scope 语义**，App 端不适用
+   *    （uni.authorize 的 scope 列表在 App 上不生效）。Android 的麦克风是
+   *    运行时权限，系统会在首次 start() 时自己弹系统授权框（manifest 里
+   *    已声明 RECORD_AUDIO），用户拒绝时 onError 会回调，走既有的错误提示路径。
+   *    在这里再叠一层永远不会 resolve 的 authorize，反而会把按钮卡死。
+   *
+   * ② 隐私门禁保留：ensurePrivacyAuthorize 里 wx.requirePrivacyAuthorize 那段
+   *    已被 #ifdef MP-WEIXIN 剥离，剩下的自定义弹窗（showPrivacyModal）照常生效 ——
+   *    它讲的就是我们真实的权限用途，对 App 端同样需要（Play 的「用户数据」政策
+   *    要求在使用麦克风前明确告知）。
+   *
+   * ③ start() 的 options 去掉 encodeBitRate 与 frameSize。官方参数表写明
+   *    encodeBitRate 仅小程序支持、frameSize「App 不支持」。传了虽被忽略，
+   *    但留着会误导后来者。代价是 App 端拿不到 onFrameRecorded →
+   *    feedAmplitude 不再被喂值 → liveAmpActive 恒 false → haloStyle 返回 {}，
+   *    光晕退回纯 CSS 呼吸。这条降级路径原本就写好了（见 liveAmpActive 的
+   *    方差门控），不需要额外处理。 */
+  const agreedApp = await ensurePrivacyAuthorize('record')
+  if (token !== runToken || !pressed) return
+  if (!agreedApp) { emit('error', { errMsg: '需要同意隐私授权才能语音作答' }); return }
+  // 上一轮若留下未收尾的录音（异常路径），先强制结束，避免 start 变成 no-op
+  if (isRecording.value) { try { recorder && recorder.stop() } catch (e) { /* 忽略 */ } }
+  isRecording.value = true
+  emit('start')
+  hapticLight()
+  try {
+    getRecorder().start({
+      duration: 60000,
+      format: 'mp3',
+      sampleRate: 16000
+    })
+  } catch (e) {
+    isRecording.value = false
+    emit('error', { errMsg: (e && (e.errMsg || e.message)) || '录音启动失败，请重试' })
+    return
+  }
+  resetAmplitude()
+  startAmpTicker()
+  startRecordTicker()
+  // #endif
+  // #ifdef H5
   isRecording.value = false
   emit('error', { errMsg: '当前环境不支持语音作答，请切换文字输入' })
   // #endif
@@ -549,9 +642,12 @@ const onTouchEnd = () => {
      也就是旧实现漏掉、导致录音器录满 60s 的那个洞。 */
   pressed = false
   if (!isRecording.value) return
-  // #ifdef MP-WEIXIN
+  /* 不加条件编译：能走到这里说明 isRecording 为真，而 isRecording 只可能由
+     MP-WEIXIN 或 APP-PLUS 分支置真（H5 分支直接 emit error 并置回 false）。
+     所以这行天然只在这两个平台执行，写条件编译反而多一处可写错的地方。
+     App 端同样必须真的调 stop()：uni.getRecorderManager 在 App 上也存在，
+     不 stop 就会录满 duration（60s）才自动停，用户松手后还得干等。 */
   if (recorder) recorder.stop()
-  // #endif
 }
 
 const onTouchCancel = () => {
@@ -563,9 +659,8 @@ const onTouchCancel = () => {
   stopRecordTicker()
   resetAmplitude()
   emit('end')
-  // #ifdef MP-WEIXIN
+  // 同上：走到这里 isRecording 必为真，只可能是小程序或 App
   if (recorder) recorder.stop()
-  // #endif
 }
 
 onUnmounted(() => {
@@ -574,9 +669,8 @@ onUnmounted(() => {
   pressed = false
   runToken += 1
   clearProbe()
-  // #ifdef MP-WEIXIN
+  // 无平台条件：recorder 为 null 时这行是 no-op；有值时小程序与 App 都该停
   if (isRecording.value && recorder) { try { recorder.stop() } catch (e) { /* 忽略 */ } }
-  // #endif
   /* 注销本实例注册在全局录音器上的回调（见 getRecorder 的实例守卫注释）：
      ① 先把自己从「活跃实例」摘掉 —— 这一步不依赖任何 API，永远生效；
      ② 再 feature-detect 调 off*：基础库不支持时静默跳过，不会抛错。

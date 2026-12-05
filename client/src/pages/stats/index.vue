@@ -28,7 +28,7 @@
     <!-- 未登录（主动退出过）：登录引导，而不是全 0 假数据 -->
     <view v-if="needLogin" class="error-block">
       <text class="error-tip">登录后查看你的平均分、能力雷达与练习日历</text>
-      <view class="btn-retry" hover-class="hover-press" @click="onLogin">微信一键登录</view>
+      <view class="btn-retry" hover-class="hover-press" @click="onLogin">{{ LOGIN_ACTION }}</view>
     </view>
 
     <template v-else>
@@ -271,6 +271,8 @@ import Echart from '@/components/echart/echart.vue'
 import { getLineOption } from '@/utils/charts'
 import { ICONS } from '@/utils/svg-icons'
 import LoginModal from '@/components/login-modal/login-modal.vue'
+/* 登录按钮文案：全站唯一事实源（微信端「微信一键登录」/ App 端「一键登录」） */
+import { LOGIN_ACTION } from '@/utils/login-copy'
 
 const userStore = useUserStore()
 /* 页面存活标记（见 onUnmounted）：登录/加载的 await 续体在卸载后不得再写状态 */
