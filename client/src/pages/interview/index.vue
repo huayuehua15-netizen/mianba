@@ -142,14 +142,18 @@
                    零宽伪元素（width:0 + border-right）保留墨线视觉，layout 宽度恒为 0，
                    气泡高度只随文字单调增长，不再回跳。 -->
             </view>
-            <view class="note-actions" v-if="showAudio">
+            <!-- v36：动作区去掉 v-if="showAudio" ——
+                 Google Play「AI 生成内容」政策要求每条 AI 生成内容都能在应用内举报。
+                 若整个动作区跟着播报开关一起消失，关掉播报的用户（以及 TTS 失败时）
+                 就完全没有举报入口了。播报按钮自己仍由 v-if="showAudio" 控制。 -->
+            <view class="note-actions">
               <!-- v32 bug 修复：paused 必须**同时**要求"这一条正是当前播报条"。
                    旧写法 `paused: audioPaused` 只判断全局暂停标记 ——
                    整个页面有 N 条播报胶囊（每道题 + 每条追问各一枚），
                    只要当前那条被暂停，**所有**胶囊都会被挂上 .paused（描边加深），
                    看起来像是"每一条都在暂停状态"。多句并发/长对话时尤其明显。
                    现在改为 playingTag === 本条 && audioPaused，与 playing 同源判定。 -->
-              <view class="tts-pill" :class="{ playing: playingTag === 'q' + idx, paused: playingTag === 'q' + idx && audioPaused, played: isPlayed('q' + idx) }" hover-class="hover-press" @click="playQuestion(round.question, 'q' + idx)">
+              <view class="tts-pill" v-if="showAudio" :class="{ playing: playingTag === 'q' + idx, paused: playingTag === 'q' + idx && audioPaused, played: isPlayed('q' + idx) }" hover-class="hover-press" @click="playQuestion(round.question, 'q' + idx)">
                 <!-- v28：播报中/暂停两态用 morph-icon 播放 播放↔暂停 的变形帧；
                      空闲态（还没点过）仍是静态灰喇叭，不参与变形。
                      两态图标颜色相反（黑材质底上白图标 / 白底上黑图标），
@@ -166,6 +170,22 @@
                 <image v-else class="tts-pill-icon" :src="ICONS['volume-deep']" mode="aspectFit" />
                 <text class="tts-pill-text">{{ ttsPillText('q' + idx) }}</text>
               </view>
+              <!-- 举报入口：只在 App 端显示。
+                   微信端已有平台侧的投诉通道（右上角菜单 → 投诉），
+                   小程序审核对自建举报入口无此要求；而且给微信用户多一个「举报 AI」
+                   按钮，会让人以为这产品的内容经常出问题。
+                   Play 端是政策硬要求，必须常驻可见 —— 所以不放在「更多」菜单里。 -->
+              <!-- #ifdef APP-PLUS -->
+              <view
+                class="flag-pill"
+                :class="{ flagged: isFlagged('q' + idx) }"
+                hover-class="hover-press"
+                @click="openFlag('question', idx, -1, round.question)"
+              >
+                <image class="flag-pill-icon" :src="ICONS['flag']" mode="aspectFit" />
+                <text class="flag-pill-text">{{ isFlagged('q' + idx) ? '已反馈' : '举报' }}</text>
+              </view>
+              <!-- #endif -->
             </view>
           </view>
         </view>
@@ -202,6 +222,20 @@
             <text class="fb-label">AI 点评</text>
             <text class="fb-text" v-if="round.roundComment">{{ round.roundComment }}</text>
           </view>
+          <!-- 点评的举报入口：挂在点评块右侧（与分数章同一条基线），
+               因为「被举报的是这句点评」，不是这道题。
+               targetType 用 'feedback'，后端取 round.round_comment 作快照。 -->
+          <!-- #ifdef APP-PLUS -->
+          <view
+            class="flag-pill fb-flag"
+            :class="{ flagged: isFlagged('f' + idx) }"
+            hover-class="hover-press"
+            @click="openFlag('feedback', idx, -1, round.roundComment)"
+          >
+            <image class="flag-pill-icon" :src="ICONS['flag']" mode="aspectFit" />
+            <text class="flag-pill-text">{{ isFlagged('f' + idx) ? '已反馈' : '举报' }}</text>
+          </view>
+          <!-- #endif -->
         </view>
 
         <!-- 追问列表 -->
@@ -227,8 +261,8 @@
               <view class="q-content" :class="['fs-' + fontSize, { 'is-typing': isTyping(`r${idx + 1}-fu${fIdx + 1}`) }]">
                 <text>{{ typedText(`r${idx + 1}-fu${fIdx + 1}`, fu.question) }}</text>
               </view>
-              <view class="note-actions" v-if="showAudio">
-                <view class="tts-pill" :class="{ playing: playingTag === 'q' + idx + '-fu' + fIdx, paused: playingTag === 'q' + idx + '-fu' + fIdx && audioPaused, played: isPlayed('q' + idx + '-fu' + fIdx) }" hover-class="hover-press" @click="playQuestion(fu.question, 'q' + idx + '-fu' + fIdx)">
+              <view class="note-actions">
+                <view class="tts-pill" v-if="showAudio" :class="{ playing: playingTag === 'q' + idx + '-fu' + fIdx, paused: playingTag === 'q' + idx + '-fu' + fIdx && audioPaused, played: isPlayed('q' + idx + '-fu' + fIdx) }" hover-class="hover-press" @click="playQuestion(fu.question, 'q' + idx + '-fu' + fIdx)">
                   <!-- 与主问题同款：播报中/暂停两态走 morph-icon 变形，空闲态保持静态灰喇叭 -->
                   <morph-icon
                     v-if="playingTag === 'q' + idx + '-fu' + fIdx"
@@ -242,6 +276,18 @@
                   <image v-else class="tts-pill-icon" :src="ICONS['volume-deep']" mode="aspectFit" />
                   <text class="tts-pill-text">{{ ttsPillText('q' + idx + '-fu' + fIdx) }}</text>
                 </view>
+                <!-- 追问的举报入口：subRound 传 fIdx（后端 follow_ups[fIdx] 取原文） -->
+                <!-- #ifdef APP-PLUS -->
+                <view
+                  class="flag-pill"
+                  :class="{ flagged: isFlagged('q' + idx + '-fu' + fIdx) }"
+                  hover-class="hover-press"
+                  @click="openFlag('question', idx, fIdx, fu.question)"
+                >
+                  <image class="flag-pill-icon" :src="ICONS['flag']" mode="aspectFit" />
+                  <text class="flag-pill-text">{{ isFlagged('q' + idx + '-fu' + fIdx) ? '已反馈' : '举报' }}</text>
+                </view>
+                <!-- #endif -->
               </view>
             </view>
           </view>
@@ -266,6 +312,17 @@
               <text class="fb-label">AI 点评</text>
               <text class="fb-text" v-if="fu.roundComment">{{ fu.roundComment }}</text>
             </view>
+            <!-- #ifdef APP-PLUS -->
+            <view
+              class="flag-pill fb-flag"
+              :class="{ flagged: isFlagged('f' + idx + '-fu' + fIdx) }"
+              hover-class="hover-press"
+              @click="openFlag('feedback', idx, fIdx, fu.roundComment)"
+            >
+              <image class="flag-pill-icon" :src="ICONS['flag']" mode="aspectFit" />
+              <text class="flag-pill-text">{{ isFlagged('f' + idx + '-fu' + fIdx) ? '已反馈' : '举报' }}</text>
+            </view>
+            <!-- #endif -->
           </view>
         </template>
 
@@ -281,6 +338,21 @@
             <view class="q-content" :class="['fs-' + fontSize, { 'is-typing': isTyping(`r${idx + 1}-end`) }]">
               <text>{{ typedText(`r${idx + 1}-end`, round.endingRemark) }}</text>
             </view>
+            <!-- 结束语的举报入口：结束语不落 InterviewRound（只存在 session 与前端 store），
+                 后端取不到原文，所以 excerpt 必须由这里带过去。 -->
+            <!-- #ifdef APP-PLUS -->
+            <view class="note-actions">
+              <view
+                class="flag-pill"
+                :class="{ flagged: isFlagged('end' + idx) }"
+                hover-class="hover-press"
+                @click="openFlag('ending', idx, -1, round.endingRemark)"
+              >
+                <image class="flag-pill-icon" :src="ICONS['flag']" mode="aspectFit" />
+                <text class="flag-pill-text">{{ isFlagged('end' + idx) ? '已反馈' : '举报' }}</text>
+              </view>
+            </view>
+            <!-- #endif -->
           </view>
         </view>
       </view>
@@ -401,6 +473,14 @@
       stamp="批阅"
       eyebrow="REVIEW · 批阅中"
     />
+
+    <!-- AI 内容举报抽屉（仅 App 端）。
+         Google Play「AI 生成内容」政策要求应用内可举报冒犯性内容，
+         入口挂在每条题目 / 追问 / 点评 / 结束语旁，见上方各处 .flag-pill。
+         组件自带挂载状态机，visible 置 true 时才真正挂载，平时零开销。 -->
+    <!-- #ifdef APP-PLUS -->
+    <ai-flag-sheet v-model:visible="flagVisible" :payload="flagPayload" @done="onFlagged" />
+    <!-- #endif -->
   </view>
 </template>
 
@@ -416,6 +496,9 @@ import LoadingOverlay from '@/components/loading-overlay/loading-overlay.vue'
 // 全局 usingComponents 已删除，补 import 后行为不变且不再拖累其它 11 个页面。
 import VoiceButton from '@/components/voice-button/voice-button.vue'
 import MorphIcon from '@/components/morph-icon/morph-icon.vue'
+// #ifdef APP-PLUS
+import AiFlagSheet from '@/components/ai-flag-sheet/ai-flag-sheet.vue'
+// #endif
 import { replace, tab, relaunch, NAV } from '@/utils/nav'
 import { isOverloadError, showOverloadNotice } from '@/utils/serviceNotice'
 
@@ -437,13 +520,15 @@ const loadFontSize = () => {
 /* 语音播报：由「设置页开关」决定（用户偏好，设置页实时写 storage）。
    TTS 已升级为服务端合成（utils/audio.js 内部自动回落微信插件），
    播报按钮不再依赖 WechatSI 插件是否可用——旧门槛 pluginOk 会把
-   插件未授权环境下的播报按钮整个藏掉，导致「TTS 通了却没入口」。 */
-const isMpWeixin = ref(false)
+   插件未授权环境下的播报按钮整个藏掉，导致「TTS 通了却没入口」。
+
+   v36（App 端）：这里原本还有一道 `isMpWeixin` 门槛，把播报入口整个钉死在微信端。
+   实际 utils/audio.js 全程只用 uni.createInnerAudioContext() + 两个 HTTP 接口，
+   不含任何微信专有能力，App / H5 一样能播。留着这道门槛的后果是：
+   App 版「AI 语音面试」从头到尾没有声音，而语音输入、题目文字、评分都正常——
+   用户只会以为 AI 哑了，却找不到原因。故移除，改为全平台可用。 */
 const voiceEnabled = ref(true)
-const showAudio = computed(() => isMpWeixin.value && voiceEnabled.value)
-// #ifdef MP-WEIXIN
-isMpWeixin.value = true
-// #endif
+const showAudio = computed(() => voiceEnabled.value)
 const loadVoiceEnabled = () => {
   const v = uni.getStorageSync('voiceBroadcast')
   voiceEnabled.value = (v === '' || v === null || v === undefined) ? true : !!v
@@ -456,6 +541,68 @@ const loadVoiceEnabled = () => {
    「语音播报」对首题完全无效（实测复现：关掉播报后首题照样出声）。
    onMounted 里的那次调用保留，用于「从设置页返回」时重新读取（见 onShow 同理）。 */
 loadVoiceEnabled()
+
+/* ===== AI 内容举报（v36，仅 App 端）=====
+ *
+ * 为什么要有：Google Play「AI 生成内容」政策要求，使用 AI 生成内容的应用
+ * 必须提供应用内举报机制，让用户无需退出应用即可举报冒犯性内容。
+ * 本页每一道题、每条追问、每段点评、每句结束语都由大模型实时生成。
+ *
+ * 状态设计：
+ *   flagVisible — 抽屉开关（v-model:visible）
+ *   flagPayload — 本次要举报的对象（拿不到面试 id 时抽屉里会提示会话缺失）
+ *   flaggedKeys — 本页已成功举报过的条目 key 集合，只用于把入口文案换成
+ *                 「已反馈」。**不持久化**：这是视觉确认，不是业务状态；
+ *                 重进页面后按钮回到「举报」也算合理 —— 服务端靠唯一索引去重，
+ *                 重复提交不会产生重复记录。
+ *
+ * key 命名刻意与播报胶囊保持一致（'q'+idx / 'q'+idx+'-fu'+f / 'f'+idx / 'end'+idx），
+ * 不另起一套：同一屏里两套 key 规则只在出 bug 时才看得出区别，平时全是隐患。
+ */
+// #ifdef APP-PLUS
+const flagVisible = ref(false)
+const flagPayload = ref(null)
+const flaggedKeys = reactive({})
+
+const isFlagged = (key) => !!flaggedKeys[key]
+
+const openFlag = (targetType, idx, subRound, quote) => {
+  const interviewId = interviewStore.currentInterview?.interview_id
+  if (!interviewId) {
+    uni.showToast({ title: '面试会话已失效', icon: 'none' })
+    return
+  }
+  flagPayload.value = {
+    interviewId,
+    targetType,
+    // 后端 round_number 是 1-based（与 InterviewRound.round_number 一致）
+    roundNumber: idx + 1,
+    // 主问题 -1，追问为 followUps 下标
+    subRound,
+    // 摘录只用于抽屉里「我举报的是哪一句」的展示；
+    // 后端会自己按 round_number / sub_round 从库里取原文，不信任前端文本
+    quote: typeof quote === 'string' ? quote.slice(0, 1200) : ''
+  }
+  flagVisible.value = true
+}
+
+/* 抽屉提交成功后的回调：把对应入口标成「已反馈」。
+   不弹额外的成功提示 —— 抽屉内部已经 toast 过一次，
+   这里再提示一遍就成了「同一次操作被确认两回」。 */
+const onFlagged = () => {
+  const p = flagPayload.value
+  if (!p) return
+  let key = ''
+  if (p.targetType === 'question') {
+    key = p.subRound >= 0 ? `q${p.roundNumber - 1}-fu${p.subRound}` : `q${p.roundNumber - 1}`
+  } else if (p.targetType === 'feedback') {
+    key = p.subRound >= 0 ? `f${p.roundNumber - 1}-fu${p.subRound}` : `f${p.roundNumber - 1}`
+  } else if (p.targetType === 'ending') {
+    key = `end${p.roundNumber - 1}`
+  }
+  if (key) flaggedKeys[key] = true
+}
+// #endif
 
 /* ===== 自定义导航栏几何：真实状态栏高度 + 微信胶囊避让 =====
    全局 CSS 变量 --status-bar-height 是写死的 44px 兜底值，旧版把它乘 2 导致：
@@ -483,7 +630,18 @@ const measureNavMetrics = () => {
 const navMetrics = ref(measureNavMetrics())
 const initNavMetrics = () => { navMetrics.value = measureNavMetrics() }
 const topBarStyle = computed(() => ({ paddingTop: navMetrics.value.statusBar + 'px' }))
-const navBarStyle = computed(() => ({ paddingRight: navMetrics.value.capsuleGap + 'px' }))
+/* 胶囊避让只在微信端有意义（那里右上角真的压着系统胶囊按钮）。
+   App / H5 没有胶囊，若照搬 96px 的兜底值，标题栏右侧会凭空空出一条
+   比左侧宽得多的留白，看起来像"布局没对齐"。故分平台给两组完整 return，
+   非微信端返回空对象，把 paddingRight 交还给 .exam-nav 自己的 $page-padding。 */
+const navBarStyle = computed(() => {
+  // #ifdef MP-WEIXIN
+  return { paddingRight: navMetrics.value.capsuleGap + 'px' }
+  // #endif
+  // #ifndef MP-WEIXIN
+  return {}
+  // #endif
+})
 
 /* 自动滚动到底部：scroll-into-view 只在值变化时触发，
    必须「清空 → 下一帧再赋值」才能在每条新消息后重新生效（旧实现是常量，只滚一次） */
@@ -778,8 +936,12 @@ const ttsPillText = (tag) => {
   return audioPaused.value ? '继续' : '暂停'
 }
 
+/* 播报入口（v36 起全平台可用）：
+   原实现整段包在 `#ifdef MP-WEIXIN` 里 —— 当时以为 TTS 依赖微信插件兜底。
+   实际 utils/audio.js 只调 uni.createInnerAudioContext() + /tts 两个 HTTP 接口，
+   App 与 H5 均原生支持，条件编译在此纯属历史包袱，且会把 App 版的播报功能
+   整体编译掉（连调用方 playQuestion 都不存在 → 模板里的 @click 指向 undefined）。 */
 const playQuestion = async (text, tag) => {
-  // #ifdef MP-WEIXIN
   try {
     // 同一条上再点：暂停 ↔ 继续
     if (playingTag.value === tag && hasActiveAudio()) {
@@ -830,7 +992,6 @@ const playQuestion = async (text, tag) => {
     else uni.showToast({ title: '语音播报暂不可用', icon: 'none' })
     if (playingTag.value === tag) playingTag.value = ''
   }
-  // #endif
 }
 
 /* 自动接播：题目文字出现的瞬间即开始播报（文字 → 声音无缝衔接，实时对话场景）。
@@ -2103,8 +2264,11 @@ onUnmounted(() => {
 .q-content.fs-medium, .a-content.fs-medium { font-size: 30rpx; line-height: 1.78; letter-spacing: 0.2rpx; }
 .q-content.fs-large,  .a-content.fs-large  { font-size: 35rpx; line-height: 1.82; letter-spacing: 0.1rpx; }
 
+/* v36：上边距从容器挪到子元素。
+   原因：动作区不再整体 v-if（要给 App 端的举报入口留位置），
+   小程序端关掉播报后容器会剩下一个**空 flex 盒** —— 若边距还挂在容器上，
+   就会平白多出 12rpx 的空隙。挂到子元素上，空容器自然塌成 0 高。 */
 .note-actions {
-  margin-top: 12rpx;
   display: flex;
   gap: 12rpx;
   flex-wrap: wrap;
@@ -2113,6 +2277,7 @@ onUnmounted(() => {
 /* 「播报」胶囊：描边小徽章（与题型标签同语言），是题干下方的一个**动作**而非装饰。
    播放中才变墨材质 —— 那时它是页面里唯一需要被看到的实体。 */
 .tts-pill {
+  margin-top: 12rpx;
   position: relative;
   display: inline-flex;
   align-items: center;
@@ -2168,6 +2333,83 @@ onUnmounted(() => {
  * 会误导用户以为必须听完才算作答。 */
 .tts-pill.played { border-color: $ink-soft; border-style: dashed; }
 .tts-pill.played.playing { border-color: transparent; border-style: solid; }
+
+/* ===== 举报入口（v36，仅 App 端渲染）=====
+ * 与播报胶囊同一规格：同尺寸、同描边、同圆角、同一行。
+ * 它们是「题干下方的动作组」，不是两种不同的东西 ——
+ * 若举报做成一个更醒目的东西（比如带底色的小按钮），
+ * 会把「举报」抬高成主操作，而那恰恰是产品最不该鼓励的行为。
+ *
+ * 视觉上唯一与播报不同的是：默认禁用朱砂（只用 $rule-strong 描边 + $text-3 文字），
+ * 已举报态才转成虚线描边（沿用 .tts-pill.played 的「这条已经处理过」语法）。
+ * 朱砂在本设计系统里是「当前/关键」的语义色，不该花在一个低频负向动作上。
+ *
+ * 热区与 .tts-pill::after 同款补到 88rpx —— 它和播报胶囊挨着放，
+ * 若热区只有 50rpx，手指想点播报会连着点到举报，那种误触的后果比点偏严重得多。
+ *
+ * ⚠️ 整段包在 CSS 条件编译里：这些选择器只服务 App 端模板，
+ * 不包的话小程序产物会多出 10 条死规则（实测 index.wxss 里命中 10 处）。
+ * SCSS 注释形式的条件编译由 uni-app 在预处理器之前处理，
+ * 用 // 会被 sass 直接当成普通注释保留下来，必须用块注释。 */
+/* #ifdef APP-PLUS */
+.flag-pill {
+  /* 与 .tts-pill 同源：上边距挂在子元素上，容器保持零高（见 .note-actions 注释） */
+  margin-top: 12rpx;
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 7rpx;
+  padding: 7rpx 16rpx;
+  background: transparent;
+  border: 1rpx solid $rule-strong;
+  border-radius: $radius-xs;
+  transition:
+    border-color $motion-base $ease-out,
+    opacity $motion-base $ease-out;
+}
+.flag-pill::after {
+  content: '';
+  position: absolute;
+  top: -19rpx;
+  bottom: -19rpx;
+  left: -12rpx;
+  right: -12rpx;
+}
+/* 与播报胶囊之间的间隔：两个小胶囊并排时，只靠 gap 会显得像一枚被切成两半，
+   用一道发丝竖线分开，读起来是「两个独立动作」。 */
+.flag-pill::before {
+  content: '';
+  position: absolute;
+  left: -7rpx;
+  top: 8rpx;
+  bottom: 8rpx;
+  width: 1rpx;
+  background: $rule;
+}
+.flag-pill-icon { width: 24rpx; height: 24rpx; flex-shrink: 0; opacity: 0.72; }
+.flag-pill-text {
+  font-size: 21rpx;
+  font-weight: $weight-bold;
+  color: $text-3;
+  line-height: 1.3;
+  letter-spacing: 0.6rpx;
+}
+/* 已反馈：虚线描边，与「已播完」的 .tts-pill.played 同一语义语法。
+   不改成朱砂、不加对勾 —— 举报被受理不需要庆祝。 */
+.flag-pill.flagged {
+  border-style: dashed;
+  border-color: $rule-strong;
+}
+.flag-pill.flagged .flag-pill-icon { opacity: 0.4; }
+.flag-pill.flagged .flag-pill-text { color: $text-4; }
+
+/* 点评块里的举报按钮：单独浮到右侧，不与分数章抢同一行基线。
+   .fb 是 flex 行（章 + 正文），举报是行末的一个小动作，
+   用 margin-left:auto 推到右端，垂直方向贴近底部而非居中 ——
+   居中会让人以为它也属于「评分的一部分」。 */
+.fb-flag { margin-left: auto; align-self: flex-end; margin-bottom: 2rpx; }
+.fb-flag::before { display: none; }
+/* #endif */
 
 @keyframes chipPop {
   0%   { transform: scale(0.93); }

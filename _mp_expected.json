@@ -151,5 +151,17 @@
   },
   "__added__": [
     "utils/login-copy.js"
-  ]
+  ],
+  "pages/interview/index.js": {
+    "hash": "EA86E559B362E4F2571BCE5E69FB40FE21E469D2FBC4EDBC0A45636F32B2F55A",
+    "reason": "面试页 v36：播报门槛解绑（isMpWeixin 常真，语义等价）+ 动作区不再整体 v-if，举报入口与样式由条件编译剥离"
+  },
+  "pages/interview/index.wxml": {
+    "hash": "A02E4257F1C21DBFEB7482CD81AC69A17FB6C6806273B0865AE380F75F497524",
+    "reason": "面试页 v36：播报门槛解绑（isMpWeixin 常真，语义等价）+ 动作区不再整体 v-if，举报入口与样式由条件编译剥离"
+  },
+  "pages/interview/index.wxss": {
+    "hash": "E3348513C91D774BC37E23E7D8E39F92A53DBA37D75DFD19540A9D845D2A1A21",
+    "reason": "面试页 v36：播报门槛解绑（isMpWeixin 常真，语义等价）+ 动作区不再整体 v-if，举报入口与样式由条件编译剥离"
+  }
 }
