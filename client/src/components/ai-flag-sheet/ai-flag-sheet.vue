@@ -312,10 +312,12 @@ onUnmounted(() => {
 }
 .fs-reason-press { opacity: $press-opacity; }
 
+/* 单选圆点用 50% 而不是 $radius-pill：v35 的胶囊令牌语义是「可切换的
+   多选 chip」，这里是一颗真圆，登记进 PILL_OK 反而会把白名单撑松。 */
 .fs-radio {
   width: 36rpx;
   height: 36rpx;
-  border-radius: $radius-pill;
+  border-radius: 50%;
   border: 2rpx solid $ash;
   display: flex;
   align-items: center;
@@ -329,7 +331,7 @@ onUnmounted(() => {
 .fs-radio-dot {
   width: 18rpx;
   height: 18rpx;
-  border-radius: $radius-pill;
+  border-radius: 50%;
   background: $verm;
 }
 
@@ -411,7 +413,7 @@ onUnmounted(() => {
 .fs-spin {
   width: 20rpx;
   height: 20rpx;
-  border-radius: $radius-pill;
+  border-radius: 50%;
   border: 3rpx solid rgba(255, 255, 255, 0.32);
   border-top-color: $text-on-accent;
   margin-right: 12rpx;
