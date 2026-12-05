@@ -130,8 +130,20 @@ console.log('\nD. 全部兜底 + 补评失败 → 降级')
 
 console.log('\nE. 源码筛选条件与仿真一致（防漂移）')
 {
-  assert(/r\.round_score && r\.question_type !== '自我介绍' && !r\.score_fallback/.test(scoreSrc),
-    'scoredRounds 筛选条件与仿真一致')
+  /* 2026-11-25 口径变更后筛选条件从
+       r.round_score && r.question_type !== '自我介绍' && !r.score_fallback
+     变成
+       r.round_score && !r.score_fallback && (r.question_type !== '自我介绍' || hasFollowUpAnswer(r))
+     即「自我介绍轮有追问时也算真实评分」。原断言写死了旧顺序，改动一落地就必然红灯，
+     而红灯原因并不是回归 —— 所以这里改成分别断言三个不可省的组成部分，
+     这样顺序调整不会误报，动了任何一条语义都会报。 */
+  assert(/r\.round_score/.test(scoreSrc) && /!r\.score_fallback/.test(scoreSrc),
+    'scoredRounds 仍同时要求「有评分」且「非兜底分」')
+  assert(/r\.question_type !== '自我介绍' \|\| hasFollowUpAnswer\(r\)/.test(scoreSrc),
+    'scoredRounds 的自我介绍轮例外条件是 hasFollowUpAnswer（有追问才算）')
+  // 用 let 而非 const：自我介绍轮兜底回填那段会重新赋值（见 scoreService.js 的 introOnlyScored）
+  assert(/(?:let|const) scoredRounds = rounds\.filter/.test(scoreSrc),
+    'scoredRounds 仍由 rounds.filter 产生（未被提前改成别的集合）')
   assert(/scoredRounds\.length === 0 && \(unscoredRounds > 0 \|\| answeredButUnscorable\)/.test(scoreSrc),
     '降级判定条件与仿真一致')
   assert(/if \(scoredRounds\.length > 0\)/.test(scoreSrc),

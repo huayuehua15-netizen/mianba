@@ -93,6 +93,11 @@ DEFAULT_FILES = [
     "routes/practice.js",
     "routes/report.js",
     "routes/user.js",
+    # ===== 2026-12-05 App 端发行：设备登录 + 应用内举报 =====
+    # 三个新文件，漏加进清单的后果见上面 2026-10-11 那段说明（改不上线且不报错）
+    "utils/deviceIdentity.js",
+    "models/ContentFlag.js",
+    "controllers/flagController.js",
     "utils/contentSecurity.js",
     "utils/distributedLock.js",
     "utils/errors.js",
