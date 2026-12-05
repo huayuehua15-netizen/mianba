@@ -66,6 +66,21 @@ const calcDimensionAverages = (scoredRounds) => {
 }
 
 /**
+ * 该轮是否有追问作答（2026-11-25 线上真实案例）。
+ *
+ * 追问是同一道题的深化：用户在主答后又被追问 1-2 次，往往在这上面写的字数比主答
+ * 还多（线上实测主答 565 字 + 追问 4725/5389 字）。但评分只记在主回答的 round_score
+ * 上，追问内容**完全不参与评分** —— 用户答了一万多字，报告只按主答那 5 分算成 36 分，
+ * 他的原话是「我练这么多场，怎么一场都没达标」。追问必须一并计入补评。
+ *
+ * 提到模块级是因为 calculateTotalScore 也要用同一套口径：两处算法不一致时，
+ * 「用本地算法复核报告」会得出一个永远对不上的数（这是踩过的坑，别再下沉回函数内）。
+ */
+const hasFollowUpAnswer = (r) =>
+  Array.isArray(r.follow_ups) &&
+  r.follow_ups.some((f) => String((f && f.user_answer) || '').trim())
+
+/**
  * 生成评分报告
  *
  * 修复 P0-2 落地：用 Redis 分布式锁替换原进程内 Set（generatingReports）。
@@ -131,15 +146,8 @@ const _generateReport = async (interview_id, user_id) => {
      但线上还有另一类——用户答了实质内容、round_score 却整个是空（评分调用
      中途失败没写兜底标记）。这类轮次既不进补评、又被 unscored_rounds 计入
      「未评估」，结果永久拉低分数且无人修复。现在一并纳入补评。 */
-  /* 该轮是否有追问作答（2026-11-25 线上真实案例）。
-     追问是同一道题的深化：用户在主答后又被追问 1-2 次，往往在这上面写的字数比主答
-     还多（线上实测主答 565 字 + 追问 4725/5389 字）。但评分只记在主回答的 round_score
-     上，追问内容**完全不参与评分** —— 用户答了一万多字，报告只按主答那 5 分算成 36 分，
-     他的原话是「我练这么多场，怎么一场都没达标」。追问必须一并计入补评。 */
-  const hasFollowUpAnswer = (r) =>
-    Array.isArray(r.follow_ups) &&
-    r.follow_ups.some((f) => String((f && f.user_answer) || '').trim())
-
+  /* 该轮是否有追问作答（2026-11-25 线上真实案例）—— 已提到模块级，见文件头。
+     这里保留引用点，便于读代码时知道「为什么自我介绍轮带追问也能计分」。 */
   const fallbackRounds = rounds.filter((r) => {
     const mainAnswered = String(r.user_answer || '').trim()
     const fuAnswered = hasFollowUpAnswer(r)
@@ -512,9 +520,18 @@ exports.getReport = async (interview_id, user_id) => {
 
 /**
  * 计算总分（本地算法，用于校验与统计复用）
+ *
+ * ⚠️ 筛选口径必须与 generateReport 里的 scoredRounds 完全一致：
+ *   有评分 + 非兜底 + （非自我介绍 或 有追问作答）
+ * 任何一处漏掉，「用本地算法复核报告」都会算出与报告不同的数，
+ * 而这种不一致极难发现 —— 没人会为一份看起来正常的报告去对账。
  */
 exports.calculateTotalScore = (rounds) => {
-  const scoredRounds = (rounds || []).filter(r => r.round_score && r.question_type !== '自我介绍')
+  const scoredRounds = (rounds || []).filter(r =>
+    r.round_score &&
+    !r.score_fallback &&
+    (r.question_type !== '自我介绍' || hasFollowUpAnswer(r))
+  )
   if (scoredRounds.length === 0) return 0
 
   const averages = calcDimensionAverages(scoredRounds)
