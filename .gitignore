@@ -65,3 +65,18 @@ __pycache__/
 # 业务流程图的 PNG 导出（954KB 二进制，由 docs/flowchart/gen_flowchart.py 生成，
 # 需要时重新跑脚本即可；矢量版 .svg 与生成脚本入库）
 docs/业务流程图.png
+
+# Android 发布签名（绝对不入库）
+# .keystore 一旦泄露，任何人都能用你的身份给「同包名」的包签名并分发；
+# Play 的「上传密钥」机制也不认这个，泄露后只能走密钥重置申诉。
+# 备份两份在离线介质里（U 盘 + 密码管理器附件），丢了就永久无法更新这个应用。
+client/signing/*.keystore
+client/signing/*.jks
+client/signing/*.p12
+client/signing/keystore.properties
+
+# 离线打包产物（HBuilderX 生成，几十 MB，不入库）
+client/unpackage/
+client/dist/
+client/local.properties
+client/build.gradle.local
