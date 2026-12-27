@@ -1564,7 +1564,12 @@ onMounted(() => {
   // 直接开表计时，否则第一道题的回答时长永远为 0
   startTimer()   // 计时始终进行（见 watch(questionKey) 上的说明），仅显示受 timer_enabled 控制
 
-  uni.setKeepScreenOn({ keepScreenOn: true })
+  /* 屏幕常亮：H5 不支持 uni.setKeepScreenOn —— 直接调用会 reject 出一个**非 Error 对象**，
+     在浏览器里留下一条未捕获的 promise rejection（真机走查实测到 'setKeepScreenOn:fail
+     method not supported'）。能力不存在就跳过，存在也带 fail 兜底，绝不让它冒泡。 */
+  if (typeof uni.setKeepScreenOn === 'function') {
+    uni.setKeepScreenOn({ keepScreenOn: true, fail: () => {} })
+  }
   scrollToBottom()
   /* v32：量一次对话区真实高度，供"是否贴底"判定使用。
      延迟一帧 —— 首帧时 .chat-area 可能还没拿到最终高度（顶栏 padding 由
@@ -1600,7 +1605,9 @@ onUnmounted(() => {
      用户中途返回后仍会触发 → resetInterview + redirectTo 报告页。 */
   clearTimeout(endTimer1)
   clearTimeout(endTimer2)
-  uni.setKeepScreenOn({ keepScreenOn: false })
+  if (typeof uni.setKeepScreenOn === 'function') {
+    uni.setKeepScreenOn({ keepScreenOn: false, fail: () => {} })
+  }
 })
 </script>
 
