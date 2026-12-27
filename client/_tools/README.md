@@ -186,13 +186,13 @@ python _tools/make_icon_draft.py
 
 # 3. 渲染接触印相（浅色 + 深色两版）
 node ~/.workbuddy/skills/morii-icon/build-gallery.mjs build _tools/morii-icons.draft.js \
-  --out C:/Users/niu/AppData/Local/Temp/iconcheck
+  --out /iconcheck
 
 # 4. 渲染真实尺寸并排图（16/32/48px，浅+深），再用 Chrome 截图
 python _tools/make_icon_detail.py
 "/c/Program Files/Google/Chrome/Application/chrome.exe" --headless=new --disable-gpu \
   --hide-scrollbars --force-device-scale-factor=1 --screenshot=<out>.png \
-  --window-size=1080,640 "file:///C:/Users/niu/AppData/Local/Temp/iconcheck/detail2.html"
+  --window-size=1080,640 "file:////iconcheck/detail2.html"
 
 # 5. 目视确认后写入图标库（base64 + #1A1A1A 烘焙）
 python _tools/add_morii_icons.py
