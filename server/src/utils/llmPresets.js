@@ -55,6 +55,48 @@ const PRESETS = {
 
 const PRESET_IDS = Object.keys(PRESETS)
 
+/* 语音（TTS / ASR）通道常量。
+   百炼的对话走 OpenAI 兼容端点（compatible-mode/v1），而 TTS/ASR 走**原生**端点
+   （api/v1）—— 两者同一把 DashScope Key。所以 provider=bailian 时，
+   用户只需填一次 Key，对话与语音就都自带了，不必再抄一遍。 */
+const VOICE = {
+  dashscope_base: 'https://dashscope.aliyuncs.com/api/v1',
+  tts_model: 'cosyvoice-v3-flash',
+  asr_model: 'qwen3-asr-flash'
+}
+
+/** 校验一段 API Key（对话与语音共用同一套格式约束） */
+const checkApiKey = (raw, label) => {
+  const key = String(raw || '').trim()
+  if (!key || key.length < 8) return { ok: false, message: `${label} 格式不正确（至少 8 位）` }
+  if (key.length > 256 || /\s/.test(key)) return { ok: false, message: `${label} 格式不正确（不含空格，256 位以内）` }
+  return { ok: true, key }
+}
+
+/** 校验一个服务端将要主动发起请求的出站地址（HTTPS + 非私网 + 不带凭据片段） */
+const checkOutboundUrl = (raw, { required, fallback = '' }) => {
+  const src = String(raw || '').trim() || fallback
+  if (required && !src) return { ok: false, message: '请填写 API Base URL' }
+  const url = parseBaseUrl(src)
+  if (!url) return { ok: false, message: 'Base URL 格式不正确（须为 http/https 地址）' }
+  /* 出站协议收紧：生产环境只允许 HTTPS（密钥明文走 HTTP 等于公开）。
+     开发环境额外放行**回环地址**，否则本地拿个假服务（mockAI / 假 DashScope）
+     就没法验证 BYOK 链路 —— 而 BYOK 是最需要离线验证的功能。 */
+  const isDev = String(process.env.NODE_ENV || 'development') !== 'production'
+  const isLoopback = /^(localhost|127\.0\.0\.1|\[::1\]|::1)$/.test(url.hostname)
+  if (url.protocol !== 'https:' && !(isDev && isLoopback)) {
+    return { ok: false, message: 'Base URL 必须是 HTTPS 地址' }
+  }
+  /* 私网拦截同样只对回环开这个 dev 例外；其余内网段（10/172.16-31/192.168/
+     169.254 元数据/CGNAT）在任何环境都一律拒绝 —— 云元数据探测不会因为
+     「这是开发模式」就变安全。 */
+  if (isPrivateHost(url.hostname) && !(isDev && isLoopback)) {
+    return { ok: false, message: 'Base URL 不允许指向内网或本机地址' }
+  }
+  if (url.username || url.password) return { ok: false, message: 'Base URL 不允许携带账号密码片段' }
+  return { ok: true, base_url: `${url.protocol}//${url.host}${url.pathname.replace(/\/+$/, '')}` }
+}
+
 /** URL 构造成功且协议是 http/https 才算合法候选 */
 const parseBaseUrl = (raw) => {
   let url
@@ -97,7 +139,14 @@ const isPrivateHost = (hostname) => {
 
 /**
  * 校验并规范化一份 BYOK 配置（来自请求头或 /llm/test 的 body）
- * @returns {{ ok: boolean, message?: string, config?: {provider, base_url, api_key, model} }}
+ * @returns {{ ok: boolean, message?: string, config?: {provider, base_url, api_key, model, voice?} }}
+ *
+ * voice 字段（2026-12-27 新增，语音也支持自带 Key）：
+ *   · provider=bailian 且未显式给 voice → **自动复用同一把 DashScope Key**，
+ *     对话 + TTS + ASR 全部走用户自己的额度（一次填写）；
+ *   · 其它厂商想自带语音 → 显式传 voice.api_key（必须是百炼 DashScope Key，
+ *     因为本项目的 TTS/ASR 实现是 DashScope 协议）；
+ *   · 完全不带 voice → 语音继续走服务端内置 Key（作者额度）。
  */
 const validateLlmConfig = (input) => {
   if (!input || typeof input !== 'object') return { ok: false, message: '模型配置格式不正确' }
@@ -107,42 +156,50 @@ const validateLlmConfig = (input) => {
   }
   const preset = PRESETS[provider]
 
-  const apiKey = String(input.api_key || '').trim()
-  if (!apiKey || apiKey.length < 8) return { ok: false, message: 'API Key 格式不正确（至少 8 位）' }
-  if (apiKey.length > 256 || /\s/.test(apiKey)) return { ok: false, message: 'API Key 格式不正确（不含空格，256 位以内）' }
+  const key = checkApiKey(input.api_key, 'API Key')
+  if (!key.ok) return { ok: false, message: key.message }
+  const apiKey = key.key
 
   const model = String(input.model || preset.model || '').trim().slice(0, 100)
   if (!model) return { ok: false, message: '请填写模型名称' }
 
-  // base_url：预置厂商锁定官方地址（不信任用户改写，防把请求引到仿冒端点偷 key）；
-  // 自定义通道必须手填，且按下方 SSRF 规则校验
-  let baseSource = provider === 'custom' ? String(input.base_url || '') : preset.base_url
-  if (provider === 'custom' && !baseSource.trim()) {
-    return { ok: false, message: '自定义通道请填写 API Base URL' }
-  }
-  const url = parseBaseUrl(baseSource)
-  if (!url) return { ok: false, message: 'Base URL 格式不正确（须为 http/https 地址）' }
-  // 出站协议收紧：生产环境只允许 HTTPS（密钥明文走 HTTP 等于公开）；开发环境放行本地调试
-  const isDev = String(process.env.NODE_ENV || 'development') !== 'production'
-  if (url.protocol !== 'https:' && !(isDev && /^(localhost|127\.0\.0\.1|\[::1\])$/.test(url.hostname))) {
-    return { ok: false, message: 'Base URL 必须是 HTTPS 地址' }
-  }
-  if (isPrivateHost(url.hostname)) {
-    return { ok: false, message: 'Base URL 不允许指向内网或本机地址' }
-  }
-  if ((url.username || url.password)) {
-    return { ok: false, message: 'Base URL 不允许携带账号密码片段' }
+  /* base_url：预置厂商锁定官方地址（不信任用户改写，防把请求引到仿冒端点偷 key）；
+     自定义通道必须手填，且按 SSRF 规则校验 */
+  const u = checkOutboundUrl(provider === 'custom' ? input.base_url : preset.base_url, {
+    required: provider === 'custom',
+    fallback: preset.base_url
+  })
+  if (!u.ok) return { ok: false, message: u.message }
+
+  // ---- 语音通道 ----
+  let voice = null
+  const rawVoice = input.voice && typeof input.voice === 'object' ? input.voice : null
+  if (rawVoice && String(rawVoice.api_key || '').trim()) {
+    const vk = checkApiKey(rawVoice.api_key, '语音 API Key')
+    if (!vk.ok) return { ok: false, message: vk.message }
+    const vu = checkOutboundUrl(rawVoice.base_url, { required: false, fallback: VOICE.dashscope_base })
+    if (!vu.ok) return { ok: false, message: `语音服务：${vu.message}` }
+    voice = {
+      api_key: vk.key,
+      base_url: vu.base_url,
+      tts_model: String(rawVoice.tts_model || VOICE.tts_model).trim().slice(0, 100) || VOICE.tts_model,
+      asr_model: String(rawVoice.asr_model || VOICE.asr_model).trim().slice(0, 100) || VOICE.asr_model
+    }
+  } else if (provider === 'bailian' && input.voice !== false) {
+    // 百炼一把 Key 通吃：compatible-mode 做对话、原生 api/v1 做语音
+    voice = { api_key: apiKey, base_url: VOICE.dashscope_base, tts_model: VOICE.tts_model, asr_model: VOICE.asr_model }
   }
 
   return {
     ok: true,
     config: {
       provider,
-      base_url: `${url.protocol}//${url.host}${url.pathname.replace(/\/+$/, '')}`,
+      base_url: u.base_url,
       api_key: apiKey,
-      model
+      model,
+      voice
     }
   }
 }
 
-module.exports = { PRESETS, PRESET_IDS, validateLlmConfig, isPrivateHost }
+module.exports = { PRESETS, PRESET_IDS, VOICE, validateLlmConfig, isPrivateHost, checkApiKey, checkOutboundUrl }

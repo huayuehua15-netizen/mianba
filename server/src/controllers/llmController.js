@@ -15,6 +15,7 @@ const { success, error } = require('../utils/response')
 const { validateLlmConfig } = require('../utils/llmPresets')
 const { runWithLlmConfig } = require('../utils/llmContext')
 const aiService = require('../services/aiService')
+const ttsService = require('../services/ttsService')
 const logger = require('../utils/logger')
 
 /* 把上游错误分类成用户能据此行动的原因。
@@ -69,7 +70,36 @@ exports.test = async (req, res, next) => {
 
     const elapsed = Date.now() - startedAt
     logger.info(`【模型接入测试成功】provider=${llmConfig.provider} model=${llmConfig.model} ${elapsed}ms`)
-    res.json(success({ ok: true, elapsed_ms: elapsed, model: llmConfig.model }, '连接成功'))
+
+    /* 语音连通性（可选）：用户在设置页勾了「语音也用自带 Key」时，
+       光测对话不够 —— 对话走 OpenAI 兼容端点、语音走 DashScope 原生端点，
+       两者权限/模型可用性是独立的。这里只合成两个字，成本可忽略。 */
+    let voice = { tested: false }
+    if (req.body && req.body.check_voice) {
+      if (!llmConfig.voice) {
+        voice = { tested: false, skipped: '未配置语音 Key' }
+      } else {
+        const v0 = Date.now()
+        try {
+          const vr = await runWithLlmConfig(llmConfig, () => ttsService.testVoice())
+          voice = { tested: true, ok: true, elapsed_ms: Date.now() - v0, model: vr.model }
+          logger.info(`【语音接入测试成功】model=${vr.model} ${Date.now() - v0}ms`)
+        } catch (e) {
+          const { code, text } = classifyLlmError(e)
+          logger.warn(`【语音接入测试失败】code=${code} err=${e.message}`)
+          /* 语音失败不算整体失败：对话已通，用户仍可用文字完成整场面试。
+             所以返回 ok=true + voice 子结果，由界面分开提示，避免「明明能用却整体报错」。 */
+          voice = { tested: true, ok: false, code, message: text }
+        }
+      }
+    }
+
+    res.json(success({
+      ok: true,
+      elapsed_ms: elapsed,
+      model: llmConfig.model,
+      voice
+    }, voice.tested && voice.ok === false ? '对话模型可用，语音未通过' : '连接成功'))
   } catch (err) {
     next(err)
   }

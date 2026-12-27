@@ -7,6 +7,9 @@ const aiService = require('./aiService')
 const scoreService = require('./scoreService')
 const ttsService = require('./ttsService')
 const config = require('../config')
+// 语音通道按请求解析：自带 Key 的用户（BYOK）即便服务端没配百炼 Key，
+// 也必须照常预合成，否则每道题用户都要干等一段合成时间（预合成等于白做）。
+const { resolveVoiceChannel } = require('../utils/voiceChannel')
 const logger = require('../utils/logger')
 const contentSecurity = require('../utils/contentSecurity')
 const { withLock } = require('../utils/distributedLock')
@@ -165,7 +168,7 @@ exports.createInterview = async (params) => {
     }
   }
 
-  if (config.tts?.apiKey && firstQuestion.content) {
+  if (resolveVoiceChannel().apiKey && firstQuestion.content) {
     ttsService.prefetch(firstQuestion.content, tts_voice)
   }
 
@@ -457,7 +460,7 @@ const _processAnswer = async (params) => {
   //    人已经不在了，再合成 ≤8 段纯属白烧配额（线上 TTS 429 的主要来源之一）。
   if (aborted()) {
     logger.info(`客户端已断开，跳过 TTS 预合成: interview=${interview_id}, round=${round_number}`)
-  } else if (config.tts?.apiKey && aiResult.content && (aiResult.feedback_type === 'follow_up' || aiResult.feedback_type === 'next_question')) {
+  } else if (resolveVoiceChannel().apiKey && aiResult.content && (aiResult.feedback_type === 'follow_up' || aiResult.feedback_type === 'next_question')) {
     ttsService.prefetch(aiResult.content, session.tts_voice)
   }
 

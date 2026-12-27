@@ -1,5 +1,6 @@
 const axios = require('axios')
 const config = require('../config')
+const { resolveVoiceChannel } = require('../utils/voiceChannel')
 const logger = require('../utils/logger')
 const { withRetry } = require('../utils/retry')
 const { isOverloadError, markOverload } = require('../utils/overload')
@@ -22,10 +23,15 @@ const { isOverloadError, markOverload } = require('../utils/overload')
 // base64 体积上限（对应原始音频约 7MB，60s 录音远达不到）
 const MAX_B64_CHARS = 10 * 1024 * 1024
 
-const isConfigured = () => !!config.tts.apiKey // ASR 与 TTS 共用同一把百炼 key
+/* 本次请求实际使用的语音通道：优先用户自带的百炼 Key（BYOK），否则服务端内置。
+   ASR 与 TTS 共用同一把 DashScope Key，所以与 ttsService 复用同一个解析器。 */
+const isConfigured = () => !!resolveVoiceChannel().apiKey
 
 const recognize = async (audioBase64, mime = 'audio/mpeg') => {
-  if (!isConfigured()) {
+  /* 通道只解析一次并复用：重试会多次进入 axios 回调，若每次再读 ALS，
+     一旦将来有人在重试间 await 了别的作用域，就可能拿到不同的 Key（隐性错乱）。 */
+  const ch = resolveVoiceChannel()
+  if (!ch.apiKey) {
     const err = new Error('ASR 未配置')
     err.code = 'ASR_NOT_CONFIGURED'
     throw err
@@ -62,9 +68,9 @@ const recognize = async (audioBase64, mime = 'audio/mpeg') => {
   try {
     res = await withRetry(
       () => axios.post(
-        `${config.tts.baseUrl}/services/aigc/multimodal-generation/generation`,
+        `${ch.baseUrl}/services/aigc/multimodal-generation/generation`,
         {
-          model: 'qwen3-asr-flash',
+          model: ch.asrModel,
           input: {
             messages: [
               {
@@ -79,7 +85,8 @@ const recognize = async (audioBase64, mime = 'audio/mpeg') => {
         },
         {
           headers: {
-            Authorization: `Bearer ${config.tts.apiKey}`,
+            // 日志与错误里都不出现这把 Key（见 utils/voiceChannel.js 的约束）
+            Authorization: `Bearer ${ch.apiKey}`,
             'Content-Type': 'application/json'
           },
           timeout: 30000

@@ -29,10 +29,13 @@
    等于把所有人的数据合并成一个账号。生产环境该值为 true 时进程拒绝启动。
 
 4. **BYOK 请求头（`x-llm-config`）里的密钥只在内存中存活一个请求**。
-   服务端不落库、不写日志（`server/src/services/aiService.js` 的日志只打
-   `baseUrl` 与 `model`）。但请注意：
+   服务端不落库、不写日志（`server/src/services/aiService.js` 与
+   `ttsService.js` / `asrService.js` 的日志只打 `baseUrl`、`model` 与通道类型，
+   **绝不含 Key**）。这把 Key 同时覆盖对话与语音（TTS/ASR）。但请注意：
    - 你必须全程 HTTPS，否则密钥会在网络上明文传输；
-   - 用户在第三方模型厂商处产生的费用由用户自担，与本项目无关。
+   - 用户在第三方模型厂商处产生的费用由用户自担，与本项目无关；
+   - 语音合成结果的缓存键**按通道隔离**（`byok` / `builtin` 分桶），
+     避免别人的 Key 生成的音频被你的用户命中，反之亦然。
 
 5. **自定义 `base_url` 有 SSRF 防护，但请不要关掉它**。
    `server/src/utils/llmPresets.js` 只允许 HTTPS，并拒绝私网/保留地址段。

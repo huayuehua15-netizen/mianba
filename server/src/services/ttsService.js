@@ -1,6 +1,7 @@
 const axios = require('axios')
 const crypto = require('crypto')
 const config = require('../config')
+const { resolveVoiceChannel } = require('../utils/voiceChannel')
 const logger = require('../utils/logger')
 const { withRetry } = require('../utils/retry')
 const { isOverloadError, markOverload, OVERLOAD_MESSAGE } = require('../utils/overload')
@@ -38,7 +39,9 @@ const MAX_SEGMENTS = 8
 // 结果缓存上限：超过就按 expiresAt 最旧优先淘汰（见下方写入处的说明）
 const RESULT_CACHE_MAX = 300
 
-const isConfigured = () => !!config.tts.apiKey
+/* 是否可用：服务端内置 Key，或本次请求带了用户自己的语音 Key（BYOK）都算。
+   只看 config.tts.apiKey 会让「自带 Key 的用户」被误判为未配置而整段静默不播报。 */
+const isConfigured = () => !!resolveVoiceChannel().apiKey
 
 // 音色白名单（cosyvoice-v3-flash 可用，来自官方音色列表 v3 段，普通话）
 // 用户在面试配置页选择，随 interview 参数流转到预合成与播报
@@ -87,8 +90,16 @@ const resolveVoice = (voice) => {
   return config.tts.voice
 }
 
-const textHash = (safeText, voice) =>
-  crypto.createHash('md5').update(`${safeText}|${voice}|${config.tts.model}`).digest('hex')
+/* 缓存键必须带上「用的是谁的通道」：
+   同一段文本 + 同一音色 + 同一模型，内容确实一样，但 BYOK 合成出来的 URL 是
+   在用户自己账号下产生的。不区分通道就会让内置用户的请求命中别人 Key 生成的音频
+   （反之亦然），既造成跨账号耦合，也让「谁产生了费用」变得说不清。 */
+const textHash = (safeText, voice) => {
+  const ch = resolveVoiceChannel()
+  return crypto.createHash('md5')
+    .update(`${safeText}|${voice}|${ch.ttsModel}|${ch.byok ? 'byok' : 'builtin'}`)
+    .digest('hex')
+}
 
 // 分段策略：**首段 = 第一句**（最短路径，~1.5-2.5s 即可开播），
 // 其余句子贪心打包成 ≤60 字的段并行合成。
@@ -151,16 +162,19 @@ const splitSegments = (text) => {
 //   先用文字作答」。注意：**不改 withRetry 自身的重试判定与退避节奏**，
 //   只在它抛出之后改写错误。
 const synthesizeSegment = async (segText, voice) => {
+  // 通道在重试之外解析一次：重试多次也必须用同一把 Key
+  const ch = resolveVoiceChannel()
   try {
     return await withRetry(async () => {
       const res = await axios.post(
-        `${config.tts.baseUrl}/services/audio/tts/SpeechSynthesizer`,
+        `${ch.baseUrl}/services/audio/tts/SpeechSynthesizer`,
         {
-          model: config.tts.model,
+          model: ch.ttsModel,
           input: { text: segText, voice, format: 'mp3', sample_rate: 24000, language_hints: ['zh'] }
         },
         {
-          headers: { Authorization: `Bearer ${config.tts.apiKey}`, 'Content-Type': 'application/json' },
+          // 日志/错误对象里都不出现这把 Key（voiceChannel 的既有约束）
+          headers: { Authorization: `Bearer ${ch.apiKey}`, 'Content-Type': 'application/json' },
           timeout: 20000
         }
       )
@@ -403,4 +417,19 @@ const prefetch = (text, voice) => {
   try { startJob(text, voice) } catch (e) { /* 未配置密钥等静默忽略 */ }
 }
 
-module.exports = { startJob, getJob, prefetch, isConfigured, VOICES }
+/* 供「模型接入 · 测试连接」用的最小语音连通性探测。
+   刻意不复用 startJob：那是异步 job + 客户端轮询，测试要的是同步结论。
+   只合成两个字，成本可忽略；音色用服务端默认（官方通用音色，任何 Key 都能调）。
+   错误原样抛出，由控制器统一分类成可行动的文案。 */
+const testVoice = async () => {
+  const ch = resolveVoiceChannel()
+  if (!ch.apiKey) {
+    const err = new Error('未配置语音服务 Key')
+    err.code = 'VOICE_NOT_CONFIGURED'
+    throw err
+  }
+  const r = await synthesizeSegment('好。', config.tts.voice)
+  return { url: r.url, model: ch.ttsModel, byok: ch.byok }
+}
+
+module.exports = { startJob, getJob, prefetch, isConfigured, testVoice, VOICES }

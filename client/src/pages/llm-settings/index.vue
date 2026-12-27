@@ -126,10 +126,44 @@
         <text v-if="activeLabel" class="active-line">当前已接入：{{ activeLabel }}</text>
       </view>
 
-      <!-- ③ 恢复内置 -->
+      <!-- ③ 语音服务（题目播报 + 语音作答识别） -->
       <view class="menu-group">
         <view class="group-title">
           <text class="group-index">03</text>
+          <text class="group-title-text">语音服务</text>
+          <view class="group-line"></view>
+        </view>
+
+        <!-- 百炼：同一把 Key 既能对话也能出语音，默认帮你打开 -->
+        <view v-if="sameKeyVoice" class="switch-row" hover-class="hover-press" @click="form.voice_off = !form.voice_off">
+          <view class="menu-text-wrap">
+            <text class="menu-text">语音也用这把百炼 Key</text>
+            <text class="menu-desc">{{ form.voice_off ? '已关闭：题目播报与识别仍走服务器内置额度' : '已开启：对话、播报、识别全部消耗你自己的百炼额度' }}</text>
+          </view>
+          <view class="switch" :class="{ on: !form.voice_off }"><view class="switch-dot"></view></view>
+        </view>
+
+        <!-- 其它厂商：本项目语音实现是 DashScope 协议，需另给一把百炼 Key -->
+        <template v-else>
+          <view class="field">
+            <text class="field-label">百炼 Key（选填）</text>
+            <input
+              class="field-input"
+              :value="form.voice.api_key"
+              password
+              placeholder="留空则语音走服务器内置额度"
+              placeholder-class="field-placeholder"
+              @input="(e) => form.voice.api_key = e.detail.value"
+            />
+          </view>
+          <text class="voice-note">填了这把 Key 后，题目播报（cosyvoice）与语音作答识别（qwen3-asr）都走你自己的百炼额度；不填也能正常面试，只是语音仍消耗服务器额度。</text>
+        </template>
+      </view>
+
+      <!-- ④ 恢复内置 -->
+      <view class="menu-group">
+        <view class="group-title">
+          <text class="group-index">04</text>
           <text class="group-title-text">恢复内置</text>
           <view class="group-line"></view>
         </view>
@@ -152,7 +186,7 @@ import { testLlmConfig } from '@/api/llm'
 import { getDailyQuota } from '@/api/interview'
 
 const presets = LLM_PRESETS
-const form = ref({ provider: 'deepseek', api_key: '', model: '', base_url: '' })
+const form = ref({ provider: 'deepseek', api_key: '', model: '', base_url: '', voice: { api_key: '' }, voice_off: false })
 const testing = ref(false)
 const freeRemaining = ref(-1)
 const byokMode = ref(false)
@@ -201,15 +235,27 @@ const goBack = () => {
 const selectProvider = (id) => {
   if (form.value.provider === id) return
   const keepKey = form.value.api_key
-  form.value = { provider: id, api_key: keepKey, model: '', base_url: '' }
+  // 切厂商时保留语音 Key（不同厂商都可能想复用同一把百炼语音 Key），但重置 voice_off
+  form.value = { provider: id, api_key: keepKey, model: '', base_url: '', voice: { api_key: form.value.voice.api_key || '' }, voice_off: false }
 }
+
+/* 该厂商的 Key 能否直接用于语音（只有百炼可以） */
+const sameKeyVoice = computed(() => !!currentPreset.value.voice_same_key)
 
 const loadState = () => {
   const cfg = getLlmConfig()
   if (cfg) {
-    form.value = { provider: cfg.provider, api_key: cfg.api_key, model: cfg.model, base_url: cfg.base_url || '' }
+    form.value = {
+      provider: cfg.provider,
+      api_key: cfg.api_key,
+      model: cfg.model,
+      base_url: cfg.base_url || '',
+      voice: { api_key: (cfg.voice && cfg.voice.api_key) || '' },
+      voice_off: !!cfg.voice_off
+    }
     const p = presets.find((x) => x.id === cfg.provider)
-    activeLabel.value = `${p ? p.label : cfg.provider} · ${cfg.model}`
+    const voiceTag = sameKeyVoice.value ? (cfg.voice_off ? '' : ' + 语音') : (cfg.voice && cfg.voice.api_key ? ' + 语音' : '')
+    activeLabel.value = `${p ? p.label : cfg.provider} · ${cfg.model}${voiceTag}`
   } else {
     activeLabel.value = ''
   }
@@ -230,19 +276,36 @@ const loadQuota = async () => {
   }
 }
 
-/* 组装待校验/待保存的配置；本地先挡一道格式问题，减少一次白跑网络 */
+/* 组装待校验/待保存的配置；本地先挡一道格式问题，减少一次白跑网络。
+   ⚠️ 不要在 cfg 的字面量里引用 cfg 自己（TDZ 会直接抛 ReferenceError），
+   所以语音字段是建完对象再挂上去的。 */
 const buildConfig = () => {
+  const apiKey = (form.value.api_key || '').trim()
+  const voiceKey = (form.value.voice.api_key || '').trim()
   const cfg = {
     provider: form.value.provider,
-    api_key: (form.value.api_key || '').trim(),
+    api_key: apiKey,
     model: (form.value.model || currentPreset.value.model || '').trim(),
-    base_url: (form.value.base_url || '').trim()
+    base_url: (form.value.base_url || '').trim(),
+    voice_off: !!form.value.voice_off
   }
   if (!cfg.api_key) return { error: '请先填写 API Key' }
   if (cfg.provider === 'custom' && !/^https:\/\/.+/.test(cfg.base_url)) {
     return { error: '自定义通道需填写 https:// 开头的 Base URL' }
   }
   if (!cfg.model) return { error: '请填写模型名' }
+
+  if (sameKeyVoice.value) {
+    // 百炼：默认复用对话那把 Key；用户主动关掉则显式传 false，服务端就不再继承
+    cfg.voice = cfg.voice_off ? false : { api_key: apiKey }
+  } else {
+    if (voiceKey && (voiceKey.length < 8 || voiceKey.length > 256 || /\s/.test(voiceKey))) {
+      return { error: '语音 Key 格式不正确（8-256 位，不含空格）' }
+    }
+    // 其它厂商：只有填了百炼 Key 才启用自带语音，否则继续走服务器内置额度
+    cfg.voice = voiceKey ? { api_key: voiceKey } : null
+    cfg.voice_off = false
+  }
   return { cfg }
 }
 
@@ -252,8 +315,22 @@ const onTest = async () => {
   if (error) return uni.showToast({ title: error, icon: 'none' })
   testing.value = true
   try {
-    await testLlmConfig(cfg)
-    uni.showToast({ title: '连接成功', icon: 'none' })
+    /* check_voice：只有本次真的会用到自带语音时才测（否则白烧一次合成）。
+       服务端返回 voice.tested / voice.ok，对话通了但语音失败时分开提示 ——
+       用户仍然可以正常文字面试，不该报整体失败。 */
+    const wantVoice = cfg.voice && cfg.voice !== false && cfg.voice.api_key
+    const d = await testLlmConfig(Object.assign({}, cfg, { check_voice: !!wantVoice }))
+    const v = (d && d.voice) || {}
+    if (wantVoice && v.tested && v.ok === false) {
+      uni.showModal({
+        title: '对话可用，语音未通过',
+        content: (v.message || '语音服务连接失败') + '\n\n你可以先保存：对话与评分正常，题目播报会暂时走服务器额度。',
+        showCancel: false,
+        confirmText: '知道了'
+      })
+    } else {
+      uni.showToast({ title: wantVoice ? '对话与语音均可用' : '连接成功', icon: 'none' })
+    }
   } catch (e) {
     // 服务端已脱敏（不含 key），原文透出便于定位（欠费/模型名错/key 错是三类高频）
     uni.showToast({ title: (e && e.message) || '连接失败，请检查配置', icon: 'none' })
@@ -502,5 +579,50 @@ initNavMetrics()
 
 .hover-press {
   opacity: 0.72;
+}
+/* ===== ③ 语音服务：开关行与说明（只用 uni.scss 令牌，不引入新色值） ===== */
+.switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24rpx;
+  padding: 24rpx 0;
+  border-top: 1rpx solid $rule;
+}
+
+.switch {
+  flex: none;
+  width: 84rpx;
+  height: 48rpx;
+  border-radius: 24rpx;
+  background: $paper-sunken;
+  box-shadow: inset 0 2rpx 4rpx rgba(23, 19, 14, 0.08);
+  padding: 4rpx;
+  transition: background 0.2s ease;
+}
+
+.switch.on {
+  background: $verm;
+}
+
+.switch-dot {
+  width: 40rpx;
+  height: 40rpx;
+  border-radius: 50%;
+  background: $paper-card;
+  box-shadow: 0 2rpx 6rpx rgba(23, 19, 14, 0.18);
+  transition: transform 0.2s ease;
+}
+
+.switch.on .switch-dot {
+  transform: translateX(36rpx);
+}
+
+.voice-note {
+  display: block;
+  margin-top: 16rpx;
+  font-size: 23rpx;
+  line-height: 1.6;
+  color: $ink-soft;
 }
 </style>
