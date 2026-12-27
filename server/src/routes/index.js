@@ -10,6 +10,7 @@ const aiSkillRoutes = require('./aiSkill')
 const practiceRoutes = require('./practice')
 const ttsRoutes = require('./tts')
 const asrRoutes = require('./asr')
+const llmRoutes = require('./llm')
 
 router.use('/auth', authRoutes)
 router.use('/user', userRoutes)
@@ -20,5 +21,6 @@ router.use('/ai-skill', aiSkillRoutes)
 router.use('/practice', practiceRoutes)
 router.use('/tts', ttsRoutes)
 router.use('/asr', asrRoutes)
+router.use('/llm', llmRoutes)
 
 module.exports = router

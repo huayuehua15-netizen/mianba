@@ -133,6 +133,14 @@
             <view class="group-line"></view>
           </view>
           <view class="menu-list">
+            <view hover-class="hover-press" class="menu-item" @click="goLlmSettings">
+              <view class="row-icon"><image class="row-icon-img" :src="ICONS.zap" mode="aspectFit" /></view>
+              <view class="menu-text-wrap">
+                <text class="menu-text">模型接入</text>
+                <text class="menu-desc">用自己的大模型 Key（DeepSeek / 通义 / Kimi / 智谱 / 豆包），密钥只存本机</text>
+              </view>
+              <image class="menu-arrow" :src="ICONS['chevron-right-ash']" mode="aspectFit" />
+            </view>
             <view hover-class="hover-press" class="menu-item" @click="showDataVisibility">
               <view class="row-icon"><image class="row-icon-img" :src="ICONS.eye" mode="aspectFit" /></view>
               <view class="menu-text-wrap">
@@ -704,6 +712,9 @@ const sheetLockStyle = computed(() => {
 })
 
 const goEditProfile = () => uni.navigateTo({ url: '/pages/profile-edit/index' })
+
+/* 模型接入（BYOK）：key 存本机，进页面时由 llm.js 从 storage 读取 */
+const goLlmSettings = () => uni.navigateTo({ url: '/pages/llm-settings/index' })
 
 const goBack = () => {
   const pages = getCurrentPages()

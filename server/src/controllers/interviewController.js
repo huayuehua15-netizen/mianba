@@ -4,6 +4,8 @@ const { success, error } = require('../utils/response')
 const { CODES, AppError } = require('../utils/errors')
 const logger = require('../utils/logger')
 const dailyQuota = require('../utils/dailyQuota')
+const freeQuota = require('../utils/freeQuota')
+const { getLlmConfig } = require('../utils/llmContext')
 
 /**
  * 创建面试
@@ -52,6 +54,20 @@ exports.create = async (req, res, next) => {
         return r.json(error('QUOTA_CHECK_UNAVAILABLE', e.message))
       }
       throw e
+    }
+
+    /* 免费体验额度闸门（2026-12 开源版）：内置模型只送 5 场面试。
+       · 请求带 x-llm-config（用户自己的模型）→ 不消耗免费额度，直接放行；
+       · 未带 → 原子扣减 1 场，扣无可扣则拒绝并引导接入自己的模型。
+       位置在每日限额之后、建会话之前 —— 与"先便宜校验再花钱"同序。 */
+    const usingByok = !!getLlmConfig()
+    if (!usingByok) {
+      const remaining = await freeQuota.consumeFreeInterview(req.userId)
+      if (remaining < 0) {
+        logger.info(`免费体验额度用尽: userId=${req.userId}`)
+        return res.status(403).json(error('FREE_QUOTA_EXHAUSTED',
+          '免费体验场次已用完。到「我的 → 设置 → 模型接入」填入你自己的 API Key 即可继续使用（支持 DeepSeek / 通义千问 / Kimi / 智谱 / 豆包）。'))
+      }
     }
 
     const result = await interviewService.createInterview({
@@ -226,6 +242,14 @@ exports.quota = async (req, res, next) => {
     }
     if (!q.degraded) data.remaining = q.remaining
     else data.degraded = true
+    /* 免费体验额度（2026-12 开源版）：前端据此展示「免费剩 N 场」并引导接入自己的模型。
+       查询失败不阻塞主响应（降级为不展示，与上面 remaining 的降级语义一致）。 */
+    try {
+      data.free_interview_remaining = await freeQuota.getFreeRemaining(req.userId)
+      data.byok = !!getLlmConfig()
+    } catch (e) {
+      logger.warn(`免费额度查询失败，本次不展示: userId=${req.userId}, ${e.message}`)
+    }
     res.json(success(data))
   } catch (err) {
     next(err)

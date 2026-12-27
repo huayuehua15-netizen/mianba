@@ -1,30 +1,48 @@
 // API 请求封装
 //
 // ===== 上线必读 =====
-// 生产：HTTPS 域名 https://api.ddntqts.cn（已备案 + Let's Encrypt 证书，
-//   Nginx 443 反代容器 3100，配置见 scripts/setup_nginx_tls.py）。
-// 开发：仍直连 http://47.102.152.63:3100（IP+HTTP），换 Wi-Fi 无需任何操作。
+// 后端地址**不写在源码里**，由构建期环境变量注入（见 client/.env.example）：
+//   VITE_API_BASE_URL       生产地址，必须是 HTTPS + 已备案域名（微信硬性要求，
+//                           IP / HTTP 审核不通过），且不带端口、不带路径
+//   VITE_DEV_API_BASE_URL   开发调试地址（可 HTTP + 局域网 IP）
+// 未配置时生产构建会得到占位域名，`scripts/check-release-artifact.js` 会拦下来，
+// 不会让一个「指向示例域名」的包悄悄发出去。
 //
-// ✅ 2026-10-10：域名备案完成 + 证书签发 + Nginx 443 已就绪，PROD_BASE_URL 已切到 HTTPS。
-//    微信公众平台「开发设置 → 服务器域名」需添加：https://api.ddntqts.cn
-//    （不带端口、不带路径、只能填子域名、须 HTTPS）
+// 微信公众平台「开发设置 → 服务器域名」要添加 VITE_API_BASE_URL 的那个域名。
 //
 // ⚠️ 验证域名必须用**真机体验版**：开发者工具开着「不校验合法域名」
 //    （project.config.json 的 urlCheck:false），工具里能跑不代表真机能跑。
 //
 // 临时覆盖（联调用）：uni.setStorageSync('api_base_url', 'http://IP:3100/api/v1')，
-// 下次请求即生效、无需重编译；上线前务必 uni.removeStorageSync('api_base_url')。
+// 下次请求即生效、无需重编译；仅开发构建生效（见下方 v31 上线安全闸）。
 import { useUserStore } from '@/store/modules/user'
+import { buildLlmHeader } from '@/utils/llm'
 
-// 生产：备案 HTTPS 域名（微信硬性要求 HTTPS + 已备案域名，IP/HTTP 审核不通过）
-const PROD_BASE_URL = 'https://api.ddntqts.cn/api/v1'
-// 开发：直连服务器 IP，省去本地起后端；HTTP 仅开发可用
-const DEV_BASE_URL = 'http://47.102.152.63:3100/api/v1'
+// BYOK（自带模型）请求头：用户在「设置 → 模型接入」保存的 key 只存本机，
+// 每请求透传给服务端即用即弃。未接入时返回空对象，header 保持原样。
+// try/catch 兜底：storage/编码异常绝不能让正常请求发不出去。
+const byokHeader = () => {
+  try {
+    const v = buildLlmHeader()
+    return v ? { 'X-Llm-Config': v } : {}
+  } catch (e) {
+    return {}
+  }
+}
+
+// 占位值刻意写成合法 HTTPS 形态：既能通过「必须 HTTPS」的结构校验，
+// 又一定会被守卫脚本的占位检测拦下（见 scripts/check-release-artifact.js 断言 B+）。
+const PLACEHOLDER_BASE_URL = 'https://your-api.example.com/api/v1'
+
+// 生产：构建期注入的备案 HTTPS 域名
+const PROD_BASE_URL = import.meta.env.VITE_API_BASE_URL || PLACEHOLDER_BASE_URL
+// 开发：默认打本机后端；跨设备真机联调用 VITE_DEV_API_BASE_URL 或 storage 覆盖
+const DEV_BASE_URL = import.meta.env.VITE_DEV_API_BASE_URL || 'http://127.0.0.1:3100/api/v1'
 
 const resolveBaseUrl = () => {
   /* v31 上线安全闸：生产构建下**彻底忽略** storage 覆盖。
    * 原来覆盖值优先级最高，且 api_base_url 会跨重新编译残留 ——
-   * 联调时 setStorageSync('api_base_url', 'http://47.102.152.63:3100') 忘了删，
+   * 联调时 setStorageSync('api_base_url', 'http://192.168.1.5:3100') 忘了删，
    * 就会让线上正式包把全部用户流量静默打到内网 IP 上（表现为所有人白屏/报错，
    * 而开发者工具里因为 urlCheck:false 完全看不出来）。
    * 文件头注释里「上线前务必 removeStorageSync」靠人记，这里从代码层堵死。 */
@@ -70,7 +88,8 @@ const request = (options) => {
       timeout: options.timeout || DEFAULT_TIMEOUT,
       header: {
         'Content-Type': 'application/json',
-        'Authorization': token ? `Bearer ${token}` : ''
+        'Authorization': token ? `Bearer ${token}` : '',
+        ...byokHeader()
       },
       success: (res) => {
         if (res.statusCode === 200) {
@@ -215,7 +234,8 @@ const streamRequest = (options) => {
       header: {
         'Content-Type': 'application/json',
         'Authorization': token ? `Bearer ${token}` : '',
-        'Accept': 'text/event-stream'
+        'Accept': 'text/event-stream',
+        ...byokHeader()
       },
       // 流式响应必须用 arraybuffer 才能走 onChunkReceived 拿到二进制分块
       responseType: 'arraybuffer',
@@ -323,7 +343,8 @@ const streamRequest = (options) => {
         header: {
           'Content-Type': 'application/json',
           'Authorization': token ? `Bearer ${token}` : '',
-          'Accept': 'text/event-stream'
+          'Accept': 'text/event-stream',
+          ...byokHeader()
         },
         // SSE 是 text/event-stream，绝不能让框架先按 json 解析一遍
         dataType: 'text',
@@ -374,7 +395,8 @@ const streamRequest = (options) => {
     method: options.method || 'POST',
     headers: {
       'Content-Type': 'application/json',
-      'Authorization': `Bearer ${uni.getStorageSync('token')}`
+      'Authorization': `Bearer ${uni.getStorageSync('token')}`,
+      ...byokHeader()
     },
     body: JSON.stringify(options.data || {}),
     signal: controller ? controller.signal : undefined

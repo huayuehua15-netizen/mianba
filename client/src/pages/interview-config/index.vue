@@ -267,7 +267,7 @@
           v-if="quota && quota.limit"
           class="quota-hint"
           :class="{ empty: quota.remaining <= 0 }"
-        >{{ quota.remaining > 0 ? `今日还剩 ${quota.remaining}/${quota.limit} 场 · 免费` : '今日次数已用完，明天 0 点恢复' }}</text>
+        >{{ quotaText }}</text>
       </view>
       <view
         class="start-btn"
@@ -457,6 +457,24 @@ const canStart = computed(() => !!form.value.position_name)
  * 不能因为一次查询失败就让用户无法开始面试。 */
 const quota = ref(null)
 const quotaExhausted = computed(() => !!(quota.value && quota.value.limit && quota.value.remaining <= 0))
+/* 免费体验额度文案（2026-12 开源版）：内置模型只送 5 场，用完引导接入自己的模型。
+   · 未接入 BYOK 且后端报了 free_interview_remaining → 拼在今日额度后面一起显示；
+   · 已接入 BYOK（byok: true）→ 内置额度不消耗，不显示，避免误导；
+   · 后端没报这个字段（旧版服务端/查询降级）→ 保持原 v31 文案不动。 */
+const freeRemaining = computed(() => {
+  if (!quota.value || quota.value.byok) return null
+  const n = quota.value.free_interview_remaining
+  return typeof n === 'number' ? n : null
+})
+const quotaText = computed(() => {
+  if (!quota.value) return ''
+  if (quota.value.remaining <= 0) return '今日次数已用完，明天 0 点恢复'
+  const today = `今日还剩 ${quota.value.remaining}/${quota.value.limit} 场`
+  if (freeRemaining.value === null) return `${today} · 免费`
+  return freeRemaining.value > 0
+    ? `${today} · 免费体验剩 ${freeRemaining.value} 场`
+    : `${today} · 免费场次已用完，可接入自己的模型`
+})
 const loadQuota = async () => {
   /* 未登录不打 quota（P1：401 会触发静默重登，绕过合规告知）。
    * 后端 GET /interviews/quota 整组挂了 authMiddleware，未登录必返 401；
@@ -646,6 +664,20 @@ const startInterview = async () => {
        这里只需用 toast 说清楚刚才发生了什么。 */
     if (e && (e.statusCode === 401 || e.authRequired)) {
       uni.showToast({ title: '登录已过期，请重新登录', icon: 'none' })
+      return
+    }
+    /* 免费体验额度用尽（2026-12 开源版）：这是引导接入自己模型的**转化时刻**，
+       不能只 toast —— 用 modal 明说"额度没了/怎么办"，确认键直接带去模型接入页。
+       服务端把免费额度扣减放在建会话之前，所以走到这里本场面试并未创建，
+       今日额度未被消耗，用户接好模型后点开始即可。 */
+    if (e && (e.code === 'FREE_QUOTA_EXHAUSTED' || (e.message || '').includes('免费体验'))) {
+      uni.showModal({
+        title: '免费场次已用完',
+        content: '内置模型免费体验共 5 场，已全部用完。接入你自己的大模型 API Key 即可继续使用（支持 DeepSeek / 通义千问 / Kimi / 智谱 / 豆包），密钥只保存在你的手机里。',
+        confirmText: '去接入模型',
+        cancelText: '暂不',
+        success: (r) => { if (r.confirm) uni.navigateTo({ url: '/pages/llm-settings/index' }) }
+      })
       return
     }
     uni.showToast({ title: e?.message || '创建面试失败，请重试', icon: 'none' })

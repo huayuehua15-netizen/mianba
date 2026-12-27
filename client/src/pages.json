@@ -80,6 +80,12 @@
       }
     },
     {
+      "path": "pages/llm-settings/index",
+      "style": {
+        "navigationStyle": "custom"
+      }
+    },
+    {
       "path": "pages/help/index",
       "style": {
         "navigationStyle": "custom"

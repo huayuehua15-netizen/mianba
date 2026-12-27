@@ -1,7 +1,9 @@
 const OpenAI = require('openai')
+const crypto = require('crypto')
 const config = require('../config')
 const logger = require('../utils/logger')
 const { getRedis } = require('../config/redis')
+const { getLlmConfig } = require('../utils/llmContext')
 const systemPrompt = require('../prompts/systemPrompt')
 const firstQuestionPrompt = require('../prompts/firstQuestion')
 const answerHandlerPrompt = require('../prompts/answerHandler')
@@ -41,28 +43,77 @@ const initClients = () => {
   }
 }
 
+/* ===== BYOK（用户自带模型）客户端缓存 =====
+ * 用户配置经 middleware/byok.js 校验后由 AsyncLocalStorage 供全链路读取。
+ * 缓存键用「baseUrl + key 的 SHA-256 前 16 位」而非明文 key ——
+ * 一是避免 Map 键长期持有多份密钥字符串，二是杜绝把 key 打进任何调试 dump。
+ * 缓存上限 512：纯数值兜底，超出即整体清空（正常流量下到不了，
+ * 最多损失一次客户端重建，无正确性影响）。 */
+const byokClients = new Map()
+const BYOK_CLIENT_CACHE_MAX = 512
+
+const getByokClient = (cfg) => {
+  const key = `${cfg.base_url}|${crypto.createHash('sha256').update(String(cfg.api_key)).digest('hex').slice(0, 16)}`
+  let client = byokClients.get(key)
+  if (!client) {
+    if (byokClients.size >= BYOK_CLIENT_CACHE_MAX) byokClients.clear()
+    client = new OpenAI({ apiKey: cfg.api_key, baseURL: cfg.base_url, timeout: AI_TIMEOUT_MS })
+    byokClients.set(key, client)
+  }
+  return client
+}
+
+/**
+ * 解析本次请求应使用的模型通道：
+ *   · AsyncLocalStorage 里有用户配置（BYOK）→ 用用户的 client/baseUrl/model；
+ *   · 没有 → 服务端内置单通道（作者的 DeepSeek key，受免费场次闸门限制）。
+ * 返回的 label 只含 baseUrl 与模型名，**绝不包含密钥本身**（日志铁律）。
+ */
+const resolveChannel = () => {
+  const cfg = getLlmConfig()
+  if (cfg && cfg.api_key) {
+    return {
+      client: getByokClient(cfg),
+      model: cfg.model,
+      baseUrl: cfg.base_url,
+      byok: true,
+      label: `byok:${cfg.model}@${cfg.base_url}`
+    }
+  }
+  initClients()
+  return {
+    client: mainClient,
+    model: config.ai.model,
+    baseUrl: config.ai.baseUrl,
+    byok: false,
+    label: `builtin:${config.ai.model}`
+  }
+}
+
 /**
  * 调用大模型（v35：单通道，不再有备选模型切换）
+ * 2026-12：支持 BYOK —— 当前请求带了用户自己的模型配置时，走用户的通道，
+ * 内置模型的额度闸门（免费场次）对这类请求不生效。
  *
  * 失败语义必须是**明确失败**：抛 AIServiceError 由调用方决定怎么兜底。
  * 不做「主备静默切换」——上一版正是因为它，主通道过期很久都没人发现。
  */
 const callChat = async (messages, options = {}) => {
-  initClients()
+  const channel = resolveChannel()
   const { temperature = 0.7, maxTokens = 2000, stream = false, onChunk } = options
   /* 单次调用可覆盖超时（见 AI_TIMEOUT_MS 上方说明）。 */
   const perCallTimeout = Number(options.timeoutMs) > 0 ? Number(options.timeoutMs) : AI_TIMEOUT_MS
 
   // 未配置 API key：立即抛错，由调用方走兜底流程（不等待网络超时）
-  if (!config.ai.apiKey) {
+  if (!channel.byok && !config.ai.apiKey) {
     logger.error('【AI 未配置】AI_API_KEY 为空，本次请求未调用模型，将走业务兜底')
     throw new AIServiceError('AI_API_KEY 未配置，请检查服务端环境变量')
   }
 
   let response
   try {
-    response = await mainClient.chat.completions.create({
-      model: config.ai.model,
+    response = await channel.client.chat.completions.create({
+      model: channel.model,
       messages,
       temperature,
       max_tokens: maxTokens,
@@ -73,8 +124,10 @@ const callChat = async (messages, options = {}) => {
     /* ⚠️ 这一行必须是 error 级别、且带模型名与 baseURL 的关键片段。
        上一版这里只 warn「主模型调用失败，尝试备选模型」，随后静默切到备选，
        于是「主通道已过期」这件事在日志里看起来只是普通重试，长期没人发现，
-       最终表现为用户拿到的全是兜底文案。现在单通道，失败即是失败。 */
-    logger.error(`【AI 调用失败】model=${config.ai.model} base=${config.ai.baseUrl} err=${err.message}`)
+       最终表现为用户拿到的全是兜底文案。现在单通道，失败即是失败。
+       ⚠️ BYOK 通道的 err.message 可能回显上游地址/路径，但**绝不打印用户的
+       api_key**（本文件任何日志都不含密钥）。 */
+    logger.error(`【AI 调用失败】channel=${channel.label} err=${err.message}`)
     throw new AIServiceError('AI服务暂时不可用，请稍后重试', err)
   }
 

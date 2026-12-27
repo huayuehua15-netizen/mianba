@@ -1,0 +1,495 @@
+<template>
+  <!-- 模型接入（BYOK，2026-12 开源版）
+       版面意图：延续设置页「纸本目录」语言——分组序号 + 发丝线 + 凹槽输入，
+       不引入新构图。页面的核心叙事只有一句：**你的 key 只存在本机**，
+       因此隐私说明放在表单正上方，是内容而不是脚注。 -->
+  <view class="page" :style="pageStyle">
+    <view class="pg-nav" :style="navBarStyle">
+      <view class="pg-nav-side pg-nav-left">
+        <view
+          class="pg-nav-back-tile"
+          :class="{ pressed: backPressed }"
+          hover-class="none"
+          @touchstart="backPressed = true"
+          @touchend="backPressed = false"
+          @touchcancel="backPressed = false"
+          @click="goBack"
+        >
+          <image class="pg-nav-back" :src="ICONS['arrow-left']" mode="aspectFit" />
+        </view>
+      </view>
+      <view class="pg-nav-center">
+        <text class="pg-nav-title">模型接入</text>
+      </view>
+      <view class="pg-nav-side pg-nav-right"></view>
+    </view>
+    <view class="pg-nav-hold" :style="navHoldStyle">
+      <view class="pg-nav-hold-inner"></view>
+    </view>
+
+    <view class="content">
+      <view class="masthead">
+        <text class="mast-kicker">LLM SETUP</text>
+        <text class="mast-ver">{{ byokMode ? 'BYOK' : 'FREE × ' + freeRemaining }}</text>
+      </view>
+
+      <!-- ① 免费体验额度 -->
+      <view class="menu-group">
+        <view class="group-title">
+          <text class="group-index">01</text>
+          <text class="group-title-text">免费体验</text>
+          <view class="group-line"></view>
+        </view>
+        <view class="quota-row">
+          <view class="quota-left">
+            <text class="quota-num">{{ freeRemaining >= 0 ? freeRemaining : '—' }}</text>
+            <text class="quota-unit">场</text>
+          </view>
+          <view class="quota-desc-wrap">
+            <text class="quota-desc">内置模型的免费面试场次，创建一场消耗一次。全程对话、评分、报告都可用。</text>
+          </view>
+        </view>
+        <text class="quota-note">{{ byokMode ? '已接入自己的模型：面试不再消耗免费场次' : '额度用完后，接入你自己的模型即可继续使用' }}</text>
+      </view>
+
+      <!-- ② 接入自己的模型 -->
+      <view class="menu-group">
+        <view class="group-title">
+          <text class="group-index">02</text>
+          <text class="group-title-text">接入你的模型</text>
+          <view class="group-line"></view>
+        </view>
+
+        <!-- 隐私承诺：这是本页最重要的一句话，放表单正上方 -->
+        <view class="privacy-card">
+          <text class="privacy-text">API Key 只保存在本机，请求时经 HTTPS 发给服务器即时使用，用完即弃。服务器不存储、不记录你的密钥。</text>
+        </view>
+
+        <!-- 厂商选择 -->
+        <view class="chip-track">
+          <view
+            v-for="p in presets"
+            :key="p.id"
+            class="chip"
+            :class="{ active: form.provider === p.id }"
+            hover-class="hover-press"
+            @click="selectProvider(p.id)"
+          >
+            <text class="chip-text">{{ p.label }}</text>
+          </view>
+        </view>
+        <text class="preset-hint">{{ currentPresetHint }}</text>
+
+        <!-- Base URL：仅自定义通道 -->
+        <view v-if="form.provider === 'custom'" class="field">
+          <text class="field-label">Base URL</text>
+          <input
+            class="field-input"
+            :value="form.base_url"
+            placeholder="https://…  OpenAI 兼容接口地址"
+            placeholder-class="field-placeholder"
+            @input="(e) => form.base_url = e.detail.value"
+          />
+        </view>
+
+        <view class="field">
+          <text class="field-label">API Key</text>
+          <input
+            class="field-input"
+            :value="form.api_key"
+            password
+            placeholder="填入你在该平台创建的密钥"
+            placeholder-class="field-placeholder"
+            @input="(e) => form.api_key = e.detail.value"
+          />
+        </view>
+
+        <view class="field">
+          <text class="field-label">模型名</text>
+          <input
+            class="field-input"
+            :value="form.model"
+            placeholder="默认 {{ currentPreset.model || '必填' }}，可改"
+            placeholder-class="field-placeholder"
+            @input="(e) => form.model = e.detail.value"
+          />
+        </view>
+
+        <view class="btn-track">
+          <view class="btn ghost" hover-class="hover-press" @click="onTest">
+            <text class="btn-ghost-text">{{ testing ? '测试中…' : '测试连接' }}</text>
+          </view>
+          <view class="btn solid" hover-class="hover-press" @click="onSave">
+            <text class="btn-solid-text">保存并启用</text>
+          </view>
+        </view>
+        <text v-if="activeLabel" class="active-line">当前已接入：{{ activeLabel }}</text>
+      </view>
+
+      <!-- ③ 恢复内置 -->
+      <view class="menu-group">
+        <view class="group-title">
+          <text class="group-index">03</text>
+          <text class="group-title-text">恢复内置</text>
+          <view class="group-line"></view>
+        </view>
+        <view hover-class="hover-press" class="menu-item" @click="onClear">
+          <view class="menu-text-wrap">
+            <text class="menu-text">清除我的配置</text>
+            <text class="menu-desc">回到内置模型通道（仍消耗免费场次）</text>
+          </view>
+        </view>
+      </view>
+    </view>
+  </view>
+</template>
+
+<script setup>
+import { ref, computed, onMounted } from 'vue'
+import { ICONS } from '@/utils/svg-icons'
+import { LLM_PRESETS, getLlmConfig, saveLlmConfig, clearLlmConfig } from '@/utils/llm'
+import { testLlmConfig } from '@/api/llm'
+import { getDailyQuota } from '@/api/interview'
+
+const presets = LLM_PRESETS
+const form = ref({ provider: 'deepseek', api_key: '', model: '', base_url: '' })
+const testing = ref(false)
+const freeRemaining = ref(-1)
+const byokMode = ref(false)
+const activeLabel = ref('')
+
+const currentPreset = computed(() => presets.find((p) => p.id === form.value.provider) || presets[0])
+const currentPresetHint = computed(() => currentPreset.value.hint)
+
+/* 导航栏几何：与设置页同一套（initNavMetrics 模块级首帧真值，见设置页 v30 注释） */
+const navMetrics = ref({ statusBar: 44, capsuleGap: 96 })
+const initNavMetrics = () => {
+  try {
+    const win = typeof uni.getWindowInfo === 'function' ? uni.getWindowInfo() : uni.getSystemInfoSync()
+    const statusBar = win.statusBarHeight || 44
+    let capsuleGap = 96
+    // #ifdef MP-WEIXIN
+    try {
+      const rect = uni.getMenuButtonBoundingClientRect()
+      if (rect && rect.width > 0) capsuleGap = win.windowWidth - rect.left + 14
+    } catch (e) {}
+    // #endif
+    navMetrics.value = { statusBar, capsuleGap }
+  } catch (e) {}
+}
+const navBarStyle = computed(() => ({
+  paddingTop: navMetrics.value.statusBar + 'px',
+  paddingRight: navMetrics.value.capsuleGap + 'px'
+}))
+const navHoldStyle = computed(() => ({ paddingTop: navMetrics.value.statusBar + 'px' }))
+const pageStyle = computed(() => ({ '--nav-pad-top': navMetrics.value.statusBar + 'px' }))
+
+const backPressed = ref(false)
+const goBack = () => {
+  const pages = getCurrentPages()
+  if (pages.length > 1) uni.navigateBack()
+  else uni.switchTab({ url: '/pages/profile/index' })
+}
+
+const selectProvider = (id) => {
+  if (form.value.provider === id) return
+  const keepKey = form.value.api_key
+  form.value = { provider: id, api_key: keepKey, model: '', base_url: '' }
+}
+
+const loadState = () => {
+  const cfg = getLlmConfig()
+  if (cfg) {
+    form.value = { provider: cfg.provider, api_key: cfg.api_key, model: cfg.model, base_url: cfg.base_url || '' }
+    const p = presets.find((x) => x.id === cfg.provider)
+    activeLabel.value = `${p ? p.label : cfg.provider} · ${cfg.model}`
+  } else {
+    activeLabel.value = ''
+  }
+  byokMode.value = !!cfg
+}
+
+const loadQuota = async () => {
+  try {
+    const res = await getDailyQuota()
+    const d = (res && res.data) || {}
+    if (typeof d.free_interview_remaining === 'number') freeRemaining.value = d.free_interview_remaining
+  } catch (e) {
+    /* 额度拿不到就不展示（— ），不打扰 */
+  }
+}
+
+/* 组装待校验/待保存的配置；本地先挡一道格式问题，减少一次白跑网络 */
+const buildConfig = () => {
+  const cfg = {
+    provider: form.value.provider,
+    api_key: (form.value.api_key || '').trim(),
+    model: (form.value.model || currentPreset.value.model || '').trim(),
+    base_url: (form.value.base_url || '').trim()
+  }
+  if (!cfg.api_key) return { error: '请先填写 API Key' }
+  if (cfg.provider === 'custom' && !/^https:\/\/.+/.test(cfg.base_url)) {
+    return { error: '自定义通道需填写 https:// 开头的 Base URL' }
+  }
+  if (!cfg.model) return { error: '请填写模型名' }
+  return { cfg }
+}
+
+const onTest = async () => {
+  if (testing.value) return
+  const { error, cfg } = buildConfig()
+  if (error) return uni.showToast({ title: error, icon: 'none' })
+  testing.value = true
+  try {
+    await testLlmConfig(cfg)
+    uni.showToast({ title: '连接成功', icon: 'none' })
+  } catch (e) {
+    // 服务端已脱敏（不含 key），原文透出便于定位（欠费/模型名错/key 错是三类高频）
+    uni.showToast({ title: (e && e.message) || '连接失败，请检查配置', icon: 'none' })
+  } finally {
+    testing.value = false
+  }
+}
+
+const onSave = () => {
+  const { error, cfg } = buildConfig()
+  if (error) return uni.showToast({ title: error, icon: 'none' })
+  saveLlmConfig(cfg)
+  loadState()
+  uni.showToast({ title: '已启用你自己的模型', icon: 'none' })
+}
+
+const onClear = () => {
+  clearLlmConfig()
+  loadState()
+  uni.showToast({ title: '已恢复内置模型', icon: 'none' })
+}
+
+onMounted(() => {
+  initNavMetrics()
+  loadState()
+  loadQuota()
+})
+initNavMetrics()
+</script>
+
+<style lang="scss" scoped>
+.page {
+  min-height: 100vh;
+  background: $paper;
+}
+
+.content {
+  padding: 0 40rpx 80rpx;
+}
+
+.masthead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  padding: 28rpx 8rpx 36rpx;
+}
+.mast-kicker {
+  font-family: $font-mono;
+  font-size: 24rpx;
+  letter-spacing: 6rpx;
+  color: $mauve;
+}
+.mast-ver {
+  font-family: $font-mono;
+  font-size: 24rpx;
+  color: $verm;
+}
+
+.menu-group {
+  margin-bottom: 56rpx;
+}
+.group-title {
+  display: flex;
+  align-items: center;
+  margin-bottom: 28rpx;
+}
+.group-index {
+  font-family: $font-mono;
+  font-size: 22rpx;
+  color: $verm;
+  margin-right: 16rpx;
+}
+.group-title-text {
+  font-size: 34rpx;
+  font-weight: 600;
+  color: $ink;
+  margin-right: 24rpx;
+}
+.group-line {
+  flex: 1;
+  height: 1px;
+  background: $rule;
+}
+
+/* 免费额度：读数 + 说明，票据式对位 */
+.quota-row {
+  display: flex;
+  align-items: center;
+  padding: 8rpx 8rpx 0;
+}
+.quota-num {
+  font-family: $font-mono;
+  font-size: 88rpx;
+  font-weight: 700;
+  color: $ink;
+  line-height: 1;
+}
+.quota-unit {
+  font-size: 26rpx;
+  color: $mauve;
+  margin-left: 12rpx;
+}
+.quota-desc-wrap {
+  flex: 1;
+  margin-left: 28rpx;
+}
+.quota-desc {
+  font-size: 24rpx;
+  line-height: 1.7;
+  color: $ink-soft;
+}
+.quota-note {
+  display: block;
+  margin-top: 20rpx;
+  padding: 0 8rpx;
+  font-size: 22rpx;
+  color: $mauve;
+}
+
+/* 隐私卡：暖次级面（票据语义），不是警示 */
+.privacy-card {
+  background: $paper-warm;
+  border-left: 4rpx solid $verm;
+  padding: 24rpx 28rpx;
+  margin-bottom: 32rpx;
+}
+.privacy-text {
+  font-size: 24rpx;
+  line-height: 1.8;
+  color: $ink-soft;
+}
+
+/* 厂商 chips：凹槽轨道 + 抽出白卡（与字号档位同一语言） */
+.chip-track {
+  display: flex;
+  flex-wrap: wrap;
+  background: $paper-sunken;
+  padding: 12rpx;
+  border-radius: 20rpx;
+  margin-bottom: 16rpx;
+}
+.chip {
+  padding: 14rpx 26rpx;
+  border-radius: 14rpx;
+  margin: 6rpx;
+  background: transparent;
+}
+.chip.active {
+  background: $paper-card;
+}
+.chip-text {
+  font-size: 26rpx;
+  color: $ink-soft;
+}
+.chip.active .chip-text {
+  color: $ink;
+  font-weight: 600;
+}
+.preset-hint {
+  display: block;
+  margin: 0 8rpx 28rpx;
+  font-size: 22rpx;
+  color: $mauve;
+}
+
+/* 字段：凹槽底 + 方圆角 */
+.field {
+  margin-bottom: 24rpx;
+}
+.field-label {
+  display: block;
+  font-size: 24rpx;
+  color: $mauve;
+  margin: 0 8rpx 12rpx;
+}
+.field-input {
+  background: $paper-sunken;
+  border-radius: 16rpx;
+  padding: 26rpx 28rpx;
+  font-size: 28rpx;
+  color: $ink;
+}
+.field-placeholder {
+  color: $ash;
+}
+
+/* 按钮：主键墨底反白，次键凹槽 */
+.btn-track {
+  display: flex;
+  margin-top: 12rpx;
+}
+.btn {
+  flex: 1;
+  height: 88rpx;
+  border-radius: 18rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.btn + .btn {
+  margin-left: 20rpx;
+}
+.btn.solid {
+  background: $ink;
+}
+.btn-solid-text {
+  color: $text-on-accent;
+  font-size: 28rpx;
+  font-weight: 600;
+}
+.btn.ghost {
+  background: $paper-sunken;
+}
+.btn-ghost-text {
+  color: $ink-soft;
+  font-size: 28rpx;
+}
+.active-line {
+  display: block;
+  margin-top: 24rpx;
+  padding: 0 8rpx;
+  font-family: $font-mono;
+  font-size: 22rpx;
+  color: $mauve;
+}
+
+.menu-item {
+  display: flex;
+  align-items: center;
+  padding: 26rpx 8rpx;
+}
+.menu-text-wrap {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+.menu-text {
+  font-size: 30rpx;
+  color: $ink;
+}
+.menu-desc {
+  font-size: 22rpx;
+  color: $mauve;
+  margin-top: 8rpx;
+}
+
+.hover-press {
+  opacity: 0.72;
+}
+</style>

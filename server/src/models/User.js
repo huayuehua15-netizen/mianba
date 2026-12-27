@@ -28,7 +28,13 @@ const userSchema = new mongoose.Schema({
   // 用于"单点作废所有 token"——改密码/清空数据/退出登录时 tokenVersion++，
   // 历史 token 因 tv 不匹配被中间件拒掉（无需黑名单），无需轮换 JWT_SECRET。
   // 历史用户无此字段时按 0 处理（mongoose 默认值）。
-  tokenVersion: { type: Number, default: 0 }
+  tokenVersion: { type: Number, default: 0 },
+  /* 免费体验额度（2026-12 开源版）：新用户用内置模型免费创建面试的剩余场数，
+     创建一场扣 1 次；自带模型（BYOK）的面试不消耗。存量为 undefined 的历史用户
+     由 utils/freeQuota.ensureInitialized 首次触碰时补满额。
+     ⚠️ DELETE /user/data（清空数据）不得重置本字段 —— 否则"清数据重领额度"
+     可无限绕过。额度恒定递减，除非注销重建账号。 */
+  free_interview_quota: { type: Number, default: () => Number(process.env.FREE_INTERVIEW_QUOTA || 5), min: 0 }
 })
 
 userSchema.pre('save', function(next) {

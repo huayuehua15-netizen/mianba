@@ -45,7 +45,7 @@ const corsOptions = corsOrigins.length > 0
       },
       credentials: true,
       methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
-      allowedHeaders: ['Content-Type', 'Authorization', 'X-Wx-Openid', 'X-Wx-Ai-Signature', 'X-Wx-Ai-Timestamp', 'X-Wx-Ai-Nonce']
+      allowedHeaders: ['Content-Type', 'Authorization', 'X-Wx-Openid', 'X-Wx-Ai-Signature', 'X-Wx-Ai-Timestamp', 'X-Wx-Ai-Nonce', 'X-Llm-Config']
     }
   : process.env.NODE_ENV === 'production'
     ? { origin: false, credentials: false } // 生产无白名单配置 → 拒绝所有跨域
@@ -109,6 +109,12 @@ app.use('/api/v1', (req, res, next) => {
   }
   next()
 })
+
+// BYOK 请求级模型上下文：解析 x-llm-config 头（用户自己的模型 key，仅本机保存、
+// 每请求透传、服务端不落库）。带头的请求其全部 AI 调用走用户模型且不消耗
+// 免费额度；无头走内置模型（受创建面试时的免费场次闸门限制）。
+const { byokMiddleware } = require('./middleware/byok')
+app.use('/api/v1', byokMiddleware)
 
 // relay 层共享密钥校验：deploy/relay/index.js 会向主服务注入 x-relay-secret 头。
 // 主服务此前不校验该头，relay 的身份凭证形同虚设（任何人可绕过 relay 直连主服务）。
