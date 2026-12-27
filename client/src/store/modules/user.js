@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia'
 import { login as apiLogin, getUserStats, updateProfile } from '@/api/user'
-// #ifdef APP-PLUS
-// 只在 App 端引入：api/user.js 里的 deviceLogin 同样被 #ifdef APP-PLUS 包住，
+// #ifdef APP-PLUS || H5
+// App / H5 端才引入：api/user.js 里的 deviceLogin 用同样的条件包住，
 // 小程序构建时两边一起消失，不会出现「is not exported by」的打包错误。
 import { deviceLogin as apiDeviceLogin } from '@/api/user'
 // #endif
@@ -11,8 +11,8 @@ import { useMedalStore } from '@/store/modules/medal'
 let loginPromise = null
 
 // 条件编译包住：小程序端不需要设备号，剥离后产物与改造前保持一致
-// #ifdef APP-PLUS
-/* App 端设备号（匿名账号的身份锚点）
+// #ifdef APP-PLUS || H5
+/* App / H5 端设备号（匿名账号的身份锚点）
  * ------------------------------------------------------------------
  * 为什么需要：App 端没有 wx.login()，拿不到微信 code，服务端也就换不到
  * openid —— 微信登录链路在 App 上根本不存在。App 端改用「设备号」作为
@@ -158,14 +158,15 @@ export const useUserStore = defineStore('user', {
             res = await apiDeviceLogin(getOrCreateDeviceId())
             // #endif
             // #ifdef H5
-            // 仅 H5 / 本地浏览器预览：模拟登录，便于联调 UI。
-            // 用精确的 #ifdef H5 而不是 #ifndef MP-WEIXIN || APP-PLUS ——
-            // 后者在部分编译器版本上语义不可靠，写错就会让这段假 token 漏到
-            // App 端（正是这次要修的病根）。H5 是唯一需要它的平台，就只写 H5。
-            res = {
-              token: 'dev_token',
-              user: { id: '1', nickname: '开发者', avatar_url: '', is_new_user: false }
-            }
+            /* H5 端登录（2026-12-27 改造）
+               旧实现是前端自造一个假 token，注释写着「便于联调 UI」—— 它只
+               在本地看界面时成立：接真实后端必然 401，而 401 分支会 clearAuth
+               并触发静默重登，重登又拿到同一个假 token，于是形成循环，
+               表现就是「页面白屏 / 一直转圈、什么都点不动」。
+               现在与 App 端共用服务端 /auth/device-login：设备号经 HMAC 映射成
+               device: 前缀的 openid，签真 JWT，auth 中间件零改动即可校验。
+               评委/用户打开网页即拥有自己的匿名账号，零输入、零验证码。 */
+            res = await apiDeviceLogin(getOrCreateDeviceId())
             // #endif
 
             this.token = res.token

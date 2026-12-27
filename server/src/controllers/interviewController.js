@@ -61,6 +61,7 @@ exports.create = async (req, res, next) => {
        · 未带 → 原子扣减 1 场，扣无可扣则拒绝并引导接入自己的模型。
        位置在每日限额之后、建会话之前 —— 与"先便宜校验再花钱"同序。 */
     const usingByok = !!getLlmConfig()
+    let consumed = false
     if (!usingByok) {
       const remaining = await freeQuota.consumeFreeInterview(req.userId)
       if (remaining < 0) {
@@ -68,23 +69,34 @@ exports.create = async (req, res, next) => {
         return res.status(403).json(error('FREE_QUOTA_EXHAUSTED',
           '免费体验场次已用完。到「我的 → 设置 → 模型接入」填入你自己的 API Key 即可继续使用（支持 DeepSeek / 通义千问 / Kimi / 智谱 / 豆包）。'))
       }
+      consumed = true
     }
 
-    const result = await interviewService.createInterview({
-      user_id: req.userId,
-      position_id,
-      position_name: safePositionName,
-      interview_type,
-      difficulty,
-      total_rounds: rounds,
-      answer_mode,
-      timer_enabled,
-      custom_questions,
-      // 音色必须透传：客户端在配置页选的音色要存进 Redis 会话，
-      // 否则服务端 TTS 预合成永远用默认音色 —— 与客户端播报请求的哈希对不上，
-      // 缓存必然 miss，预合成白做（用户白等一段合成时间），且用户听到的不是自己选的音色。
-      tts_voice
-    })
+    /* 扣减刻意放在建会话之前（防并发超扣），因此**任何后续失败都必须退还**：
+       E2E 实测过 interview_type 传非法枚举时接口返回 400、免费额度却已从 5 变 4，
+       用户什么都没拿到还白丢一次体验机会。退还后再把原始错误抛出去，
+       错误语义与责任划分都不变。 */
+    let result
+    try {
+      result = await interviewService.createInterview({
+        user_id: req.userId,
+        position_id,
+        position_name: safePositionName,
+        interview_type,
+        difficulty,
+        total_rounds: rounds,
+        answer_mode,
+        timer_enabled,
+        custom_questions,
+        // 音色必须透传：客户端在配置页选的音色要存进 Redis 会话，
+        // 否则服务端 TTS 预合成永远用默认音色 —— 与客户端播报请求的哈希对不上，
+        // 缓存必然 miss，预合成白做（用户白等一段合成时间），且用户听到的不是自己选的音色。
+        tts_voice
+      })
+    } catch (err) {
+      if (consumed) await freeQuota.refundFreeInterview(req.userId)
+      throw err
+    }
 
     res.json(success(result, '面试创建成功'))
   } catch (err) {

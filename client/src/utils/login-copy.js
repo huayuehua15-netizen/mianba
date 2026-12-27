@@ -17,8 +17,9 @@
  *   · 微信端 MP-WEIXIN —— code2Session 拿 openid，openid 由微信服务端签发、不可伪造。
  *   · App / H5 端     —— 首次启动本地生成 32 位随机 hex，后端 HMAC 成 `device:<32hex>`
  *                        存进 User.openid 字段。不读 IMEI / Android ID / MAC（个人标识符）。
- *                        H5 目前是开发占位（dev_token），文案沿用 App 的「本机身份」，
- *                        等 H5 真上线时再补正式说明。
+ *                        H5 自 2026-12-27 起与 App 走同一条 /auth/device-login，
+ *                        所以「本机身份」这套措辞对 H5 同样是事实：
+ *                        标识存在浏览器 localStorage，清缓存或换浏览器 = 新账号。
  *
  * ⚠️ 写法约束：**每个变量都写成两组完整的 #ifdef / #ifndef 声明**，
  *   不要写成「先赋默认值、再在 #ifdef 里覆盖」。
