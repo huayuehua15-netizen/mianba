@@ -35,8 +35,8 @@ relay → 上游是服务端到服务端调用，但 Node `fetch` 会校验证�
 未备案域名**完全可以申请 Let's Encrypt 免费证书**——用 DNS-01 验证，不依赖 80 端口，也不看备案：
 
 ```bash
-# 以 ddntqts.cn 的子域 relay-in.ddntqts.cn 为例
-certbot certonly --manual --preferred-challenges dns -d relay-in.ddntqts.cn
+# 以 example.com 的子域 relay-in.example.com 为例
+certbot certonly --manual --preferred-challenges dns -d relay-in.example.com
 # 按提示在阿里云 DNS 加一条 TXT 记录即可
 ```
 
@@ -76,7 +76,7 @@ app.use((req, res, next) => {
 
 | 变量名 | 值 |
 |---|---|
-| `UPSTREAM_BASE` | `https://relay-in.ddntqts.cn:8443`（你的服务器地址，不要带结尾斜杠） |
+| `UPSTREAM_BASE` | `https://relay-in.example.com:8443`（你的服务器地址，不要带结尾斜杠） |
 | `RELAY_SECRET` | 与 `server/.env` 里完全一致的那个长随机串 |
 | `MAX_WAIT_MS` | `14000` |
 

@@ -4,7 +4,7 @@
  * 为什么需要：这个项目已经在同一个坑里摔过两次，而**两次都不会在开发者工具里暴露**：
  *
  *   ① 上传的是 dev 产物而不是 build 产物。
- *      dev 产物的 api/request.js 把 BASE_URL 编译成 `http://47.102.152.63:3100/api/v1`
+ *      dev 产物的 api/request.js 把 BASE_URL 编译成 `http://192.168.1.5:3100/api/v1`
  *      （HTTP + 裸 IP）。微信强制要求 request 合法域名 = HTTPS + 已 ICP 备案域名，
  *      HTTP/IP 会被直接拒绝 —— 提审驳回；就算过了，正式版**所有接口请求失败**，
  *      用户看到的是登录不了、首页全空。而工具里开着 urlCheck:false，一切正常。
@@ -14,7 +14,7 @@
  * 本脚本对**将要上传的那个目录**做四项断言，任何一项不过就 exit 1：
  *   A. miniprogramRoot 指向 build 产物（不是 dev）
  *   B. 产物里 BASE_URL 是 HTTPS 且不含裸 IP / localhost
- *   C. 产物不含 dev 专属诊断串（Windows 防火墙 / 局域网 IP / 47.102.152.63）
+ *   C. 产物不含 dev 专属诊断串（Windows 防火墙 / 局域网 IP / 裸 IP 后端地址）
  *   D. app.json 的关键合规配置齐全（__usePrivacyCheck__ / lazyCodeLoading）
  *   E. 产物新鲜度：产物最新写入时间 >= 源码最新修改时间（防止传旧包）
  *
@@ -80,12 +80,19 @@ console.log('\nB/C. 产物内容（BASE_URL 与开发残留）')
 
     ok('BASE_URL 不含 localhost/127.0.0.1',
       !/localhost|127\.0\.0\.1/.test(reqJs), '')
+
+    /* 断言 B+：地址必须由构建期环境变量注入，不能是占位示例域名。
+       BASE_URL 改为 VITE_API_BASE_URL 注入后，「忘了配 .env 就发版」会变成
+       一个 HTTPS 合法、结构校验全过、但**全站请求打到 example.com** 的哑包 ——
+       上面三条断言都拦不住它，所以这里单独钉一刀。 */
+    ok('BASE_URL 已配置（非占位示例域名）',
+      !/your-api\.example\.com/.test(reqJs),
+      '未设置 VITE_API_BASE_URL，产物仍指向占位域名（见 client/.env.example）')
   }
 
   // 全产物扫开发残留（只扫 js，wxml/wxss 不含这些串）
   const jsFiles = walk(BUILD_DIR).filter((f) => f.endsWith('.js'))
   const devMarkers = [
-    ['47.102.152.63', '内网/裸 IP 后端地址'],
     ['Windows 防火墙', '开发者诊断文案'],
     ['局域网 IP', '开发者诊断文案'],
     ['[request] 当前后端地址', '开发期 console.warn']
@@ -109,8 +116,20 @@ console.log('\nD. app.json 合规与性能配置')
     ok('__usePrivacyCheck__ 已开启（隐私接口合规）', appJson.__usePrivacyCheck__ === true, '')
     ok('lazyCodeLoading = requiredComponents（按需注入）',
       appJson.lazyCodeLoading === 'requiredComponents', '')
-    ok('pages 与源码一致（17 页）', Array.isArray(appJson.pages) && appJson.pages.length === 17,
-      `实际 ${appJson.pages ? appJson.pages.length : 0} 页`)
+    /* 页面数从源码 pages.json 推导，不写死数字。
+       写死过一次教训：新增 llm-settings 页后守卫报「实际 18 页」红灯，
+       而它检查的其实是「产物有没有漏页」，与具体数字无关。 */
+    const srcPages = (() => {
+      try {
+        const raw = read(path.join(ROOT, 'client', 'src', 'pages.json')) || ''
+        // pages.json 允许注释（uni-app 约定），按 JSON5 宽松解析前先剥掉 // 行注释
+        return JSON.parse(raw.replace(/^\s*\/\/.*$/gm, '')).pages.length
+      } catch (e) { return -1 }
+    })()
+    const distPages = Array.isArray(appJson.pages) ? appJson.pages.length : 0
+    ok(`pages 与源码一致（源码 ${srcPages < 0 ? '解析失败' : srcPages + ' 页'}）`,
+      srcPages >= 0 && distPages === srcPages,
+      `产物 ${distPages} 页`)
     ok('tabBar 4 个入口', !!(appJson.tabBar && appJson.tabBar.list && appJson.tabBar.list.length === 4), '')
   }
 }

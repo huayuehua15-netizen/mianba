@@ -80,3 +80,15 @@ client/unpackage/
 client/dist/
 client/local.properties
 client/build.gradle.local
+# ===== 开源版补漏（2026-12-27）=====
+# 会话/编辑器缓存（含本机绝对路径，属个人信息）
+.mimosa/
+**/.mimosa/
+# vite 环境文件：.env.production 会进构建产物，禁止入库
+client/.env
+client/.env.local
+client/.env.*.local
+client/.env.production
+client/.env.production.local
+# 微信开发者工具私有配置（含本机路径与个人 setting），只保留 project.config.json
+project.private.config.json

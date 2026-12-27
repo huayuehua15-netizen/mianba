@@ -24,8 +24,12 @@ ENV_FILES = [
 ]
 
 # 这些值本身是公开信息（或仓库里本来就写着的本地默认值），不算机密
+# AI_BACKUP_MODEL：值是模型名（如 GLM-5.2 / deepseek-chat），与 AI_MODEL 同类，
+# 本就公开写在 README / .env.example 里。不加进来会报 116 处假阳性，
+# 把「历史干净」这个关键结论淹在噪音里（2026-12-27 开源审计时踩到）。
 PUBLIC = {
     "WX_APPID", "NODE_ENV", "PORT", "AI_MODEL", "AI_BASE_URL", "AI_BACKUP_BASE_URL",
+    "AI_BACKUP_MODEL",
     "DEPLOY_HOST", "DEPLOY_API_BASE", "DEPLOY_USER", "DEPLOY_BACKEND_DIR",
     "DEPLOY_APP_CONTAINER", "DEPLOY_MONGO_CONTAINER", "DEPLOY_MONGO_DB",
     "LOG_LEVEL", "CORS_ORIGIN", "TTS_VOICE", "TTS_MODEL", "ASR_MODEL",

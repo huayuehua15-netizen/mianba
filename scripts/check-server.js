@@ -187,9 +187,14 @@ check('scoreService 补评 + 剔除 + 降级标记齐备', () => {
   if (!/unscored_rounds:/.test(src)) throw new Error('未落库 unscored_rounds')
   // 补评必须在计算 scoredRounds 之前执行，否则补回来的分不参与本轮统计
   const iRescore = src.indexOf('aiService.rescoreRounds(')
-  const iScored = src.indexOf('const scoredRounds = rounds.filter')
+  /* 字面量不能钉死 `const scoredRounds = rounds.filter`：
+     「仅自我介绍轮」的回填分支把声明改成了 let（后面还有一次赋值），
+     顺序契约没变，钉死关键字会让守卫在正确的代码上长红。
+     这里只认「第一次声明 scoredRounds」这个位置，const / let 都接受。 */
+  const mScored = src.match(/(?:const|let)\s+scoredRounds\s*=\s*/)
+  const iScored = mScored ? mScored.index : -1
   if (iRescore < 0 || iScored < 0 || iRescore > iScored) {
-    throw new Error('补评必须早于 scoredRounds 计算')
+    throw new Error(`补评必须早于 scoredRounds 计算（rescore@${iRescore} scored@${iScored}）`)
   }
 })
 check('ScoreReport 模型有降级字段', () => {

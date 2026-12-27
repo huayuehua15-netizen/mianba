@@ -14,12 +14,12 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
-# 2026-09-17 起后端已部署到阿里云服务器（47.102.152.63:3100），request.js 默认指向云端，
+# 2026-09-17 起后端已部署到阿里云服务器（203.0.113.10:3100），request.js 默认指向云端，
 # 换 Wi-Fi 不再需要同步本机 IP。误跑本脚本会把云端地址覆盖成局域网 IP 导致线上联调中断，
 # 因此默认直接退出；确需切回局域网联调时加 -Force 运行。
 $targetFile = (Resolve-Path (Join-Path $PSScriptRoot '..\src\api\request.js')).Path
 if (-not $Force -and (Get-Content $targetFile -Raw) -match '47\.102\.152\.63') {
-  Write-Host "[sync-dev-ip] request.js 当前指向云服务器 47.102.152.63:3100，无需同步局域网 IP。" -ForegroundColor Yellow
+  Write-Host "[sync-dev-ip] request.js 当前指向云服务器 203.0.113.10:3100，无需同步局域网 IP。" -ForegroundColor Yellow
   Write-Host "[sync-dev-ip] 如确需临时切回本机局域网联调，请加 -Force：npm run dev:ip -- -Force" -ForegroundColor Yellow
   exit 0
 }

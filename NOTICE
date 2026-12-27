@@ -1,0 +1,73 @@
+我的面试小屋（面霸AI / mianba-ai）
+Copyright 2026 The mianba-ai contributors
+
+This product includes software developed at third parties, listed below.
+Their licenses are reproduced in the respective upstream repositories.
+
+------------------------------------------------------------------------------
+Third-party components and their licenses
+------------------------------------------------------------------------------
+
+1. Vue 3 — MIT License
+   Used via @dcloudio/vite-plugin-uni (uni-app 3.0).
+   Copyright (c) 2018-present, Yuxi (Evan) You
+
+2. uni-app (DCloud) — Apache License 2.0
+   The application framework this project is compiled with.
+   Copyright (c) 2016-present, DCloud
+
+3. Pinia — MIT License
+   Copyright (c) 2019-present Eduardo San Martin Morote
+
+4. uview-plus — MIT License
+   Only its SCSS theme variables are imported (see client/src/uni.scss).
+   No <u-*> component is used at runtime.
+   Copyright (c) uiwjs
+
+5. Express — MIT License
+   Copyright (c) 2009-2014 TJ Holowaychuk
+   Copyright (c) 2013-2024 Douglas Christopher Wilson
+
+6. Mongoose — MIT License
+   Copyright (c) 2010-2024 Automattic and other contributors
+
+7. ioredis — MIT License
+   Copyright (c) 2015-2024 Zander (Zhiwen Xu) and other contributors
+
+8. openai-node (used as an OpenAI-compatible client only) — MIT License
+   Copyright (c) 2023 OpenAI
+
+9. jsonwebtoken — MIT License
+   Copyright (c) 2015 Auth0, Inc.
+
+10. pino — MIT License
+    Copyright (c) 2016-2019 Matteo Collina, David Mark Clements and the
+    pino contributors
+
+11. Lucide icons — ISC License
+    Icon geometry used for the base64-inlined SVG icon set
+    (see client/_tools/gen-icons.mjs KEEP list for the hand-tuned subset).
+    Copyright (c) Lucide Contributors
+
+12. morphicons — license terms as published in its upstream repository
+    The pure interpolation core (resampleIcon -> buildPlan -> interpPolar ->
+    serialize) was ported into client/_tools/_morph-lib.mjs and baked into
+    build-time data URIs; no runtime dependency.
+    Copyright (c) Guillermo LG
+
+------------------------------------------------------------------------------
+Data and assets not covered by the Apache License 2.0 above
+------------------------------------------------------------------------------
+
+- Seed data (server/src/data/seed/**): 78 positions and their question banks.
+  These were compiled by the project author. Before redistribution as a fork,
+  verify the licensing of any question text you did not author yourself, and
+  remove or re-license what you cannot. This repository makes no claim that
+  the seed questions are free of third-party copyright.
+
+- The mascot artwork ("面霸君", client/src/static/ip_mianba_smile.png) and the
+  project name/marks are NOT licensed for reuse beyond what Apache-2.0
+  Section 6 (Trademarks) allows. If you fork this project, replace the mascot
+  and rename the product.
+
+- Design system v35 tokens (client/src/uni.scss) are licensed with the code.

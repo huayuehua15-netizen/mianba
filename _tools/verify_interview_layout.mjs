@@ -39,8 +39,21 @@ const t = (name, ok, detail = '') => results.push({ name, ok, detail })
     r ? r.slice(0, 80) : '未找到 .exam-page')
   t('根节点用 height:100vh 撑满视口', /height:100vh/.test(r), r.slice(0, 80))
   t('根节点仍是纵向 flex 容器', /display:flex/.test(r) && /flex-direction:column/.test(r), '')
-  t('根节点有不透明底（v35 $paper #f9f6f1，防转场透明）',
-    /background:#f9f6f1|background:#fff/i.test(r), '')
+  /* 断言的是「根节点有不透明底色」这件事，不是某个具体 hex。
+     旧写法把 #f9f6f1 钉死在正则里，而 $paper 令牌在 v35 之后被微调过
+     （#f9f6f1 → #f7f6f3），于是页面完全正确、守卫却长红。
+     现在从 uni.scss 取 $paper 的实际值来比，令牌再调也不用改这里；
+     仍然能拦住真正的回归（根节点透明 / rgba / 未设底色）。 */
+  const PAPER_HEX = (() => {
+    try {
+      const scss = fs.readFileSync(new URL('../client/src/uni.scss', import.meta.url), 'utf8')
+      const m = scss.match(/\$paper:\s*(#[0-9a-fA-F]{6})/)
+      return m ? m[1].toLowerCase() : ''
+    } catch (e) { return '' }
+  })()
+  const opaqueOk = new RegExp(`background:${PAPER_HEX}`, 'i').test(r) ||
+    /background:#(fff|ffffff)\b/i.test(r)
+  t(`根节点有不透明底（$paper = ${PAPER_HEX || '未知'}）`, opaqueOk, r.slice(0, 120))
   t('根节点 overflow:hidden', /overflow:hidden/.test(r), '')
 }
 

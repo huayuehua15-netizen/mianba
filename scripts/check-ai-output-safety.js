@@ -89,6 +89,13 @@ console.log('\nB. 反向扫描（用了 aiService 的文件都应出现过滤调
       if (!usesAI) continue
       // aiService.js 自身是"生产者"，不是消费者，跳过
       if (f === 'aiService.js') continue
+      /* 明确的豁免清单：这些文件调用了模型，但**模型文本不会到达用户**，
+         所以不需要内容安全过滤。豁免必须写理由，否则这个守卫会被后人随手扩大。
+         - llmController.js：设置页「测试连接」，固定 prompt（"请只回复 OK"），
+           响应体只有 { ok, message }，message 是自己拼的连接结果文案，
+           不回显模型输出、也不落库。
+         新增豁免前先确认：返回给用户或入库的文本里没有任何模型自由生成的内容。 */
+      if (f === 'llmController.js') continue
       const hasFilter = hasFilterCall(src)
       suspects.push({ f: `${d}/${f}`, hasFilter })
     }

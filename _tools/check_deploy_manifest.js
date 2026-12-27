@@ -2,7 +2,15 @@
 const fs = require('fs')
 const path = require('path')
 
-const py = fs.readFileSync('scripts/deploy-backend.py', 'utf8')
+const PY_PATH = 'scripts/deploy-backend.py'
+/* 该脚本是作者自己服务器的上传工具，**不随开源仓库发布**（含私有主机与路径约定）。
+   所以这里在文件缺席时跳过而不是报错：守卫的目的是「运行时代码别漏进部署清单」，
+   没有部署脚本的部署方（走 Docker / CI）本就没有这份清单可查。 */
+if (!fs.existsSync(PY_PATH)) {
+  console.log('\n[deploy-manifest] SKIP：未找到 ' + PY_PATH + '（私有部署工具，不入库）')
+  process.exit(0)
+}
+const py = fs.readFileSync(PY_PATH, 'utf8')
 const block = py.match(/DEFAULT_FILES = \[([\s\S]*?)\n\]/)
 if (!block) { console.log('未找到 DEFAULT_FILES'); process.exit(1) }
 const listed = new Set([...block[1].matchAll(/"([^"]+)"/g)].map((m) => m[1]))
