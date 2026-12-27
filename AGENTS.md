@@ -12,7 +12,7 @@
 - 后端：Node.js + Express + MongoDB + Redis
 - AI：**单一通道** DeepSeek 官方 `deepseek-flash`（= DeepSeek-V4.1-Flash），base `https://api.deepseek.com`。旧「微信 chatapi 网关主 + DeepSeek 备」双通道已于 2026-11-09 移除，原因见 L120 注
 - 语音：ASR = 阿里云百炼 `qwen3-asr-flash`；TTS = 阿里云百炼 `cosyvoice-v3-flash`（**不使用**微信同声传译插件）
-- ⚠️ 上线状态：2026-10-13 代码审核被驳回（类目资质：深度合成仅非个人主体开放），「2026-10-17 前正式上线」已不可达，详见 `docs/HANDOFF.md` 第八批
+- ⚠️ 上线状态：2026-10-13 代码审核被驳回（类目资质：深度合成仅非个人主体开放），正式发布受阻；**小程序体验版不受此限制，可用于演示**。开发过程记录（HANDOFF）与内部文档已于 2026-12-27 移出开源仓库，见下文「仓库边界」
 
 ## 技术栈
 
@@ -61,7 +61,7 @@ mianba-ai/
 │       ├── manifest.json     # uniapp应用配置
 │       ├── pages.json        # 页面路由配置
 │       ├── uni.scss          # 全局SCSS变量
-│       ├── pages/            # 17个页面（全在主包，无分包）
+│       ├── pages/            # 18个页面（全在主包，无分包；第 18 页为 llm-settings 模型接入）
 │       ├── components/       # 14个自定义组件（依赖目录名=组件名，无 easycom 配置）
 │       ├── composables/      # 组合式函数（useCountUp）
 │       ├── _deprecated/      # 停用组件，不参与打包
@@ -76,16 +76,22 @@ mianba-ai/
 │       ├── models/           # Mongoose数据模型（7 个）
 │       ├── controllers/      # 控制器（7 个）
 │       ├── services/         # 业务逻辑（含 aiService / interviewService / scoreService / ttsService / asrService）
-│       ├── routes/           # 路由（26 个接口，挂载在 /api/v1）
+│       ├── routes/           # 路由（27 个接口，挂载在 /api/v1；含 /llm/test）
 │       ├── middleware/       # 中间件（auth / errorHandler）
 │       ├── prompts/          # Prompt模板（6 个）
 │       ├── utils/            # 工具函数
 │       └── data/seed/        # 种子数据（78 个岗位 + 题库）
 └── docs/
-    ├── 技术设计文档.md       # 当前唯一事实来源（as-built 逆向设计文档，必读）
-    ├── HANDOFF.md            # 会话交接记录（最新进展看文件头「第八批」）
-    └── 开发文档.md           # 立项期设计稿，已与实际脱节，仅供追溯
+    ├── 技术设计文档.md       # 当前唯一事实来源（as-built，含 BYOK 与多端差异章节）
+    └── SELF-HOSTING.md       # 自部署指南（Docker / Nginx / H5 / 密钥备份）
 ```
+
+> **仓库边界（2026-12-27 开源时划定）**：开发过程材料不再入库——会话交接记录 HANDOFF、
+> 各类审计与上线检查报告、竞赛材料、高保真原型、私有部署脚本（`deploy-backend.py` 等）
+> 与作者本机路径工具，统一存放在**仓库外**的归档目录。原因很直接：那些文件里写着
+> 作者的线上域名、公网 IP、服务器路径与用户量，开源即泄露。
+> 因此下面所有提到 `docs/HANDOFF.md`、`docs/部署文档.md`、`docs/开发文档.md`、
+> `docs/类目驳回-*.md` 的地方，都改为「仓库外归档目录」。
 
 ## 开发规范
 
@@ -149,6 +155,54 @@ mianba-ai/
 > 前端显示「本次未能评分」；④ 调用失败打 `logger.error` 并带 model/baseUrl，便于排查。
 > **新的 AI 调用一律不要再用 `|| 60` 这类"给个默认分"的写法** —— 那会让故障伪装成正常。
 
+### 自带模型（BYOK）与免费额度（2026-12-27 新增，改 AI 调用前必读）
+
+- **请求级模型上下文**用 AsyncLocalStorage（`utils/llmContext.js`），由
+  `middleware/byok.js` 解析 `x-llm-config` 头后放入作用域。
+  好处：`aiService.callChat` 与 `ttsService` / `asrService` 在调用链任意深度都能读到
+  当前请求的用户配置，**不需要给任何 service 加参数**。
+  ⚠️ 因此**后台异步任务（脱离请求作用域）拿不到用户 Key**，会静默回落内置通道 ——
+  新增异步链路时必须显式把配置带进去（`runWithLlmConfig`）。
+- 通道解析有两个入口，**都是"有用户配置就用用户的，否则用内置"**：
+  `aiService.resolveChannel()`（对话）与 `utils/voiceChannel.resolveVoiceChannel()`（语音）。
+  新增任何调用模型/合成/识别的代码，**必须走这两个函数**，不要再直接读 `config.ai` / `config.tts`。
+  历史上就漏过 `interviewService` 的两处预合成门禁（导致自带 Key 的用户整场没有预合成）。
+- 校验层 `utils/llmPresets.js`：厂商白名单、Key 格式、**出站 URL 的 HTTPS + SSRF 约束**
+  （拒私网/元数据段；仅 dev 放行回环地址，否则本地没法用假服务验证）。
+  预置厂商的 `base_url` 由服务端锚定，**不信任用户改写**（防仿冒端点偷 Key）。
+- 语音 Key 规则：`provider=bailian` 时同一把 DashScope Key **自动覆盖对话+TTS+ASR**
+  （对话走 compatible-mode、语音走原生 `api/v1`）；其它厂商需另填百炼 Key；传 `voice:false` 关闭继承。
+- **密钥边界**：不落库、不写日志（日志只打 baseUrl/model/通道类型）、不下发前端。
+  TTS 缓存键含 `byok`/`builtin` 分桶，避免跨账号命中。
+- 失败必须明确：BYOK 配置非法 → 400 拒绝，**绝不静默回退内置模型**
+  （否则用户以为在烧自己的额度）。`/llm/test` 同理，且按状态码/SDK 错误类型分成
+  Key 无效 / 模型名错 / 欠费限流 / 地址不通四类可行动的文案。
+- 额度：`User.free_interview_quota` 创建面试时原子扣减（BYOK 请求不扣）；
+  **扣减在建会话之前，所以任何后续失败都要 `refundFreeInterview` 退还**（实测踩过 400 白扣）；
+  清空用户数据**不得**重置额度，否则"清库重领"可绕过。
+
+### 多端差异（uni-app 一套码编到三端）
+
+构建目标：`mp-weixin` / `h5` / `app`。**改任何端能力前先看这张表**：
+
+| 能力 | 小程序 | H5 | App |
+| --- | --- | --- | --- |
+| 登录 | `wx.login` code | `/auth/device-login`（设备号匿名） | 同 H5 |
+| 语音作答 | ✅ | ❌ 明确禁用并提示切文字 | ✅ |
+| 题目播报 TTS | ✅ | ✅ | ✅ |
+| 分享成绩海报 | ✅ | 入口不出现（`#ifdef MP-WEIXIN`） | 入口不出现 |
+| 屏幕常亮 | ✅ | 跳过（`setKeepScreenOn` 不支持，已加能力检测） | ✅ |
+| 微信 AI 生态原子接口 | ✅ | 不适用 | 不适用 |
+
+⚠️ 三条硬教训：
+1. **H5 产物是 `<script type="module" src="/assets/...">`，浏览器禁止 file:// 加载外部
+   module 脚本** —— 所以"双击 index.html 就能玩"不可能，改 vite base / hash 路由都救不了
+   （hash 路由本来就在 `manifest.json` 配着）。离线单文件唯一出路是把 JS/CSS **内联**进一个 HTML。
+2. **`uni.showModal` 等端专属 API 在 H5 上可能不存在**，调用会 reject 出一个**非 Error 对象**，
+   日志里只显示 `PAGEERROR: Object`，极难定位。要么加 `typeof` 能力检测，要么带 `fail` 兜底。
+3. **端专属能力必须"入口 + 实现"一起 `#ifdef` 包住**。只包实现会留下
+   「点得动、点完什么都没发生」的死按钮（分享海报在 App 端就犯过这个错）。
+
 ### 评分算法
 - 五维：表达逻辑(25%)、专业深度(30%)、应变能力(20%)、流畅度(15%)、结构完整性(10%)
 - 单轮由大模型打分(1-10)，自我介绍轮不计分
@@ -160,7 +214,7 @@ mianba-ai/
 
 **当本会话上下文窗口即将用尽（约剩余 20% 时），或收到用户明确要求时，必须执行以下操作：**
 
-1. 将当前会话的完整进展压缩写入 `docs/HANDOFF.md`（覆盖旧内容，保持单文件精简）。
+1. 将当前会话的完整进展压缩写入**仓库外归档目录**中的 `HANDOFF.md`（不在开源仓库内；覆盖旧内容，保持单文件精简）。
 2. 交接文档必须包含：
    - **当前进度**：已完成/进行中/未开始的开发任务（对应开发文档章节）
    - **最近改动**：本次会话修改了哪些文件、改了什么
@@ -169,7 +223,7 @@ mianba-ai/
    - **验证方式**：如何跑冒烟/构建/联调
 3. 写入后用简短文字告知用户交接文档已更新，并给出关键摘要。
 
-> 目的：新会话（或新 AI 上下文）读取 `docs/HANDOFF.md` 即可无缝接续开发，无需重复探索代码库。
+> 目的：新会话（或新 AI 上下文）读取归档目录里的 `HANDOFF.md` 即可无缝接续开发，无需重复探索代码库。开源仓库里不放该文件，接手者以 `docs/技术设计文档.md` + `git log` 为准。
 
 ## 开发优先级
 
@@ -191,7 +245,8 @@ mianba-ai/
 11. 数据看板图表优化
 
 ## 关键约束
-- ⚠️ **上线状态**：2026-10-13 代码审核因「类目资质」被驳回（深度合成类目仅非个人主体开放），10-17 大赛截止前正式上线已不可达；处理方案见 `docs/类目驳回-应对方案-2026-10-13.md`
+- ⚠️ **上线状态**：2026-10-13 代码审核因「类目资质」被驳回（深度合成类目仅非个人主体开放），正式发布不可达；体验版可正常演示。应对材料在仓库外归档目录
+- **开源版商业模型**：内置模型只送 `FREE_INTERVIEW_QUOTA`（默认 5）场面试，之后用户走自带 Key（BYOK，含对话 + TTS + ASR）。**新增任何消耗模型额度的调用，都必须同时接进 BYOK 通道解析**，否则又变成作者替用户付钱
 - 不使用"保过""押题"等违规表述，定位为"学习辅助工具"
 - 用户对话数据加密存储（AES-256-GCM 字段级），支持用户删除自己的数据
 - AI输出和用户输入均需内容安全检测（本地敏感词 + 微信 msg_sec_check，检测不可用时降级放行）
@@ -222,9 +277,8 @@ npm start                # 生产模式（容器 CMD，无 PM2）
 
 ## 参考文档
 - **当前唯一事实来源**：`docs/技术设计文档.md`（as-built 逆向设计文档）
-- 会话交接与最新进展：`docs/HANDOFF.md`
-- 部署与上线：`docs/部署文档.md`、`server/deploy/`
-- 立项期设计稿（已脱节，仅供追溯）：`docs/开发文档.md`
+- 自部署与上线：`docs/SELF-HOSTING.md`、`server/deploy/relay/`
+- 会话交接记录与内部文档：仓库外归档目录（不随开源仓库发布，原因见「仓库边界」）
 - uniapp 官方文档：https://uniapp.dcloud.net.cn/
 - 微信小程序开发文档：https://developers.weixin.qq.com/miniprogram/dev/framework/
 - 微信AI生态接入：https://developers.weixin.qq.com/miniprogram/dev/ai/guide.html

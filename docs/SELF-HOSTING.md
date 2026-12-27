@@ -152,7 +152,29 @@ server {
 > 限流会把所有用户算成同一个 IP；裸部署却设了 `TRUST_PROXY`，
 > 任何人都能伪造头来绕过限流。
 
-## 6. 用户自带模型（BYOK）的部署要点
+## 6. H5 站点部署
+
+```bash
+cd client
+# 构建期注入后端地址（同源部署时填 https://api.你的域名/api/v1）
+VITE_API_BASE_URL=https://api.example.com/api/v1 npm run build:h5
+# 产物在 client/dist/build/h5
+```
+
+三条必须知道的：
+
+1. **不能用 `file://` 双击打开**。产物是 `<script type="module" src="/assets/...">`，
+   浏览器禁止从 `file://` 加载外部 module 脚本 —— 改 vite `base` 或换 hash 路由都救不了
+   （hash 路由在 `manifest.json` 里本来就已配好）。要么走 HTTP 服务，要么把 JS/CSS
+   **内联**进单个 HTML（内联 module script 在 `file://` 下是允许执行的）。
+2. **Nginx 反代必须 `proxy_buffering off`**。少了它 SSE 流式答题会憋十几秒再整段吐出，
+   看起来像卡死；这是本项目 H5 端最容易踩的一条。
+3. **`index.html` 不能被强缓存**（资源文件名带 hash 可以长缓存），否则改版不生效。
+
+同域部署（H5 放站点根、`/api/v1` 保持原反代）可以完全避开 CORS 配置变更，
+也就无需为了 H5 去动 `CORS_ORIGINS`——那会影响线上小程序。
+
+## 7. 用户自带模型（BYOK）的部署要点
 
 - 服务端**不需要**为每个用户存密钥，也没有对应的数据库字段——这是有意的设计。
   因此你无需为「用户密钥泄露」负责，也不必做密钥加密存储。
@@ -166,7 +188,7 @@ server {
 - 因此若你想**自己一分不掏**：设 `FREE_INTERVIEW_QUOTA=0` 强制全员 BYOK，
   并引导用户选百炼（或另填百炼语音 Key）——连语音费用都不落在你身上。
 
-## 7. 上线后建议做的三件事
+## 8. 上线后建议做的三件事
 
 ```bash
 # ① 确认没有真实密钥入库（用仓库自带的脚本，按真实值反查全历史）

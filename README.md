@@ -215,6 +215,25 @@ npm run check:all            # 全量守卫
 npm run build:mp-weixin && node ../scripts/check-dist.js
 ```
 
+## 多端能力差异（同一套 uni-app 代码）
+
+`client` 可编译到 **微信小程序 / H5 / App** 三种形态（`npm run build:mp-weixin | build:h5 | build:app`）。
+功能不是三端完全等价的，差异都是**平台能力**决定的，代码里用条件编译显式处理：
+
+| 能力 | 小程序 | H5 | App |
+| --- | --- | --- | --- |
+| 登录 | 微信 `wx.login` | 设备号匿名登录 | 设备号匿名登录 |
+| 语音作答 | ✅ | ❌ 提示改用文字 | ✅ |
+| 题目播报（TTS） | ✅ | ✅ | ✅ |
+| 分享成绩海报 | ✅ | 入口不出现 | 入口不出现 |
+| 微信 AI 生态原子接口 | ✅ | 不适用 | 不适用 |
+
+> H5 想用微信身份登录需要**认证服务号**（个人主体拿不到），所以走匿名设备号：
+> 换浏览器或清缓存会是一个新账号，页面里已如实告知。
+>
+> 另外提醒：**H5 产物无法用 `file://` 双击打开**（浏览器禁止加载外部 module 脚本），
+> 必须经 HTTP 服务。详见 `docs/SELF-HOSTING.md`。
+
 ## 自部署
 
 见 [`docs/SELF-HOSTING.md`](docs/SELF-HOSTING.md)（Docker + Nginx + HTTPS +
