@@ -30,7 +30,7 @@
     <view class="content">
       <view class="masthead">
         <text class="mast-kicker">LLM SETUP</text>
-        <text class="mast-ver">{{ byokMode ? 'BYOK' : 'FREE × ' + freeRemaining }}</text>
+        <text class="mast-ver">{{ byokMode ? 'BYOK' : 'FREE × ' + (freeRemaining >= 0 ? freeRemaining : '—') }}</text>
       </view>
 
       <!-- ① 免费体验额度 -->
@@ -109,7 +109,7 @@
           <input
             class="field-input"
             :value="form.model"
-            placeholder="默认 {{ currentPreset.model || '必填' }}，可改"
+            :placeholder="modelPlaceholder"
             placeholder-class="field-placeholder"
             @input="(e) => form.model = e.detail.value"
           />
@@ -160,6 +160,13 @@ const activeLabel = ref('')
 
 const currentPreset = computed(() => presets.find((p) => p.id === form.value.provider) || presets[0])
 const currentPresetHint = computed(() => currentPreset.value.hint)
+/* 模型输入框的占位文案。
+   ⚠️ 这里必须用 computed 而不是把 {{ }} 直接写进 placeholder：
+   静态属性不参与模板编译，真浏览器里会把
+   "默认 {{ currentPreset.model || '必填' }}，可改" 原样显示到屏幕上（实测踩过）。 */
+const modelPlaceholder = computed(() =>
+  currentPreset.value.model ? `默认 ${currentPreset.value.model}，可改` : '必填'
+)
 
 /* 导航栏几何：与设置页同一套（initNavMetrics 模块级首帧真值，见设置页 v30 注释） */
 const navMetrics = ref({ statusBar: 44, capsuleGap: 96 })
@@ -211,9 +218,13 @@ const loadState = () => {
 
 const loadQuota = async () => {
   try {
-    const res = await getDailyQuota()
-    const d = (res && res.data) || {}
+    /* ⚠️ api/request.js 已经把 {code,message,data} 解包成 data 本身再 resolve
+       （对照 pages/interview-config 里直接用 q.remaining 的写法）。
+       这里曾经写成 res.data.xxx，结果永远 undefined，页面显示「— / -1」——
+       真浏览器走查时才发现。 */
+    const d = await getDailyQuota() || {}
     if (typeof d.free_interview_remaining === 'number') freeRemaining.value = d.free_interview_remaining
+    if (typeof d.byok === 'boolean' && !byokMode.value) byokMode.value = d.byok
   } catch (e) {
     /* 额度拿不到就不展示（— ），不打扰 */
   }
