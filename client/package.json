@@ -25,7 +25,7 @@
     "@dcloudio/uni-mp-weixin": "3.0.0-4060620250520001",
     "pinia": "2.0.36",
     "uview-plus": "^3.3.36",
-    "vue": "3.4.21"
+    "vue": "3.5.48"
   },
   "devDependencies": {
     "@dcloudio/types": "^3.4.8",
