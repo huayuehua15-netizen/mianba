@@ -7,10 +7,31 @@
 
 ![Vue 3](https://img.shields.io/badge/Vue-3.4-4FC08D?logo=vuedotjs&logoColor=white)
 ![uni-app](https://img.shields.io/badge/uni--app-3.0-2B9939?logo=wechat&logoColor=white)
+![Vite](https://img.shields.io/badge/Vite-5.2-646CFF?logo=vite&logoColor=white)
+![Pinia](https://img.shields.io/badge/Pinia-2.0-F7D336?logo=pinia&logoColor=white)
 ![Node.js](https://img.shields.io/badge/Node.js-20+-339933?logo=nodedotjs&logoColor=white)
+![Express](https://img.shields.io/badge/Express-4.19-000000?logo=express&logoColor=white)
 ![MongoDB](https://img.shields.io/badge/MongoDB-7-47A248?logo=mongodb&logoColor=white)
+![Redis](https://img.shields.io/badge/Redis-7-DC382D?logo=redis&logoColor=white)
+![Docker](https://img.shields.io/badge/Docker-ready-2496ED?logo=docker&logoColor=white)
+![Nginx](https://img.shields.io/badge/Nginx-HTTPS-009639?logo=nginx&logoColor=white)
+
+![OpenAI 兼容](https://img.shields.io/badge/OpenAI-compatible-412991?logo=openai&logoColor=white)
+![阿里云百炼](https://img.shields.io/badge/%E7%99%BE%E7%82%BC-ASR%20%C2%B7%20TTS-FF6A00?logo=alibabacloud&logoColor=white)
+![BYOK](https://img.shields.io/badge/BYOK-%E8%87%AA%E5%B8%A6%E6%A8%A1%E5%9E%8B-B23A2B)
+![SSE](https://img.shields.io/badge/SSE-streaming-E34F26)
+![微信小程序](https://img.shields.io/badge/WeChat-%E5%B0%8F%E7%A8%8B%E5%BA%8F-07C160?logo=wechat&logoColor=white)
+![守卫断言](https://img.shields.io/badge/checks-20%2B%20guard%20assertions-B23A2B)
+
 ![License](https://img.shields.io/badge/License-Apache--2.0-blue)
 ![CI](https://github.com/huayuehua15-netizen/mianba/actions/workflows/ci.yml/badge.svg?branch=main)
+[![Release](https://img.shields.io/github/v/release/huayuehua15-netizen/mianba?label=release&color=B23A2B)](https://github.com/huayuehua15-netizen/mianba/releases)
+![Stars](https://img.shields.io/github/stars/huayuehua15-netizen/mianba?color=B23A2B)
+![Forks](https://img.shields.io/github/forks/huayuehua15-netizen/mianba)
+![Issues](https://img.shields.io/github/issues/huayuehua15-netizen/mianba)
+![Last commit](https://img.shields.io/github/last-commit/huayuehua15-netizen/mianba)
+![PRs welcome](https://img.shields.io/badge/PRs-welcome-brightgreen)
+[![在线体验](https://img.shields.io/badge/%E5%9C%A8%E7%BA%BF%E4%BD%93%E9%AA%8C-api.ddntqts.cn-B23A2B)](https://api.ddntqts.cn/)
 
 > **在线体验**：<https://api.ddntqts.cn/>（H5，手机 / 电脑浏览器直接打开，无需安装）
 > **演示视频**：[mianba-demo.mp4](https://github.com/huayuehua15-netizen/mianba/releases/download/v1.0.0/mianba-demo.mp4)（2 分 58 秒，含语音播报与作答配音）
