@@ -10,6 +10,7 @@
 ![Node.js](https://img.shields.io/badge/Node.js-20+-339933?logo=nodedotjs&logoColor=white)
 ![MongoDB](https://img.shields.io/badge/MongoDB-7-47A248?logo=mongodb&logoColor=white)
 ![License](https://img.shields.io/badge/License-Apache--2.0-blue)
+![CI](https://github.com/huayuehua15-netizen/mianba/actions/workflows/ci.yml/badge.svg?branch=main)
 
 > **License**：Apache-2.0（见 [`LICENSE`](LICENSE)）。第三方组件与**不含在授权范围内的
 > 美术形象 / 题库数据**见 [`NOTICE`](NOTICE)。
