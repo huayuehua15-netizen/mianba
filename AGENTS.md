@@ -188,9 +188,9 @@ mianba-ai/
 | 能力 | 小程序 | H5 | App |
 | --- | --- | --- | --- |
 | 登录 | `wx.login` code | `/auth/device-login`（设备号匿名） | 同 H5 |
-| 语音作答 | ✅ | ❌ 明确禁用并提示切文字 | ✅ |
+| 语音作答 | ✅（RecorderManager mp3） | ✅（`MediaRecorder` → `utils/h5Audio.js` 转 16kHz 单声道 16bit WAV → `/asr`；**必须 HTTPS 或 localhost/127.0.0.1**） | ✅ |
 | 题目播报 TTS | ✅ | ✅ | ✅ |
-| 分享成绩海报 | ✅ | 入口不出现（`#ifdef MP-WEIXIN`） | 入口不出现 |
+| 分享成绩海报 | ✅（存相册） | ✅（离屏 canvas → Blob → `<a download>` 下载 PNG） | 入口不出现 |
 | 屏幕常亮 | ✅ | 跳过（`setKeepScreenOn` 不支持，已加能力检测） | ✅ |
 | 微信 AI 生态原子接口 | ✅ | 不适用 | 不适用 |
 
@@ -202,6 +202,12 @@ mianba-ai/
    日志里只显示 `PAGEERROR: Object`，极难定位。要么加 `typeof` 能力检测，要么带 `fail` 兜底。
 3. **端专属能力必须"入口 + 实现"一起 `#ifdef` 包住**。只包实现会留下
    「点得动、点完什么都没发生」的死按钮（分享海报在 App 端就犯过这个错）。
+4. **canvas 导出图片前必须显式 `fillRect` 铺底**：小程序与 H5 的 canvas 默认导出透明背景 PNG，
+   弹层预览时靠外层白底看不出来，下载/保存到本地后浅灰文字在深色背景下会直接消失。
+5. **H5 鼠标拖拽/上滑手势必须挂 `window` 级监听**（`mousemove` / `mouseup`），且用会话对象
+   （`sess`）独立持有 `stream / recorder / chunks` 做幂等收尾；只挂按钮自身会在指针移出按钮后
+   丢失「上滑取消」事件，并发 `getUserMedia` 回调还会留下孤儿麦克风。`uni.vibrateShort` 在桌面
+   Chrome 无 `navigator.vibrate` 时会 reject，H5 震动直接走原生 `navigator.vibrate` + try/catch。
 
 ### 评分算法
 - 五维：表达逻辑(25%)、专业深度(30%)、应变能力(20%)、流畅度(15%)、结构完整性(10%)

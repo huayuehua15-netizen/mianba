@@ -156,8 +156,11 @@ server {
 
 ```bash
 cd client
-# 构建期注入后端地址（同源部署时填 https://api.你的域名/api/v1）
-VITE_API_BASE_URL=https://api.example.com/api/v1 npm run build:h5
+# 同域部署（推荐）：注入相对路径 /api/v1，浏览器自动按当前站点 origin 发请求，
+# 无需为换域名重新编译，也彻底避开 CORS 与跨域证书问题。
+# （Git Bash / MSYS 环境请加 MSYS_NO_PATHCONV=1，避免 /api/v1 被转换成 Windows 本地盘符路径）
+MSYS_NO_PATHCONV=1 VITE_API_BASE_URL=/api/v1 npm run build:h5
+# 跨域部署时才填绝对地址：VITE_API_BASE_URL=https://api.example.com/api/v1 npm run build:h5
 # 产物在 client/dist/build/h5
 ```
 
@@ -174,6 +177,18 @@ VITE_API_BASE_URL=https://api.example.com/api/v1 npm run build:h5
 同域部署（H5 放站点根、`/api/v1` 保持原反代）可以完全避开 CORS 配置变更，
 也就无需为了 H5 去动 `CORS_ORIGINS`——那会影响线上小程序。
 
+H5 端能力补充（2026-12-28 起）：
+
+- **语音作答已支持**：按住说话调用 `MediaRecorder` 录音，前端解码重采样为 **16kHz 单声道 16-bit WAV**
+  后上传 `/asr`（60 秒 base64 ≈ 2.56MB，已在服务端 `express.json({ limit: '3mb' })` 范围内）。
+  **浏览器硬性要求**：页面必须在 **HTTPS 安全上下文**（`http://localhost` / `127.0.0.1` 除外）打开，
+  且用户授权麦克风；非 HTTPS 的 `http://IP` 访问会被浏览器禁用麦克风，页面会明确提示改用文字。
+- **分享成绩海报已支持**：报告页点击「分享成绩海报」用离屏 canvas 生成 PNG，点击「保存图片」由浏览器
+  直接下载 PNG 到本地（非小程序的「保存到相册」）。
+- **语音 Key 归属**：语音作答与题目播报同样走 BYOK 透传；若用户只配了对话模型（如 DeepSeek）而未配
+  语音 Key，语音接口会回落到服务端 `TTS_API_KEY`（作者的百炼额度）。完全零成本演示请让用户选
+  「通义千问（百炼）」一把 Key 通吃，或另填语音 Key。
+
 ## 7. 用户自带模型（BYOK）的部署要点
 
 - 服务端**不需要**为每个用户存密钥，也没有对应的数据库字段——这是有意的设计。
@@ -187,6 +202,13 @@ VITE_API_BASE_URL=https://api.example.com/api/v1 npm run build:h5
   两者都没填才回落到服务端 `TTS_API_KEY`（你的额度）。
 - 因此若你想**自己一分不掏**：设 `FREE_INTERVIEW_QUOTA=0` 强制全员 BYOK，
   并引导用户选百炼（或另填百炼语音 Key）——连语音费用都不落在你身上。
+- ⚠️ **语音与快速练习的计费边界**：`FREE_INTERVIEW_QUOTA`（默认 5 场）**只在创建
+  模拟面试（`POST /interviews`）时原子扣减**；题中 TTS/ASR 不再单独扣场次，只受接口限流
+  （TTS 20 次/分、ASR 15 次/分）保护。同样地，「快速练习」的 `/practice/quick-answer`
+  也不扣这 5 场，只受每分钟 10 次限流。因此当用户 5 场用完后，只要对话走了自带 Key（BYOK），
+  若没另填百炼语音 Key，语音仍可能回落到你的 `TTS_API_KEY`；公开小服务器若担心被陌生人
+  蹭语音，建议在配置页提示用户配百炼 Key，或在后端把语音接口加上「无语音 BYOK 时须仍有
+  免费面试场次」的前置判断。
 
 ## 8. 上线后建议做的三件事
 
