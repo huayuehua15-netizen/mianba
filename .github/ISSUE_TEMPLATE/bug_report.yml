@@ -1,0 +1,48 @@
+name: 🐛 Bug 反馈
+description: 报告一个问题（请尽量给出复现步骤）
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈！提交前请先搜索是否已有相同 Issue，并尽量给出可复现的步骤。
+        **请不要粘贴任何密钥 / Token / `.env` 内容。**
+  - type: textarea
+    id: what
+    attributes:
+      label: 现象
+      description: 实际发生了什么？你期望的是什么？
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      placeholder: |
+        1. 打开 …
+        2. 点击 …
+        3. 看到 …
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: 运行环境
+      options:
+        - H5
+        - 微信小程序
+        - App
+        - 后端 / API
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: 版本 / 提交
+      placeholder: v1.0.0，或 commit hash
+  - type: textarea
+    id: logs
+    attributes:
+      label: 日志 / 截图
+      description: 服务端日志请先确认不含密钥（Key、Token、密码）
+      render: shell

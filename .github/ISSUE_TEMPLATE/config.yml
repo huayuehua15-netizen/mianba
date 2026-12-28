@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 📖 自部署指南
+    url: https://github.com/huayuehua15-netizen/mianba/blob/main/docs/SELF-HOSTING.md
+    about: 部署 / 域名 / HTTPS / 密钥备份相关问题，先看这里
+  - name: 🔐 安全漏洞报告
+    url: https://github.com/huayuehua15-netizen/mianba/blob/main/SECURITY.md
+    about: 安全问题请按 SECURITY.md 私下报告，不要公开开 Issue
+  - name: 📐 技术设计文档
+    url: https://github.com/huayuehua15-netizen/mianba/blob/main/docs/%E6%8A%80%E6%9C%AF%E8%AE%BE%E8%AE%A1%E6%96%87%E6%A1%A3.md
+    about: as-built 事实来源：接口清单、状态机、评分口径与踩坑记录

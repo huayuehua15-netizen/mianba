@@ -24,13 +24,14 @@
 | 演示视频 · 2 分 58 秒 | [mianba-demo.mp4](https://github.com/huayuehua15-netizen/mianba/releases/download/v1.0.0/mianba-demo.mp4) |
 | 项目介绍 · PDF，3 页 | [我的面试小屋-项目介绍.pdf](https://github.com/huayuehua15-netizen/mianba/releases/download/v1.0.0/mianba-intro.pdf) |
 | 自部署指南 | [docs/SELF-HOSTING.md](docs/SELF-HOSTING.md) |
+| 更新日志 | [CHANGELOG.md](CHANGELOG.md) |
 
 ![我的面试小屋 · 界面预览横幅](docs/screenshots/00-banner.jpg)
 
 > [!NOTE]
 > **License**：Apache-2.0，见 [`LICENSE`](LICENSE)。第三方组件与不含在授权范围内的美术形象 / 题库数据见 [`NOTICE`](NOTICE)。
 > **安全**：部署到公网前请逐条阅读 [`SECURITY.md`](SECURITY.md)，其中列出 5 个本项目特有的坑。
-> **贡献**：见 [`CONTRIBUTING.md`](CONTRIBUTING.md)。技术细节以 [`docs/技术设计文档.md`](docs/技术设计文档.md)（as-built 事实来源）为准，本文只是门面。
+> **贡献**：见 [`CONTRIBUTING.md`](CONTRIBUTING.md)；行为准则见 [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md)。技术细节以 [`docs/技术设计文档.md`](docs/技术设计文档.md)（as-built 事实来源）为准，本文只是门面。
 
 ---
 
