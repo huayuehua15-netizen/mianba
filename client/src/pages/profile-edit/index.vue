@@ -244,7 +244,7 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, reactive, computed, onMounted } from 'vue'
 import { onBackPress, onUnload } from '@dcloudio/uni-app'
 import { useUserStore } from '@/store/modules/user'
 import { getPositions } from '@/api/position'
@@ -333,13 +333,19 @@ const completion = computed(() => {
 
 /* ===== 脏检查：进页面时的快照，决定按钮激活态 =====
    原来只看「昵称非空」，用户什么都没改也能点出一个无意义的保存请求；
-   现在没改动时按钮直接灰显，主行动的反馈是明确的。 */
-const snapshot = {
+   现在没改动时按钮直接灰显，主行动的反馈是明确的。
+
+   ⚠️ 必须用 reactive：snapshot 是 isDirty 这个 computed 的依赖，
+   若用普通对象，保存成功后改写 snapshot 字段不会触发 computed 重新求值，
+   isDirty 会一直缓存为 true —— H5 下 onBackPress 钩子因此返回 true，
+   把保存后的 uni.navigateBack()（含「离开」确认后的返回）全部拒绝，
+   表现就是「保存成功了但返回仍提示有修改未保存」（2026-12-28 实锤）。 */
+const snapshot = reactive({
   nickname: nickname.value,
   bio: bio.value,
   educationStage: educationStage.value,
   ids: [...selectedIds.value].join(',')
-}
+})
 const isDirty = computed(() => (
   nickname.value !== snapshot.nickname ||
   bio.value !== snapshot.bio ||
@@ -445,14 +451,20 @@ const goBack = async () => {
       })
     })
     if (!leave) return
+    /* H5 下 uni.navigateBack() 会先触发 onBackPress 钩子（见 uni-h5 运行时
+       navigateBack 实现）；用户已经明确点过「离开」，这里必须放行，
+       否则会被下面的钩子自己拦下 —— 点「离开」页面不动（2026-12-28 实锤）。 */
+    allowLeave = true
   }
   const pages = getCurrentPages()
   if (pages.length > 1) uni.navigateBack()
   else uni.switchTab({ url: '/pages/profile/index' })
 }
 
-/* 系统返回（手势/物理键）也拦截，否则脏检查只挡得住页面内的返回按钮 */
-onBackPress(() => (isDirty.value && !saving.value))
+/* 系统返回（手势/物理键）也拦截，否则脏检查只挡得住页面内的返回按钮。
+   allowLeave：用户在弹窗里确认「离开」后放行一次（见 goBack 内说明）。 */
+let allowLeave = false
+onBackPress(() => (isDirty.value && !saving.value && !allowLeave))
 
 const chooseAvatar = async () => {
   // 注意：此处不能用动态 import —— mp-weixin 编译器会把 import() 编成
