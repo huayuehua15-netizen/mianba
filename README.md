@@ -12,6 +12,12 @@
 ![License](https://img.shields.io/badge/License-Apache--2.0-blue)
 ![CI](https://github.com/huayuehua15-netizen/mianba/actions/workflows/ci.yml/badge.svg?branch=main)
 
+> **在线体验**：<https://api.ddntqts.cn/>（H5，手机 / 电脑浏览器直接打开，无需安装）
+> **演示视频**：[mianba-demo.mp4](https://github.com/huayuehua15-netizen/mianba/releases/download/v1.0.0/mianba-demo.mp4)（2 分 58 秒，含语音播报与作答配音）
+> **项目介绍**：[我的面试小屋-项目介绍.pdf](https://github.com/huayuehua15-netizen/mianba/releases/download/v1.0.0/mianba-intro.pdf)（3 页）
+
+![我的面试小屋 · 界面预览横幅](docs/screenshots/00-banner.jpg)
+
 > **License**：Apache-2.0（见 [`LICENSE`](LICENSE)）。第三方组件与**不含在授权范围内的
 > 美术形象 / 题库数据**见 [`NOTICE`](NOTICE)。
 > **安全**：部署到公网前请逐条读 [`SECURITY.md`](SECURITY.md)，里面有 5 个本项目特有的坑。
@@ -36,6 +42,27 @@
   无第三方 UI 库、图表全部手写 SVG（不用 canvas，避开小程序同层渲染层级问题）。
 - **20+ 条守卫断言**：设计一致性、图标引用、死胡同页面、接口契约、异步生命周期、
   编译产物完整性，`npm run check:all` 全绿才允许提交。
+
+## 界面预览
+
+以下均为 H5 端真实运行截图（`docs/screenshots/`，430×932 视口）：
+
+<p align="center">
+  <img src="docs/screenshots/01-home.jpg" width="19%" alt="首页 · 评估单" />
+  <img src="docs/screenshots/02-config.jpg" width="19%" alt="面试配置：选岗位、定轮数" />
+  <img src="docs/screenshots/03-voice.jpg" width="19%" alt="按住说话作答" />
+  <img src="docs/screenshots/04-recognized.jpg" width="19%" alt="语音识别结果自动填入输入框" />
+  <img src="docs/screenshots/05-followup.jpg" width="19%" alt="多轮追问与即时点评" />
+</p>
+<p align="center">
+  <img src="docs/screenshots/06-report.jpg" width="19%" alt="五维评分报告" />
+  <img src="docs/screenshots/07-poster.jpg" width="19%" alt="成绩海报" />
+  <img src="docs/screenshots/08-history.jpg" width="19%" alt="历史记录" />
+  <img src="docs/screenshots/09-stats.jpg" width="19%" alt="数据统计" />
+  <img src="docs/screenshots/10-byok.jpg" width="19%" alt="模型接入（BYOK）" />
+</p>
+
+> 首页 / 配置 / 语音作答 / 追问点评 · 评分报告 / 海报 / 历史 / 统计 / 模型接入
 
 ## 技术栈
 
