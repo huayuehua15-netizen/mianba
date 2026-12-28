@@ -89,7 +89,10 @@ jobs:
         run: node scripts/check-dist.js
       - name: 安装后端依赖（check:fast 中的后端门禁要 require server 模块）
         working-directory: server
-        run: npm ci
+        run: |
+          npm ci
+          # verify_error_contract.js 要用内存 Mongo；它不在 package.json 里（与 server 任务一致，临时装）
+          npm install --no-save mongodb-memory-server
       - name: 全量守卫（设计一致性 + 契约 + 生命周期）
         working-directory: client
         run: npm run check:fast
