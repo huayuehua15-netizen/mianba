@@ -140,14 +140,29 @@ exports.createInterview = async (params) => {
   // 若题库里有更贴合岗位的开场题（如升学类的「为什么报考本专业」），
   // 作为参考样本传给 AI，AI 可选择采用或改写——出题方向由题库锚定。
   const firstSample = await pickQuestionFromBank(position_id, position_name, [], '', difficulty)
-  const firstQuestion = await aiService.generateFirstQuestion({
-    position_name,
-    interview_type,
-    difficulty,
-    total_rounds,
-    interviewer_persona,
-    question_sample: firstSample ? firstSample.question : ''
-  })
+  let firstQuestion
+  try {
+    firstQuestion = await aiService.generateFirstQuestion({
+      position_name,
+      interview_type,
+      difficulty,
+      total_rounds,
+      interviewer_persona,
+      question_sample: firstSample ? firstSample.question : ''
+    })
+  } catch (err) {
+    /* 首题生成失败（BYOK 用户自己的模型调用失败会明确抛错，见 aiService.callChat）：
+       此时 Interview 记录已经落库 —— 不清理就会留下一条没有题目的空面试
+       （历史列表里出现、还占掉当天的场次统计）。删掉它再把原始错误抛给调用方；
+       免费额度由 controller 统一退还（BYOK 本来就没扣）。 */
+    try {
+      await Interview.deleteOne({ _id: interview._id })
+      await aiService.sessionManager.deleteSession(interview._id)
+    } catch (cleanErr) {
+      logger.warn(`首题失败后清理空面试记录失败（不影响错误上报）: interview=${interview._id}, ${cleanErr.message}`)
+    }
+    throw err
+  }
 
   // 首题 TTS 预合成：create 返回后客户端还要走跳转+渲染（~2s），尽量让语音先就绪
   /* AI 输出内容安全（v31 补漏，2026-10-11）：

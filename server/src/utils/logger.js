@@ -10,6 +10,12 @@ const redactPaths = [
   'req.headers.authorization',
   'req.headers.cookie',
   'req.headers["x-wx-ai-signature"]',
+  // BYOK：用户自己的模型密钥走 x-llm-config 请求头（base64 JSON）。正常代码不打印请求头，
+  // 这里再加一层兜底：万一将来有人 log(req) / log(req.headers)，密钥也会被脱敏。
+  'req.headers["x-llm-config"]',
+  'headers["x-llm-config"]',
+  '*.api_key',
+  '*.apiKey',
   '*.token',
   '*.password',
   '*.secret',

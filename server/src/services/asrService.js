@@ -4,6 +4,7 @@ const { resolveVoiceChannel } = require('../utils/voiceChannel')
 const logger = require('../utils/logger')
 const { withRetry } = require('../utils/retry')
 const { isOverloadError, markOverload } = require('../utils/overload')
+const { byokVoiceFailureMessage } = require('../utils/llmErrors')
 
 /**
  * ASR 服务：阿里云百炼 qwen3-asr-flash（同步 REST，支持 base64 音频直传）
@@ -95,6 +96,14 @@ const recognize = async (audioBase64, mime = 'audio/mpeg') => {
       { label: 'ASR 识别', maxAttempts: 3 }
     )
   } catch (e) {
+    /* BYOK 语音：明确报「你接入的语音服务」失败（见 ttsService 同款说明） */
+    if (ch.byok) {
+      const err = new Error(byokVoiceFailureMessage(e))
+      err.code = 'BYOK_VOICE_FAILED'
+      err.upstreamDetail = e.upstreamDetail || e.message
+      logger.warn(`ASR 识别（BYOK 语音）失败: ${err.upstreamDetail}`)
+      throw err
+    }
     // 重试已耗尽：上游限流/5xx → code='UPSTREAM_OVERLOAD' + 友好中文文案。
     // 原始技术信息保留在 err.upstreamDetail（只进日志）。非过载错误原样抛出，
     // 由路由层维持既有的 400（参数类）/ 502（其它上游错误）分支。

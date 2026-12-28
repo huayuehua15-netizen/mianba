@@ -6,4 +6,4 @@ import http from './request'
  * 测试时配置走请求体（保存前还没有本地配置，不能靠请求头），
  * 服务端校验与中间件同一套规则（utils/llmPresets.validateLlmConfig）。
  * silent：测试结果由页面自己弹（成功/失败文案不同），request 层别再 toast。 */
-export const testLlmConfig = (data) => http.request({ url: '/llm/test', method: 'POST', data, silent: true })
+export const testLlmConfig = (data) => http.request({ url: '/llm/test', method: 'POST', data, silent: true, noByok: true })

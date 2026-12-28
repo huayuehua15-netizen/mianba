@@ -13,12 +13,11 @@ module.exports = function errorHandler(err, req, res, next) {
     return res.status(err.statusCode).json(error(err.code, err.message))
   }
 
-  logger.error('未捕获的错误', {
-    message: err.message,
-    stack: err.stack,
+  logger.error({
+    err: { message: err.message, stack: err.stack },
     url: sanitizeUrl(req.url),
     method: req.method
-  })
+  }, '未捕获的错误')
 
   if (err.name === 'ValidationError') {
     return res.status(400).json(error(CODES.BAD_REQUEST, '参数验证失败', err.errors))

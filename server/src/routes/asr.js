@@ -18,6 +18,11 @@ router.post('/', authMiddleware, asrLimiter, async (req, res, next) => {
     const result = await asrService.recognize(audio, mime)
     res.json(success(result))
   } catch (e) {
+    /* BYOK 语音失败：返回明确文案（用户自己的语音 Key 出了问题），
+       放在过载判定之前 —— 它的 message 可能含「额度」等词，不能被当成「当前使用人数较多」。 */
+    if (e.code === 'BYOK_VOICE_FAILED') {
+      return res.status(502).json(error(e.code, e.message))
+    }
     /* 上游过载（百炼 429/5xx，重试已耗尽）→ 503 + 友好中文文案。
        必须放在下面的 `e.response` 分支**之前**：过载错误同样带 e.response，
        否则会先命中 502，把 "Requests rate limit exceeded" 这类技术文案透给用户。

@@ -4,6 +4,7 @@ const config = require('../config')
 const logger = require('../utils/logger')
 const { getRedis } = require('../config/redis')
 const { getLlmConfig } = require('../utils/llmContext')
+const { byokFailureMessage } = require('../utils/llmErrors')
 const systemPrompt = require('../prompts/systemPrompt')
 const firstQuestionPrompt = require('../prompts/firstQuestion')
 const answerHandlerPrompt = require('../prompts/answerHandler')
@@ -62,6 +63,23 @@ const getByokClient = (cfg) => {
   }
   return client
 }
+
+/* ===== BYOK 失败语义（2026-12-28）=====
+ * 用户接入自己的模型后，调用失败必须**明确报错** —— 绝不静默回退到内置模型
+ * 或兜底文案（否则用户以为在用自己 Key，实际拿到的是兜底开场题 / 占位分）。
+ * 各函数 catch 里的 `if (isByokActive()) throw ...` 都依赖这两个小工具：
+ *   · isByokActive() 读当前请求的 AsyncLocalStorage（无 BYOK 时为 false，行为不变）；
+ *   · byokError() 构造带独立业务码 BYOK_FAILED 的 AIServiceError，
+ *     客户端据此区分「你自己的模型失败」与「内置服务波动」，并给出「去模型接入」入口。 */
+const isByokActive = () => !!getLlmConfig()
+const byokError = (message, cause) => {
+  const err = new AIServiceError(message, cause)
+  err.code = 'BYOK_FAILED'
+  return err
+}
+/* BYOK 下「模型返回内容不合契约」（非 JSON / 缺字段）也要明确失败：
+ * 内置模型遇到这种情况有兜底，但 BYOK 用户选了不合适的模型时应该被告知换模型。 */
+const BYOK_BAD_OUTPUT_MSG = '你接入的模型返回内容格式异常，请换一个模型或到「设置 → 模型接入」点「测试连接」检查'
 
 /**
  * 解析本次请求应使用的模型通道：
@@ -128,6 +146,11 @@ const callChat = async (messages, options = {}) => {
        ⚠️ BYOK 通道的 err.message 可能回显上游地址/路径，但**绝不打印用户的
        api_key**（本文件任何日志都不含密钥）。 */
     logger.error(`【AI 调用失败】channel=${channel.label} err=${err.message}`)
+    if (channel.byok) {
+      /* BYOK：按失败原因给出可行动的一句话（Key 无效 / 模型名错 / 欠费 / 连不上），
+         并带独立业务码 BYOK_FAILED。调用方（首题 / 作答 / 报告 / 点评）不得吞掉它。 */
+      throw byokError(byokFailureMessage(err), err)
+    }
     throw new AIServiceError('AI服务暂时不可用，请稍后重试', err)
   }
 
@@ -235,6 +258,7 @@ const generateFirstQuestion = async (params) => {
        那些路径仍用默认 60s。 */
     content = await callChat([{ role: 'user', content: prompt }], { temperature: 0.7, timeoutMs: 8000 })
   } catch (e) {
+    if (isByokActive()) throw e
     logger.warn(`首题生成 AI 调用失败，使用兜底开场题: ${e.message}`)
     return {
       feedback_type: 'next_question',
@@ -248,6 +272,7 @@ const generateFirstQuestion = async (params) => {
     if (!result.content) throw new Error('缺少 content 字段')
     return result
   } catch (e) {
+    if (isByokActive()) throw byokError(BYOK_BAD_OUTPUT_MSG, e)
     logger.warn(`首题生成解析失败，使用兜底开场题: ${e.message}`)
     return {
       feedback_type: 'next_question',
@@ -288,6 +313,7 @@ const processAnswer = async (params) => {
   try {
     content = await callChat(messages, { temperature: 0.7, maxTokens: 1500 })
   } catch (e) {
+    if (isByokActive()) throw e
     // AI 调用失败（网络/密钥异常）时直接走兜底，保证面试流程不中断（文档 §7.4）
     logger.warn(`回答处理 AI 调用失败，启用兜底流程: ${e.message}`)
     return buildFallbackAnswerResult({ current_round, total_rounds, position_name })
@@ -297,6 +323,7 @@ const processAnswer = async (params) => {
   try {
     result = await parseAIJson(content, '请严格按照JSON格式输出，字段包括feedback_type, content, should_follow_up, question_type, round_score, round_comment。')
   } catch (e) {
+    if (isByokActive()) throw byokError(BYOK_BAD_OUTPUT_MSG, e)
     logger.warn(`回答处理解析失败，启用兜底流程: ${e.message}`)
     return buildFallbackAnswerResult({ current_round, total_rounds, position_name })
   }
@@ -307,6 +334,7 @@ const processAnswer = async (params) => {
     result.feedback_type = current_round >= total_rounds ? 'ending' : 'next_question'
   }
   if (!result.content || typeof result.content !== 'string') {
+    if (isByokActive()) throw byokError(BYOK_BAD_OUTPUT_MSG)
     return buildFallbackAnswerResult({ current_round, total_rounds, position_name })
   }
   // 追问次数上限保护：每轮最多追问2次（文档 §7.3）
@@ -360,6 +388,7 @@ const generateScoreReport = async (params) => {
   try {
     content = await callChat([{ role: 'user', content: prompt }], { temperature: 0.3, maxTokens: 8000 })
   } catch (e) {
+    if (isByokActive()) throw e
     logger.warn(`评分报告 AI 调用失败，使用兜底文案: ${e.message}`)
     return {
       dimension_comments: {},
@@ -387,6 +416,7 @@ const generateScoreReport = async (params) => {
     }
     return parsed
   } catch (e) {
+    if (isByokActive()) throw byokError(BYOK_BAD_OUTPUT_MSG, e)
     logger.warn(`评分报告解析失败，使用兜底文案: ${e.message}`)
     return {
       dimension_comments: {},
@@ -416,7 +446,9 @@ const generateScoreReport = async (params) => {
 const rescoreRounds = async (params) => {
   const { position_name, difficulty, rounds } = params
   if (!Array.isArray(rounds) || rounds.length === 0) return null
-  if (!config.ai.apiKey) return null
+  /* 内置 key 未配置且当前不是 BYOK → 没有可用通道，直接放弃补评。
+     （BYOK 用户自带 Key：自建部署没有内置 key 时也必须能用用户的模型补评。） */
+  if (!isByokActive() && !config.ai.apiKey) return null
 
   const prompt = rescoreRoundsPrompt({ position_name, difficulty, rounds })
   const dims = ['expression_logic', 'professional_depth', 'adaptability', 'fluency', 'structure_completeness']
@@ -438,6 +470,7 @@ const rescoreRounds = async (params) => {
       // temperature 调低：补评是「还原既有标准」，不需要发散
       content = await callChat([{ role: 'user', content: prompt }], { temperature: 0.2, maxTokens: 2000 })
     } catch (e) {
+      if (isByokActive()) throw e
       logger.warn(`补评 AI 调用失败（第 ${attempt}/2 次）: ${e.message}`)
       continue
     }
@@ -527,6 +560,7 @@ ${position_name ? `目标岗位：${position_name}` : ''}
   try {
     content = await callChat([{ role: 'user', content: prompt }], { temperature: 0.5 })
   } catch (e) {
+    if (isByokActive()) throw e
     logger.error(`【快速点评失败】AI 调用失败，返回未评分状态: ${e.message}`)
     return fallbackResult
   }
@@ -544,6 +578,7 @@ ${position_name ? `目标岗位：${position_name}` : ''}
     result.suggestions = Array.isArray(result.suggestions) ? result.suggestions : []
     return result
   } catch (e) {
+    if (isByokActive()) throw byokError(BYOK_BAD_OUTPUT_MSG, e)
     logger.error(`【快速点评失败】AI 返回解析失败，返回未评分状态: ${e.message}`)
     return fallbackResult
   }
@@ -573,6 +608,7 @@ const generatePracticeQuestion = async ({ position_name = '', question_type = '�
        优先从 2078 道题库取题（无岗位名也能取），只有题库为空才会到这里。 */
     content = await callChat([{ role: 'user', content: prompt }], { temperature: 0.8, maxTokens: 500, timeoutMs: 8000 })
   } catch (e) {
+    if (isByokActive()) throw e
     logger.warn(`练习题生成 AI 调用失败，使用兜底题目: ${e.message}`)
     return {
       question: `请介绍一个你在${position_name || '相关领域'}中最有成就感的项目，说明你的具体职责和最终成果。`,
@@ -586,6 +622,7 @@ const generatePracticeQuestion = async ({ position_name = '', question_type = '�
     if (!result.question) throw new Error('缺少 question 字段')
     return result
   } catch (e) {
+    if (isByokActive()) throw byokError(BYOK_BAD_OUTPUT_MSG, e)
     logger.warn(`练习题生成解析失败，使用兜底题目: ${e.message}`)
     return {
       question: `请介绍一个你在${position_name || '相关领域'}中最有成就感的项目，说明你的具体职责和最终成果。`,

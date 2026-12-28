@@ -70,6 +70,7 @@ export const useInterviewStore = defineStore('interview', {
       let buffer = ''
       let completeResult = null
       let errorMsg = null
+      let errorCode = null
 
       // 解析 SSE：事件以 \n\n 分隔，行格式为 event: xxx / data: {...}
       const parseSSE = (text) => {
@@ -93,6 +94,7 @@ export const useInterviewStore = defineStore('interview', {
             completeResult = parsed
           } else if (eventName === 'error') {
             errorMsg = parsed.message || 'AI 服务异常，请稍后重试'
+            errorCode = parsed.code || null
           } else if (parsed && parsed.type) {
             // message 类型的 data 片段：{ type, content, round_number }
             if (!completeResult) completeResult = parsed
@@ -116,7 +118,13 @@ export const useInterviewStore = defineStore('interview', {
           parseSSE
         )
 
-        if (errorMsg) throw new Error(errorMsg)
+        if (errorMsg) {
+          /* 带上业务码：BYOK_FAILED（用户自己的模型调用失败）时页面要弹「去模型接入」，
+             而不是只 toast 一句就完 —— 见 utils/byokNotice.js */
+          const err = new Error(errorMsg)
+          err.code = errorCode
+          throw err
+        }
         if (completeResult) this.applyAIResult(completeResult)
         this.isLoading = false
         return completeResult

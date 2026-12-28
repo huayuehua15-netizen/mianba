@@ -5,6 +5,7 @@ const { resolveVoiceChannel } = require('../utils/voiceChannel')
 const logger = require('../utils/logger')
 const { withRetry } = require('../utils/retry')
 const { isOverloadError, markOverload, OVERLOAD_MESSAGE } = require('../utils/overload')
+const { byokVoiceFailureMessage } = require('../utils/llmErrors')
 
 /**
  * TTS 服务：阿里云百炼 CosyVoice 非实时合成（REST，仅北京区域）
@@ -193,6 +194,17 @@ const synthesizeSegment = async (segText, voice) => {
       }
     }, { label: 'TTS 段合成', maxAttempts: 3 })
   } catch (e) {
+    /* BYOK 语音（用户自带百炼 Key）：失败原因是用户自己的 Key（额度 / 权限 / 地址），
+       不能套用内置通道的「当前使用人数较多」，也不能静默回退到内置 Key ——
+       明确告诉用户去「设置 → 模型接入」检查语音 Key。
+       ⚠️ 必须在 isOverloadError 分支之前：BYOK 的 429/5xx 同样属于用户自己账户的问题。 */
+    if (ch.byok) {
+      const err = new Error(byokVoiceFailureMessage(e))
+      err.code = 'BYOK_VOICE_FAILED'
+      err.upstreamDetail = e.upstreamDetail || e.message
+      logger.warn(`TTS 段合成（BYOK 语音）失败: ${err.upstreamDetail}`)
+      throw err
+    }
     // 重试已耗尽：上游限流/5xx → 打上 code='UPSTREAM_OVERLOAD' + 友好中文文案。
     // 原始技术信息保留在 err.upstreamDetail 上（只进日志，不进响应）。
     if (isOverloadError(e)) {

@@ -34,7 +34,9 @@ const byokHeader = () => {
 // 又一定会被守卫脚本的占位检测拦下（见 scripts/check-release-artifact.js 断言 B+）。
 const PLACEHOLDER_BASE_URL = 'https://your-api.example.com/api/v1'
 
-// 生产：构建期注入的备案 HTTPS 域名
+// 生产：构建期注入的备案 HTTPS 域名；
+// H5 同域部署时可注入相对路径（如 VITE_API_BASE_URL=/api/v1），
+// 浏览器 XHR / fetch 会自动按当前页面 origin 发同源请求，零 CORS 改动。
 const PROD_BASE_URL = import.meta.env.VITE_API_BASE_URL || PLACEHOLDER_BASE_URL
 // 开发：默认打本机后端；跨设备真机联调用 VITE_DEV_API_BASE_URL 或 storage 覆盖
 const DEV_BASE_URL = import.meta.env.VITE_DEV_API_BASE_URL || 'http://127.0.0.1:3100/api/v1'
@@ -89,7 +91,10 @@ const request = (options) => {
       header: {
         'Content-Type': 'application/json',
         'Authorization': token ? `Bearer ${token}` : '',
-        ...byokHeader()
+        // noByok：个别接口（如「测试连接」）显式不带 x-llm-config ——
+        // 本地已存的旧配置若失效，带上它会被 byok 中间件 400 拦下，
+        // 用户就永远测不了新填的配置（只能先清除配置）。测试请求走 body 自带配置。
+        ...(options.noByok ? {} : byokHeader())
       },
       success: (res) => {
         if (res.statusCode === 200) {

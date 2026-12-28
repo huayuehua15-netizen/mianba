@@ -14,10 +14,11 @@
     <!-- 错误态：报告还没生成好，必须有可恢复的出口 -->
     <view v-else-if="!report" class="state-block">
       <image class="state-mascot" src="/static/ip_mianba_smile.png" mode="aspectFit" />
-      <text class="state-title">报告还没准备好</text>
-      <text class="state-tip">面试报告由 AI 异步生成，请稍等几秒后重试</text>
+      <text class="state-title">{{ reportError ? '报告生成失败' : '报告还没准备好' }}</text>
+      <text class="state-tip">{{ reportError || '面试报告由 AI 异步生成，请稍等几秒后重试' }}</text>
       <view class="state-btns">
         <view class="state-btn primary" hover-class="hover-press" @click="loadData">重新加载</view>
+        <view v-if="reportError" class="state-btn" hover-class="hover-press" @click="goLlmSettings">去模型接入</view>
         <view class="state-btn" hover-class="hover-press" @click="goToHistory">返回历史</view>
       </view>
     </view>
@@ -257,19 +258,20 @@
       <view class="footer">
         <view class="btn-secondary" hover-class="hover-press" @click="goToHistory">查看历史</view>
         <view class="btn-primary" hover-class="hover-press" @click="practiceAgain">再练一次</view>
-        <!-- #ifdef MP-WEIXIN -->
+        <!-- #ifdef MP-WEIXIN || H5 -->
         <!-- ⚠️ 这个按钮必须和下面的弹层一起被 #ifdef 包住。原先只包了弹层，
              App 端会留下一个「点得动、点完什么都没发生」的死按钮 —— 比没有更糟。
-             海报依赖小程序 Canvas 2D（类型节点 + canvasToTempFilePath 的 canvas 入参），
-             App 端没有等价实现，故整块入口在 App 端不出现。 -->
+             小程序端走 canvas 2d 节点 + canvasToTempFilePath + 存相册；
+             H5 端走离屏 canvas + toBlob + 浏览器下载 PNG；
+             App 端没有等价实现，故整块入口在 App 端仍不出现。 -->
         <view class="btn-secondary share-poster-btn" hover-class="hover-press" @click="showPoster = true">分享成绩海报</view>
         <!-- #endif -->
       </view>
 
-      <!-- 分享海报弹出层（仅微信小程序端可用，Canvas 2D 绘制）
+      <!-- 分享海报弹出层（小程序存相册 / H5 下载 PNG）
            关闭遮罩：遮罩用普通 @click 关闭，面板用 @click.stop（编译为 catchtap）
            阻止冒泡 —— .self 修饰符在微信端不生效。 -->
-      <!-- #ifdef MP-WEIXIN -->
+      <!-- #ifdef MP-WEIXIN || H5 -->
       <view
         class="poster-mask"
         v-if="showPoster"
@@ -305,10 +307,13 @@ import { onLoad, onShow, onHide, onUnload, onShareAppMessage, onShareTimeline } 
 import ScoreRadar from '@/components/score-radar/score-radar.vue'
 import LoadingOverlay from '@/components/loading-overlay/loading-overlay.vue'
 import MedalCeremonyHost from '@/components/medal-ceremony-host/medal-ceremony-host.vue'
-// #ifdef MP-WEIXIN
+// #ifdef MP-WEIXIN || H5
 import SharePoster from '@/components/share-poster/share-poster.vue'
-import { go, tab, NAV } from '@/utils/nav'
 // #endif
+/* ⚠️ go / tab / NAV 不能放进 MP-WEIXIN 条件编译：practiceAgain() 与 goToHistory()
+   是模板里的公共方法，H5 / App 端点击「再练一次」「查看历史」都会调用 ——
+   原先 import 被 #ifdef MP-WEIXIN 包住，导致 H5 点击必抛 ReferenceError。 */
+import { go, tab, NAV } from '@/utils/nav'
 import { getReport } from '@/api/report'
 import { getInterviewDetail } from '@/api/interview'
 import { useUserStore } from '@/store/modules/user'
@@ -324,6 +329,9 @@ const loading = ref(true)
 const report = ref(null)
 // 轮询耗尽标记：只有轮询用尽仍没拿到报告时，才撤掉遮罩露出错误态让用户手动重试
 const pollExhausted = ref(false)
+// 报告生成失败的原因（BYOK：用户自己的模型调用失败时服务端会明确返回原因）。
+// 空串 = 只是「还没生成好」；非空 = 明确失败，错误态直接展示它而不是「请稍等几秒」。
+const reportError = ref('')
 // 与面试页「生成报告」遮罩同款同文案，跳转过来视觉无断裂
 const reportStages = [
   [6000, '正在回顾你的作答'],
@@ -586,14 +594,19 @@ const loadData = async () => {
     return
   }
   loading.value = true
+  reportError.value = ''
   try {
     // 报告与详情分开请求：报告可能尚未生成完（404/业务码非 0），
     // 不应因此连带丢掉面试详情，否则页面连岗位名都显示不出来
     const [reportData, interviewData] = await Promise.all([
-      getReport(interviewId.value).catch(() => null),
+      getReport(interviewId.value).catch((e) => {
+        reportError.value = (e && e.message) || ''
+        return null
+      }),
       getInterviewDetail(interviewId.value).catch(() => null)
     ])
     report.value = reportData || null
+    if (report.value) reportError.value = ''
     interviewInfo.value = interviewData || null
   } catch (e) {
     report.value = null
@@ -635,12 +648,22 @@ const pollReport = async () => {
   pollTimer = setTimeout(async () => {
     pollRound += 1
     try {
-      const data = await getReport(interviewId.value).catch(() => null)
+      const data = await getReport(interviewId.value).catch((e) => {
+        /* BYOK 调用失败（用户自己的模型不可用）：不是「稍等就好」，立刻停下轮询，
+           把服务端给的原因展示在错误态 —— 不再让用户对着「报告还没准备好」干等 36s。 */
+        if (e && e.code === 'BYOK_FAILED') {
+          reportError.value = e.message || ''
+          pollExhausted.value = true
+        }
+        return null
+      })
       if (data) {
         report.value = data
+        reportError.value = ''
         return
       }
     } catch (e) { /* 继续轮询 */ }
+    if (reportError.value) return // 已明确失败（BYOK）：停止轮询，错误态已展示原因
     // 还没好，继续下一轮
     if (!report.value) pollReport()
   }, delay)
@@ -665,6 +688,11 @@ const practiceAgain = () => {
 }
 const goToHistory = () => {
   tab('/pages/history/index')
+}
+
+/* 报告生成失败（BYOK：自己的模型不可用）时的出口：直接去「模型接入」改配置 */
+const goLlmSettings = () => {
+  go('/pages/llm-settings/index')
 }
 
 /* 进步对比（v24 新增）：报告页是用户情绪最高的一屏，但此前只给一个孤立分数，
@@ -1720,4 +1748,19 @@ onHide(() => {
   transition: opacity $motion-fast $ease-out, transform $motion-fast $ease-out;
 }
 .poster-head-close-icon { width: 26rpx; height: 26rpx; }
+
+/* #ifdef H5 */
+/* H5 小屏（如 700px 以下高度）时海报 + 保存按钮可能超出视口：
+   允许遮罩自身纵向滚动、面板顶部对齐并限制宽度，确保「保存图片」按钮一定能点到。 */
+.poster-mask {
+  align-items: flex-start;
+  overflow-y: auto;
+  padding: 24rpx 32rpx 48rpx;
+  box-sizing: border-box;
+}
+.poster-panel {
+  margin: auto 0;
+  max-width: 560rpx;
+}
+/* #endif */
 </style>

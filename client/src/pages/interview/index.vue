@@ -440,7 +440,12 @@
         </view>
         <view v-else class="voice-area">
           <!-- 语音识别结果直接填进下方的输入框（自动切回文字模式），可改可发 —— 不另造预览层 -->
+          <!-- #ifdef MP-WEIXIN -->
           <voice-button :disabled="interviewStore.isLoading" @result="onVoiceResult" @error="onVoiceError" />
+          <!-- #endif -->
+          <!-- #ifndef MP-WEIXIN -->
+          <voice-button :disabled="interviewStore.isLoading" @result="onVoiceResult" @error="onVoiceError" @need-stream-stop="onNeedStopAudio" />
+          <!-- #endif -->
         </view>
 
         <!-- 发送键：无输入时是空描边（还不能发），有输入时墨实底白箭头（激活态才提亮）。
@@ -501,6 +506,7 @@ import AiFlagSheet from '@/components/ai-flag-sheet/ai-flag-sheet.vue'
 // #endif
 import { replace, tab, relaunch, NAV } from '@/utils/nav'
 import { isOverloadError, showOverloadNotice } from '@/utils/serviceNotice'
+import { isByokFailure, showByokFailureModal } from '@/utils/byokNotice'
 
 const interviewStore = useInterviewStore()
 
@@ -1122,6 +1128,18 @@ const onVoiceResult = (res) => {
 const onVoiceError = (e) => {
   uni.showToast({ title: (e && e.errMsg) || '语音识别不可用，请使用文字输入', icon: 'none', duration: 2500 })
 }
+// #ifndef MP-WEIXIN
+/* H5 / App 开始录音前停掉正在播报的 TTS：防止扬声器声音被麦克风收进去造成串音识别。
+   清 playingTag + stopAudio() 会让 playTts 内层 Promise 通过 ctx.onStop 正常落地并按代际退出，
+   不会触发 onError（下次新题仍可正常自动播报）。 */
+const onNeedStopAudio = () => {
+  if (playingTag.value || hasActiveAudio()) {
+    playingTag.value = ''
+    audioPaused.value = false
+    stopAudio()
+  }
+}
+// #endif
 
 /* 发送（发送键点击 / 键盘"发送"按钮，二者共用）。
  *
@@ -1214,6 +1232,13 @@ const submitAnswer = async (answer) => {
   } catch (e) {
     // 页面已卸载：此时既不该改状态，也不该弹 toast（toast 会出现在别的页面上）
     if (destroyed) return
+    /* BYOK 调用失败（用户自己的模型不可用）：明确弹窗说明原因，不再继续兜底流程 */
+    if (isByokFailure(e)) {
+      inputText.value = answer
+      showByokFailureModal(e)
+      startTimer()
+      return
+    }
     const msg = e?.message || ''
     /* 轮次失步自愈：SSE 在「服务端已推进轮次」与「客户端收到 complete 帧」之间断开时，
        客户端仍停在旧轮次，此后每次提交都会被服务端以「轮次不匹配」拒绝，
@@ -1394,6 +1419,10 @@ const confirmEndInterview = () => {
           // 成功路径不关遮罩：随页面销毁消失，报告页用同款遮罩接力，视觉无断裂
         } catch (e) {
           isGenerating.value = false
+          if (isByokFailure(e)) {
+            showByokFailureModal(e, '报告生成失败')
+            return
+          }
           uni.showToast({ title: e?.message || '结束面试失败，请重试', icon: 'none' })
         } finally {
           isEnding.value = false

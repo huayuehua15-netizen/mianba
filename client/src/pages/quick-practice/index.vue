@@ -188,6 +188,7 @@ import { gradeForScore } from '@/utils/grades'
 import LoginModal from '@/components/login-modal/login-modal.vue'
 /* 登录按钮文案：全站唯一事实源（微信端「微信一键登录」/ App 端「一键登录」） */
 import { LOGIN_ACTION } from '@/utils/login-copy'
+import { isByokFailure, showByokFailureModal } from '@/utils/byokNotice'
 
 const userStore = useUserStore()
 
@@ -282,7 +283,9 @@ const onVoiceError = (e) => {
 // 语音输入已改为「原生录音 + 服务端 ASR」，不再依赖微信同声传译插件
 // （该插件仅对企业主体开放，个人主体添加被拒）
 const initVoice = () => {
-  // #ifdef MP-WEIXIN
+  // #ifdef MP-WEIXIN || H5
+  // H5 端 voice-button 内部已做 MediaRecorder / getUserMedia / 安全上下文自检，
+  // 非安全上下文按下时给出明确提示，不展示「入口不存在」的死局。
   voiceAvailable.value = true
   // #endif
 }
@@ -376,6 +379,10 @@ const submit = async () => {
        失败静默：它只是加分项，任何异常都不能影响「已拿到点评」这个主结果。 */
     userStore.fetchStats().catch(() => {})
   } catch (e) {
+    if (isByokFailure(e)) {
+      showByokFailureModal(e, '点评失败')
+      return
+    }
     uni.showToast({ title: e?.message || '点评失败', icon: 'none' })
   } finally {
     loading.value = false
