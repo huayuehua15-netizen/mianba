@@ -665,7 +665,12 @@ const onScroll = (e) => {
   right: 0;
   top: 0;
   bottom: 0;
+  /* #ifndef H5 */
   z-index: 99;   // 与现状一致：盖住页面内容，不与 uView 弹层抢层级
+  /* #endif */
+  /* #ifdef H5 */
+  z-index: 1000; /* 高于 H5 顶栏/tabBar(998) */
+  /* #endif */
   pointer-events: none;
 }
 

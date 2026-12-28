@@ -142,7 +142,12 @@ onUnmounted(() => clearTimeout(showTimer))
   opacity: 0;
   visibility: hidden;
   transition: opacity 0.24s $ease-out, background-color 0.24s $ease-out, visibility 0.24s;
+  /* #ifndef H5 */
   z-index: 200;
+  /* #endif */
+  /* #ifdef H5 */
+  z-index: 1000; /* 高于 H5 顶栏/tabBar(998) */
+  /* #endif */
 }
 .ceremony-mask.show {
   opacity: 1;

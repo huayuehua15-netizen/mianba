@@ -29,6 +29,14 @@ export const isHapticOn = () => {
  */
 export const hapticLight = (force = false) => {
   if (!force && !isHapticOn()) return
+  // #ifdef H5
+  // H5 的 uni.vibrateShort 是 Promise 包装，桌面浏览器无 navigator.vibrate 时会
+  // reject('vibrateLong:fail') 产生未捕获 rejection（日志只显示 Object）。直接用原生 API。
+  try {
+    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') navigator.vibrate(15)
+  } catch (e) { /* 不支持则静默 */ }
+  return
+  // #endif
   try { uni.vibrateShort({ type: 'light' }) } catch (e) { /* 部分设备/模拟器不支持 */ }
 }
 
@@ -37,5 +45,11 @@ export const hapticLight = (force = false) => {
  */
 export const hapticHeavy = (force = false) => {
   if (!force && !isHapticOn()) return
+  // #ifdef H5
+  try {
+    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') navigator.vibrate(35)
+  } catch (e) { /* 不支持则静默 */ }
+  return
+  // #endif
   try { uni.vibrateShort({ type: 'heavy' }) } catch (e) { /* 同上 */ }
 }

@@ -77,6 +77,15 @@ defineExpose({ isActive, onTap })
    自己负责遮罩与"点击推进下一枚"。这里只提供「有队列 + 本页可见」的开关。 */
 .ceremony-host {
   position: relative;
+  /* #ifndef H5 */
   z-index: 200;
+  /* #endif */
+  /* #ifdef H5 */
+  /* H5 原生顶栏(.uni-page-head)与 tabBar 的 z-index 均为 998；
+     且外层若自带 z-index 会形成独立层叠上下文，把子遮罩困在 200 层。
+     H5 端宿主只做透传容器（position:static 不建层叠上下文），
+     由子组件自身 fixed + z-index:1000 直接竞争根层叠上下文。 */
+  position: static;
+  /* #endif */
 }
 </style>

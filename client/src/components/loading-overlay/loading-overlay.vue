@@ -130,7 +130,13 @@ const noop = () => {}
   left: 0;
   right: 0;
   bottom: 0;
+  /* #ifndef H5 */
   z-index: 999;
+  /* #endif */
+  /* #ifdef H5 */
+  /* 若父级存在 transform（H5 页面转场动画）会限制 fixed 高度，保持 999 与原有一致 */
+  z-index: 999;
+  /* #endif */
   background: $bg-page;
   display: flex;
   align-items: center;

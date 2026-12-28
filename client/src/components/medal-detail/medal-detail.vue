@@ -196,7 +196,12 @@ const progressHint = computed(() => {
   position: fixed;
   left: 0; right: 0; top: 0; bottom: 0;
   background: rgba(26, 26, 26, 0.45);
+  /* #ifndef H5 */
   z-index: 150;
+  /* #endif */
+  /* #ifdef H5 */
+  z-index: 1000; /* 高于 H5 顶栏/tabBar(998) */
+  /* #endif */
   display: flex;
   align-items: flex-end;
   /* ===== 入场/退场改为 transition 驱动（2026-10-12）=====

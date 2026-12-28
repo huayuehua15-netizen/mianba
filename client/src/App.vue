@@ -878,4 +878,96 @@ view, text { -webkit-user-select: none; user-select: none; }
     transition: none !important;
   }
 }
+
+/* #ifdef H5 */
+/* ============================================================================
+ * H5 宽屏「手机壳」模式（2026-12-28 终检新增）
+ * 原因：本项目是移动端优先设计（750rpx 稿、底部 tabBar、全屏固定底栏/弹窗）。
+ * 在电脑 1440px 屏幕上直接横向拉满会让文字与卡片稀松拉长、比例失衡。
+ * 做法：
+ *   1. pages.json globalStyle 已配 maxWidth: 430 + rpxCalcMaxDeviceWidth: 430，
+ *      uni-app 运行时会把 uni-app 居中限宽 430px，并自动算出 --window-left/right，
+ *      让内置 .uni-page-head / uni-tabbar（用 var(--window-left/right) 定位）自动对齐；
+ *   2. 这里负责两件事：
+ *      ① 给居中的 uni-app 外壳铺上米白纸底与柔和投影（html/body 保持全宽暖灰桌面底）；
+ *      ② 把项目内所有自定义 fixed 底栏/导航/遮罩（left:0; right:0）与挂在 body 下的
+ *         uni-modal / uni-toast 同样约束在这 430px 壳内居中 —— 弹窗遮罩只压暗手机壳，
+ *         弹窗卡片相对 430px 壳居中，不被拉偏到屏幕别处。
+ * 仅在视口宽度 > 430px 时生效；手机/窄屏（≤430px）完全不套媒体查询，保持原生全屏。
+ * ========================================================================== */
+@media screen and (min-width: 431px) {
+  html {
+    background-color: #EAE6DE;
+  }
+  body {
+    /* 注意：不要给 body 设 max-width，否则 document.body.clientWidth 变成 430，
+       uni-app 内置 checkMaxWidth 会误判「当前窗口未超宽」而不更新 --window-left/right */
+    background-color: #EAE6DE;
+  }
+  uni-app {
+    background-color: $paper;
+    min-height: 100vh;
+    box-shadow: 0 0 0 1px rgba(23, 19, 14, 0.06), 0 20px 70px rgba(23, 19, 14, 0.12);
+  }
+
+  /* 项目内 left:0/right:0 的固定定位组件：限制在 430px 壳内并水平居中 */
+  .pg-nav,
+  .nav,
+  .footer,
+  .submit-btn,
+  .save-bar,
+  .sheet,
+  .login-gate,
+  .enter-veil,
+  .fs-mask,
+  .cs-mask,
+  .dds-root,
+  .lg-mask,
+  .md-mask,
+  .ceremony-mask,
+  .loading-overlay,
+  .poster-mask,
+  .mask,
+  uni-modal,
+  uni-toast,
+  .uni-mask {
+    left: 0;
+    right: 0;
+    max-width: 430px;
+    margin-left: auto;
+    margin-right: auto;
+  }
+
+  /* 快速练习页「获取 AI 点评」按钮本身左右留 48rpx 边距，保持壳内左右留白对齐 */
+  .submit-btn {
+    left: 24rpx;
+    right: 24rpx;
+  }
+
+  /* uni-app 内部用 left/right: var(--window-left/right) + 内联 width 的辅助节点：
+     若不限宽会在右移 505px 后仍保持 100%（1440px）宽，从而撑出页面横向滚动条。 */
+  uni-page-refresh {
+    left: var(--window-left) !important;
+    right: var(--window-right) !important;
+    width: auto !important;
+    transform: none !important;
+  }
+  uni-tabbar,
+  uni-tabbar.uni-tabbar-bottom,
+  uni-tabbar .uni-tabbar {
+    width: auto !important;
+  }
+  .uni-placeholder {
+    width: 100% !important;
+  }
+
+  /* 项目自定义底部抽屉面板内部卡片最大宽度不超过壳宽 */
+  .cs-card,
+  .lg-card,
+  .dds-panel,
+  .sheet-panel {
+    max-width: 100%;
+  }
+}
+/* #endif */
 </style>

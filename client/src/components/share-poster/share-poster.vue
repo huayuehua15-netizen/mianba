@@ -10,6 +10,7 @@
          overflow:hidden 裁掉 —— 同层渲染正常/退化两种情形都不会闪现在弹层里；
          导出成功立即 v-if 销毁画布，DOM 里不留存原生 canvas 节点；
          弹层只展示导出后的 <image>，普通组件不存在这些问题 -->
+    <!-- #ifdef MP-WEIXIN -->
     <view class="poster-canvas-offscreen">
       <canvas
         v-if="canvasVisible"
@@ -19,6 +20,10 @@
         :style="{ width: CANVAS_W + 'rpx', height: CANVAS_H + 'rpx' }"
       ></canvas>
     </view>
+    <!-- #endif -->
+    <!-- #ifdef H5 -->
+    <!-- H5 端画布在 JS 中用 document.createElement('canvas') 离屏创建，DOM 里不挂 canvas -->
+    <!-- #endif -->
 
     <!-- ===== 结果区：占位块与图片**叠放在同一个位置**，图片加载完才淡入 =====
          ⚠️ 2026-10-12 第二次修复（重要，勿改回 v-if/v-else）：
@@ -67,8 +72,7 @@
     </view>
 
     <view class="poster-actions">
-      <!-- v31：saving 此前是个死变量（定义了、模板从没用），用户点了没有任何反馈，
-           只能靠"相册里有没有多一张图"判断成功。改成 disabled + 文案切换。 -->
+      <!-- #ifdef MP-WEIXIN -->
       <button
         class="pa-btn save"
         :class="{ busy: saving }"
@@ -76,6 +80,15 @@
         @click="saveToAlbum"
         hover-class="hover-press"
       >{{ saving ? '保存中…' : '保存到相册' }}</button>
+      <!-- #endif -->
+      <!-- #ifdef H5 -->
+      <view
+        class="pa-btn save"
+        :class="{ busy: saving }"
+        hover-class="hover-press"
+        @click="saveToAlbum"
+      >{{ saving ? '保存中…' : '保存图片' }}</view>
+      <!-- #endif -->
     </view>
   </view>
 </template>
@@ -146,6 +159,10 @@ const canvasMounted = ref(false)
 const canvasVisible = computed(() => canvasMounted.value && !posterImage.value && !exportFailed.value)
 
 const getDpr = () => {
+  // #ifdef H5
+  // H5 下载 PNG 最低按 2x 导出（600×1120px），桌面 dpr=1 的屏幕上打印字不发虚
+  return Math.max(2, (typeof window !== 'undefined' && window.devicePixelRatio) || 2)
+  // #endif
   try {
     const info = uni.getWindowInfo ? uni.getWindowInfo() : uni.getSystemInfoSync()
     return info.pixelRatio || 2
@@ -172,6 +189,11 @@ const draw = (canvas) => {
   const ctx = canvas.getContext('2d')
   ctx.scale(dpr, dpr)
   ctx.clearRect(0, 0, W, H)
+  // 显式铺白色底：canvas 导出 PNG 默认背景透明，若不铺底，导出图片里的
+  // 「综合评分 / 模拟面试·岗位名 / 五维文字」在深色聊天背景或图床上会消失。
+  // （弹层预览看不出是因为 CSS 容器给了浅色底，下载到本地后才暴露。）
+  ctx.fillStyle = '#FFFFFF'
+  ctx.fillRect(0, 0, W, H)
 
   // 色板：与全站 v35 纸本朱砂体系对齐。
   // ⚠️ canvas 绘制不吃 CSS 变量，只能写字面量 —— 所以这里的每个值
@@ -372,10 +394,19 @@ const draw = (canvas) => {
   ctx.fillStyle = INK
   ctx.font = 'bold 12px sans-serif'
   ctx.textAlign = 'left'
+  // #ifdef MP-WEIXIN
   ctx.fillText('微信搜索「我的面试小屋」', 64, 525)
   ctx.font = '10px sans-serif'
   ctx.fillStyle = MUTED
   ctx.fillText('立即开启模拟面试', 64, 543)
+  // #endif
+  // #ifdef H5
+  // 网页版海报不引导「微信搜索」（可能已下架），改为真实产品卖点
+  ctx.fillText('我的面试小屋 · 网页版', 64, 525)
+  ctx.font = '10px sans-serif'
+  ctx.fillStyle = MUTED
+  ctx.fillText('AI 实时对话 · 多轮追问 · 五维评分', 64, 543)
+  // #endif
 }
 
 let canvasNode = null
@@ -385,6 +416,30 @@ let exportRetries = 0
 let retryTimer = null
 
 // 绘制 → 导出临时图片。导出偶发失败（画布时序冲突）自动重试，最多 3 次
+// #ifdef H5
+let posterObjectUrl = ''
+const exportPosterH5 = () => {
+  try {
+    const canvas = document.createElement('canvas')
+    draw(canvas)
+    canvas.toBlob((blob) => {
+      if (destroyed) return
+      if (!blob) {
+        exportFailed.value = true
+        uni.showToast({ title: '海报生成失败，请重试', icon: 'none' })
+        return
+      }
+      if (posterObjectUrl) URL.revokeObjectURL(posterObjectUrl)
+      posterObjectUrl = URL.createObjectURL(blob)
+      posterImage.value = posterObjectUrl
+    }, 'image/png')
+  } catch (e) {
+    exportFailed.value = true
+    uni.showToast({ title: '海报生成失败，请重试', icon: 'none' })
+  }
+}
+// #endif
+
 const exportPoster = () => {
   uni.canvasToTempFilePath({
     canvas: canvasNode,
@@ -430,11 +485,20 @@ const init = () => {
      弹层已经稳定之后才插入的，不存在"跟着合成动画一起闪现"的机会。
      用 nextTick + 一个大 rAF 等价的 setTimeout(0)：nextTick 只保证本次
      数据变更渲染完成，原生层插入还需要再一拍。 */
+  // #ifdef MP-WEIXIN
   nextTick(() => {
     if (destroyed) return
     canvasMounted.value = true
     initPoll()
   })
+  // #endif
+  // #ifdef H5
+  // H5 浏览器 canvas 无需等节点轮询，下一拍直接离屏绘制并导出 Blob URL
+  nextTick(() => {
+    if (destroyed) return
+    exportPosterH5()
+  })
+  // #endif
 }
 
 const initPoll = () => {
@@ -470,9 +534,52 @@ onUnmounted(() => {
     clearTimeout(retryTimer)
     retryTimer = null
   }
+  // #ifdef H5
+  if (posterObjectUrl) { URL.revokeObjectURL(posterObjectUrl); posterObjectUrl = '' }
+  // #endif
 })
 
-const saveToAlbum = async () => {
+// #ifdef H5
+/* H5 保存：触发浏览器下载 PNG（不走 saveImageToPhotosAlbum / 相册隐私弹窗）。
+   优先用已生成的 Blob URL + <a download>（跨域 data URL 在部分浏览器会忽略 download 属性）；
+   无 download 支持时回退新标签页打开图片，让用户长按/右键保存。 */
+const saveOnH5 = () => {
+  if (saving.value) return
+  if (!posterImage.value) {
+    uni.showToast({ title: '海报生成中，请稍候', icon: 'none' })
+    return
+  }
+  saving.value = true
+  try {
+    const now = new Date()
+    const stamp = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}`
+    const safeScore = Number(props.score) < 0 ? '成绩单' : `${props.score}分`
+    const a = document.createElement('a')
+    a.href = posterImage.value
+    a.download = `我的面试小屋-${safeScore}-${stamp}.png`
+    a.style.display = 'none'
+    document.body.appendChild(a)
+    a.click()
+    setTimeout(() => { if (a.parentNode) a.parentNode.removeChild(a) }, 500)
+    uni.showToast({ title: '海报已保存到下载目录', icon: 'none', duration: 2200 })
+  } catch (e) {
+    uni.showToast({ title: '保存失败，可长按图片保存', icon: 'none' })
+  } finally {
+    setTimeout(() => { saving.value = false }, 500)
+  }
+}
+// #endif
+
+const saveToAlbum = () => {
+  // #ifdef H5
+  saveOnH5()
+  return
+  // #endif
+  saveToAlbumMp()
+}
+
+// #ifdef MP-WEIXIN
+const saveToAlbumMp = async () => {
   if (saving.value) return   // 双击守卫：saving 已是现成变量，此前只是没在入口查
   if (!posterImage.value) {
     uni.showToast({ title: '海报生成中，请稍候', icon: 'none' })
@@ -519,6 +626,7 @@ const saveToAlbum = async () => {
     }
   })
 }
+// #endif
 </script>
 
 <style lang="scss" scoped>
@@ -701,6 +809,10 @@ const saveToAlbum = async () => {
   font-size: 32rpx;
   font-weight: $weight-semibold;
   line-height: 2.6;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
 }
 .pa-btn.save::after {
   border: none;

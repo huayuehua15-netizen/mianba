@@ -8,6 +8,8 @@
       @touchmove="onTouchMove"
       @touchend="onTouchEnd"
       @touchcancel="onTouchCancel"
+      @mousedown="onMouseDown"
+      @mousemove="onMouseMove"
     >
       <!-- 光晕：静态 radial-gradient 承担「发光」（不需要 blur），只有 transform/opacity 在动。
            录音时整体缩放挂钩真实音量（amplitude），拿不到音量数据时退化为纯呼吸，观感仍成立。 -->
@@ -50,15 +52,20 @@ import { ensurePrivacyAuthorize } from '@/utils/privacy'
 import { hapticLight, hapticHeavy } from '@/utils/haptic'
 import { requestAsr } from '@/api/asr'
 import { isOverloadError, showOverloadNotice, OVERLOAD_TIP } from '@/utils/serviceNotice'
+// #ifdef H5
+import { checkH5MicSupport, blobToWavBase64 } from '@/utils/h5Audio'
+// #endif
 
 const props = defineProps({
   disabled: { type: Boolean, default: false }
 })
 /* 识别结果只通过 emit('result') 交给页面 —— 由页面把文字填进它自己的输入框。
    本组件刻意**不自带输入/校对 UI**：输入框页面本来就有，再造一层必然重复且碍事。 */
-const emit = defineEmits(['result', 'start', 'end', 'recognizing', 'error'])
+const emit = defineEmits(['result', 'start', 'end', 'recognizing', 'error', 'need-stream-stop'])
 const isRecording = ref(false)
 const isRecognizing = ref(false)
+// 点按结束模式（仅 H5 首次隐私弹窗授权后自动进入；其它端恒为 false）
+const h5TapMode = ref(false)
 let recorder = null
 let cancelled = false
 
@@ -156,6 +163,9 @@ const willCancel = ref(false)
 let touchStartY = 0
 
 const onTouchMove = (e) => {
+  // #ifdef H5
+  lastTouchTime = Date.now()
+  // #endif
   if (!isRecording.value) return
   const t = (e && e.touches && e.touches[0]) || (e && e.changedTouches && e.changedTouches[0])
   if (!t) return
@@ -177,6 +187,9 @@ const statusText = computed(() => {
     // v32：手指已进入取消区 —— 文案立刻改成「松开取消」，
     // 用户在这一刻需要知道的是"现在松手会怎样"，而不是还剩几秒
     if (willCancel.value) return '松开取消'
+    // #ifdef H5
+    if (h5TapMode.value) return '说话中，点这里结束'
+    // #endif
     const remaining = 60 - recordSeconds.value
     if (remaining <= 10) return `${remaining} 秒后自动结束`
     return '松开结束'
@@ -522,9 +535,39 @@ const recognizeFile = async (filePath) => {
   }
 }
 
-const onTouchStart = async () => {
+const onTouchStart = async (e) => {
   // 校对面板展开时不接受新的录音手势：先改完/重录（面板上的按钮），避免录音与编辑打架
   if (props.disabled) return
+  // #ifdef H5
+  if (e && e.type === 'touchstart') {
+    lastTouchTime = Date.now()
+    if (h5PointerMode === 'mouse') return
+    // 阻止本次按住手势在松手时合成 mousedown/mouseup/click：否则在快速练习页等位置，
+    // 松手坐标恰与弹出的「同意/暂不使用」按钮重叠时，合成 click 会替用户乱点隐私弹窗。
+    // 注意：弹窗按钮自身没有 touchstart preventDefault，用户随后去点弹窗不受影响。
+    if (typeof e.preventDefault === 'function') e.preventDefault()
+    h5PointerMode = 'touch'
+  }
+  // 点按结束模式（首次隐私/权限授权后自动开录）：用户再点一下按钮即可结束录音
+  if (h5TapMode.value && isRecording.value) {
+    if (Date.now() < h5TapGraceUntil) return
+    h5TapMode.value = false
+    h5StopNow(false)
+    return
+  }
+  if (isRecognizing.value || h5Stopping || isRecording.value || h5Starting) {
+    if (!isRecording.value) emit('error', { errMsg: '上一段还在处理中，请稍候' })
+    return
+  }
+  resetCancelGesture()
+  const t0 = (e && e.touches && e.touches[0]) || e || {}
+  touchStartY = typeof t0.clientY === 'number' ? t0.clientY : 0
+  pressed = true
+  cancelled = false
+  const h5Token = ++runToken
+  await startH5Recording(h5Token)
+  return
+  // #endif
   if (isRecognizing.value) {
     // 旧实现直接 return，用户只感觉「按了没反应」；明确告诉他原因
     emit('error', { errMsg: '上一段还在识别中，请稍候' })
@@ -619,13 +662,333 @@ const onTouchStart = async () => {
   startAmpTicker()
   startRecordTicker()
   // #endif
-  // #ifdef H5
+}
+
+/* ===== H5 语音作答（2026-12-27 实现）=====
+ * 链路：MediaRecorder → 收集 Blob → Web Audio 解码重采样 16kHz 单声道 →
+ *       16-bit PCM WAV → base64 → 服务端 /asr（百炼 qwen3-asr-flash，支持 BYOK 语音 Key）。
+ * 与小程序端共用 UI / 计时 / 上滑取消 / 超时兜底 / requestAsr，差异只在录音与读文件层。
+ *
+ * 防坑要点：
+ *   ① 首次 getUserMedia 授权弹窗会吞掉 mouseup/touchend：手势 token + pressed 双校验，
+ *      权限返回时若手指已松开，直接释放流、不进入录音（绝不留下孤儿麦克风）。
+ *   ② 授权前先 emit('need-stream-stop') 通知面试页停掉正在播报的 TTS，避免扬声器声音被录进去。
+ *   ③ 桌面鼠标移出按钮再松开不会派发本元素 mouseup：录音期间挂 window 级 mouseup 兜底。
+ *   ④ MediaRecorder 60s 到点自动停止时，onstop 统一收尾（不等用户松手，也不会重复 stop）。 */
+// #ifdef H5
+let lastTouchTime = 0
+let h5Current = null       // 当前录音会话对象（独立持有 stream/recorder/chunks，防快速连按串数据）
+let h5Starting = false     // 隐私弹窗 / getUserMedia 进行中的占位（防并发手势）
+let h5Stopping = false     // 收尾/识别中（防止用户连按触发重复上传）
+let h5Mounted = true
+let h5PointerMode = ''     // 'mouse' | 'touch'
+let h5TapGraceUntil = 0
+
+const h5CleanupResources = (sess) => {
+  if (!sess || sess.cleaned) return
+  sess.cleaned = true
+  if (sess.maxTimer) { clearTimeout(sess.maxTimer); sess.maxTimer = null }
+  if (sess.raf) { cancelAnimationFrame(sess.raf); sess.raf = null }
+  if (sess.audioCtx) { try { sess.audioCtx.close().catch(() => {}) } catch (e) {} ; sess.audioCtx = null }
+  if (sess.stream) {
+    try { sess.stream.getTracks().forEach((t) => t.stop()) } catch (e) { /* 已停止 */ }
+    sess.stream = null
+  }
+}
+
+const startH5AmplitudeMeter = (sess) => {
+  try {
+    const AC = window.AudioContext || window.webkitAudioContext
+    sess.audioCtx = new AC()
+    const src = sess.audioCtx.createMediaStreamSource(sess.stream)
+    const analyser = sess.audioCtx.createAnalyser()
+    analyser.fftSize = 512
+    src.connect(analyser)
+    const buf = new Float32Array(analyser.fftSize)
+    const tick = () => {
+      if (sess.done || !sess.audioCtx || !isRecording.value) return
+      analyser.getFloatTimeDomainData(buf)
+      let sum = 0
+      for (let i = 0; i < buf.length; i++) sum += buf[i] * buf[i]
+      const rms = Math.sqrt(sum / buf.length)
+      feedAmplitude(Math.min(1, rms * 4.5))
+      sess.raf = requestAnimationFrame(tick)
+    }
+    sess.raf = requestAnimationFrame(tick)
+  } catch (e) { /* 音量分析失败退回纯 CSS 呼吸 */ }
+}
+
+// 会话级幂等收尾：onstop / 异常 / 组件卸载 / 超时兜底都只生效一次
+const finishH5Session = (sess) => {
+  if (!sess || sess.done) return
+  sess.done = true
+  h5TapMode.value = false
+  h5CleanupResources(sess)
+  if (h5Current === sess) h5Current = null
+
+  const durationMs = Date.now() - sess.startAt
   isRecording.value = false
-  emit('error', { errMsg: '当前环境不支持语音作答，请切换文字输入' })
+  pressed = false
+  stopRecordTicker()
+  resetAmplitude()
+  clearProbe()
+  emit('end')
+
+  if (!h5Mounted || sess.cancelled || sess.aborted) {
+    h5Stopping = false
+    return
+  }
+  if (!sess.chunks.length || durationMs < 500) {
+    h5Stopping = false
+    emit('error', { errMsg: '说话时间太短，请按住说话' })
+    return
+  }
+  const mime = (sess.recorder && sess.recorder.mimeType) || (sess.chunks[0] && sess.chunks[0].type) || 'audio/webm'
+  recognizeH5Blob(new Blob(sess.chunks, { type: mime }))
+}
+
+const recognizeH5Blob = async (blob) => {
+  isRecognizing.value = true
+  recognizing = true
+  h5Stopping = true
+  armProbe(35000, '语音识别超时，请重试')
+  try {
+    const { base64, mime } = await blobToWavBase64(blob)
+    const res = await requestAsr(base64, mime)
+    if (res && res.text && res.text.trim()) {
+      emit('result', { text: res.text.trim() })
+    } else {
+      emit('error', { errMsg: '没有听清你说的话，请再试一次' })
+    }
+  } catch (e) {
+    if (isOverloadError(e)) {
+      showOverloadNotice({ scene: 'asr' })
+      emit('error', { errMsg: OVERLOAD_TIP, overload: true })
+    } else {
+      emit('error', { errMsg: (e && (e.message || e.errMsg)) || '语音识别失败，请重试' })
+    }
+  } finally {
+    isRecognizing.value = false
+    recognizing = false
+    h5Stopping = false
+    clearProbe()
+  }
+}
+
+const startH5Recording = async (myToken) => {
+  const support = checkH5MicSupport()
+  if (!support.ok) {
+    pressed = false
+    emit('error', { errMsg: support.reason })
+    return
+  }
+  h5Starting = true
+  try {
+    // 与小程序一致：首次使用麦克风前先告知用途并取得同意（仅首次弹一次）
+    // 注意交互细节：用户为了点弹窗上的「同意并继续」，手指/鼠标必然已经松开，
+    // 若按普通手势 token 作废本次录音，用户会以为「点了同意没反应」而重复按。
+    // 因此区分两类等待：
+    //   ① 本次弹出了隐私弹窗（非已同意状态）：同意后以「点按结束模式」直接开录（再点一下按钮结束）；
+    //   ② 隐私早已同意（普通按住说话）：若期间已松手（token 失效），正常放弃开录。
+    const { hasPrivacyAgreed } = await import('@/utils/privacy')
+    const alreadyAgreed = hasPrivacyAgreed()
+    const agreed = await ensurePrivacyAuthorize('record')
+    if (!agreed) {
+      pressed = false
+      emit('error', { errMsg: '需要同意麦克风用途说明才能语音作答' })
+      return
+    }
+    if (!h5Mounted) { pressed = false; return }
+    const justAuthorizedByModal = !alreadyAgreed
+    if (!justAuthorizedByModal && (myToken !== runToken || !pressed)) {
+      pressed = false
+      return
+    }
+    // 通知页面停掉 TTS 播报（防扬声器声音被录进麦克风）
+    emit('need-stream-stop')
+
+    let stream
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: { channelCount: 1, sampleRate: 16000, echoCancellation: true, noiseSuppression: true }
+      })
+    } catch (gumErr) {
+      // 若用户在浏览器权限气泡上松手（mouseup 被浏览器吞掉），这里再允许一次重试由用户按下触发；
+      // 已拿到的 myToken 若未取消但 pressed=false（松手），非弹窗场景放弃
+      throw gumErr
+    }
+    // 若是在等浏览器权限期间被用户主动松手（非首次弹窗场景）：释放麦克风不进入录音
+    if (!justAuthorizedByModal && (!pressed || myToken !== runToken || !h5Mounted)) {
+      try { stream.getTracks().forEach((t) => t.stop()) } catch (e) {}
+      pressed = false
+      return
+    }
+    if (!h5Mounted) {
+      try { stream.getTracks().forEach((t) => t.stop()) } catch (e) {}
+      return
+    }
+
+    const candidates = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg;codecs=opus']
+    const mimeType = candidates.find((m) => {
+      try { return MediaRecorder.isTypeSupported(m) } catch (e) { return false }
+    }) || ''
+    const mr = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream)
+    const sess = {
+      stream,
+      recorder: mr,
+      chunks: [],
+      startAt: Date.now(),
+      cancelled: false,
+      aborted: false,
+      done: false,
+      stopping: false,
+      cleaned: false,
+      maxTimer: null,
+      audioCtx: null,
+      raf: null
+    }
+    h5Current = sess
+    mr.ondataavailable = (ev) => { if (ev.data && ev.data.size > 0) sess.chunks.push(ev.data) }
+    mr.onstop = () => finishH5Session(sess)
+    mr.onerror = () => { finishH5Session(sess) }
+    isRecording.value = true
+    // 首次弹窗授权路径进入点按结束模式：用户点「同意并继续」后无需再按住，直接说话；
+    // 给 1.2s 宽限期避免「点同意」那次 click 的余波或系统权限气泡关闭立即把录音停掉，之后点一下即可结束。
+    h5TapMode.value = !!justAuthorizedByModal
+    h5TapGraceUntil = Date.now() + (justAuthorizedByModal ? 1200 : 0)
+    if (h5TapMode.value) {
+      // 清掉按住手势残留的 pointerMode，防止点按模式下鼠标移动误触发「上滑取消」样式
+      h5PointerMode = ''
+      uni.showToast({ title: '已开始录音，说完点一下按钮结束', icon: 'none', duration: 2500 })
+    }
+    emit('start')
+    hapticLight()
+    mr.start(200)
+    startRecordTicker()
+    startAmpTicker()
+    startH5AmplitudeMeter(sess)
+    // 60s 上限与小程序 duration:60000 对齐：到点自动停并进入识别
+    sess.maxTimer = setTimeout(() => {
+      sess.maxTimer = null
+      h5StopNow(false)
+    }, 60000)
+    armProbe(75000, '录音没有正常结束，请重试')
+  } catch (err) {
+    pressed = false
+    if (h5Current && h5Current.stream) {
+      const s0 = h5Current
+      h5Current = null
+      h5CleanupResources(s0)
+    }
+    const name = (err && err.name) || ''
+    let msg = '无法访问麦克风，请检查设备连接'
+    if (name === 'NotAllowedError' || name === 'PermissionDeniedError') msg = '麦克风权限被拒绝，请在浏览器设置中允许麦克风'
+    else if (name === 'NotFoundError' || name === 'DevicesNotFoundError') msg = '未检测到麦克风设备，请检查麦克风连接'
+    else if (name === 'NotReadableError') msg = '麦克风正被其它应用占用，请关闭后重试'
+    emit('error', { errMsg: msg })
+  } finally {
+    h5Starting = false
+  }
+}
+
+const h5StopNow = (isCancel = false) => {
+  pressed = false
+  h5PointerMode = ''
+  // 还在等隐私弹窗 / 权限返回：作废本次手势 token，权限回来后直接释放流不开录
+  if (!h5Current) {
+    if (h5Starting) runToken += 1
+    return
+  }
+  const sess = h5Current
+  if (isCancel) sess.cancelled = true
+  // 幂等锁：点按模式下 touchstart 停一次后，紧随的 touchend/mouseup 还会再进来一次；
+  // 绝不能让第二次调用在 ondataavailable 最后一帧落盘前抢跑 finishH5Session。
+  if (sess.stopping || sess.done) return
+  sess.stopping = true
+  // 先立即更新 UI（录音中 → 识别中），不等 MediaRecorder 的异步 onstop
+  isRecording.value = false
+  if (!isCancel) {
+    isRecognizing.value = true
+    recognizing = true
+  }
+  if (sess.recorder && sess.recorder.state !== 'inactive') {
+    try { sess.recorder.stop(); return } catch (e) { /* 落入兜底收尾 */ }
+  }
+  finishH5Session(sess)
+}
+
+const onMouseDownImpl = (e) => {
+  if (e.button !== undefined && e.button !== 0) return
+  if (Date.now() - lastTouchTime < 700) return // 触屏合成的 mousedown 忽略
+  h5PointerMode = 'mouse'
+  if (e && typeof e.preventDefault === 'function') e.preventDefault()
+  onTouchStart(e)
+}
+const onMouseMoveImpl = (e) => {
+  if (h5PointerMode !== 'mouse' || !isRecording.value) return
+  const dy = touchStartY - (e.clientY || 0)
+  const next = dy > CANCEL_DY
+  if (next !== willCancel.value) willCancel.value = next
+}
+const onWindowMouseUp = (e) => {
+  if (h5PointerMode !== 'mouse') return
+  if (e && e.button !== undefined && e.button !== 0) return
+  if (h5TapMode.value) {
+    // 点按模式：松手不结束录音，由下一次「点按钮」结束（文案已明确提示）
+    h5PointerMode = ''
+    pressed = false
+    resetCancelGesture()
+    return
+  }
+  h5PointerMode = ''
+  onTouchEnd()
+}
+// 切到其它窗口/标签页失焦时，若还在按住说话则按取消处理，避免后台一直开着麦克风
+const onWindowBlur = () => {
+  if (h5Current || h5Starting) {
+    h5PointerMode = ''
+    h5StopNow(true)
+    resetCancelGesture()
+  }
+}
+if (typeof window !== 'undefined') {
+  // mousemove 挂 window：鼠标向上滑出按钮边界（>60px）才能触发「上滑取消」，
+  // 若只挂在按钮自身，指针一离开按钮就再也收不到 move 事件
+  window.addEventListener('mousemove', onMouseMoveImpl)
+  window.addEventListener('mouseup', onWindowMouseUp)
+  window.addEventListener('blur', onWindowBlur)
+}
+// #endif
+
+// 模板绑定方法：非 H5 端也保留同名空函数，避免模板编译时引用到被条件编译剥离的标识符
+const onMouseDown = (e) => {
+  // #ifdef H5
+  onMouseDownImpl(e)
+  // #endif
+}
+const onMouseMove = (e) => {
+  // #ifdef H5
+  onMouseMoveImpl(e)
   // #endif
 }
 
-const onTouchEnd = () => {
+const onTouchEnd = (e) => {
+  // #ifdef H5
+  if (h5TapMode.value) {
+    pressed = false
+    // 点按模式下，按下按钮时已触发停止；这里的 touchend / mouseup 冒泡直接忽略
+    resetCancelGesture()
+    return
+  }
+  if (e && e.type === 'touchend') {
+    lastTouchTime = Date.now()
+    if (h5PointerMode !== 'touch') return
+    h5PointerMode = ''
+  }
+  h5StopNow(willCancel.value)
+  resetCancelGesture()
+  return
+  // #endif
   /* v32：上滑进入取消区后松手 = 取消本次录音。
      直接转给既有的 onTouchCancel（它已完整实现取消语义），不新建分支 ——
      这样"来电打断"与"用户主动上滑"两条取消路径共用同一段收尾代码，
@@ -651,6 +1014,12 @@ const onTouchEnd = () => {
 }
 
 const onTouchCancel = () => {
+  // #ifdef H5
+  h5PointerMode = ''
+  h5StopNow(true)
+  resetCancelGesture()
+  return
+  // #endif
   resetCancelGesture()
   pressed = false
   if (!isRecording.value) return
@@ -669,6 +1038,25 @@ onUnmounted(() => {
   pressed = false
   runToken += 1
   clearProbe()
+  // #ifdef H5
+  h5Mounted = false
+  h5PointerMode = ''
+  window.removeEventListener('mousemove', onMouseMoveImpl)
+  window.removeEventListener('mouseup', onWindowMouseUp)
+  window.removeEventListener('blur', onWindowBlur)
+  // 页面已卸载，直接丢弃录音数据不发识别
+  h5Stopping = true
+  isRecognizing.value = false
+  recognizing = false
+  if (h5Current) {
+    const s0 = h5Current
+    s0.cancelled = true
+    if (s0.recorder && s0.recorder.state !== 'inactive') {
+      try { s0.recorder.stop() } catch (e) { /* 忽略 */ }
+    }
+    finishH5Session(s0)
+  }
+  // #endif
   // 无平台条件：recorder 为 null 时这行是 no-op；有值时小程序与 App 都该停
   if (isRecording.value && recorder) { try { recorder.stop() } catch (e) { /* 忽略 */ } }
   /* 注销本实例注册在全局录音器上的回调（见 getRecorder 的实例守卫注释）：
@@ -737,6 +1125,10 @@ defineExpose({ isRecording })
               border-color $motion-base $ease-out,
               box-shadow $motion-base $ease-out;
   box-sizing: border-box;
+  /* H5 鼠标按住时禁止选中文本/触发浏览器拖拽，保持按压手感 */
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
   /* 收束光晕：光晕是 300rpx 的圆，按钮只有 76rpx 高 —— 不裁剪的话它会溢出到
      输入栏灰底上（白键态尤其脏）。裁剪后光晕变成「键内柔光」，更克制也更高级。
      代价是柱体峰值不能超过按钮高度：见 waveBars 的注释（最高 72.8rpx < 76rpx）。 */
