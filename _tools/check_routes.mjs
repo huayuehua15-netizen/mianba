@@ -6,7 +6,13 @@ import { fileURLToPath } from 'node:url'
 // 仓库根从脚本自身位置推导（从 client/ 下执行时 cwd 不是仓库根）
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const SRC = path.join(ROOT, 'client', 'src')
-const pagesJson = JSON.parse(fs.readFileSync(path.join(SRC, 'pages.json'), 'utf8'))
+/* pages.json 允许注释（uni-app 条件编译约定，如 `// #ifdef H5`），
+   先剥掉 // 行注释与 /* *\/ 块注释再按 JSON 解析（同 scripts/check-release-artifact.js 口径）。 */
+const pagesJson = JSON.parse(
+  fs.readFileSync(path.join(SRC, 'pages.json'), 'utf8')
+    .replace(/^\s*\/\/.*$/gm, '')
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+)
 const registered = new Set(pagesJson.pages.map((p) => '/' + p.path))
 const tabBarPages = new Set((pagesJson.tabBar?.list || []).map((t) => '/' + t.pagePath))
 
