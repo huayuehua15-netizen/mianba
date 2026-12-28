@@ -29,7 +29,7 @@
 ![我的面试小屋 · 界面预览横幅](docs/screenshots/00-banner.jpg)
 
 > [!NOTE]
-> **License**：Apache-2.0，见 [`LICENSE`](LICENSE)。第三方组件与不含在授权范围内的美术形象 / 题库数据见 [`NOTICE`](NOTICE)。
+> **License**：Apache-2.0，见 [`LICENSE`](LICENSE)；第三方组件、美术形象与题库数据的授权范围见 [`NOTICE`](NOTICE)。
 > **安全**：部署到公网前请逐条阅读 [`SECURITY.md`](SECURITY.md)，其中列出 5 个本项目特有的坑。
 > **贡献**：见 [`CONTRIBUTING.md`](CONTRIBUTING.md)；行为准则见 [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md)。技术细节以 [`docs/技术设计文档.md`](docs/技术设计文档.md)（as-built 事实来源）为准，本文只是门面。
 
@@ -308,3 +308,7 @@ docker restart app
 Apache-2.0 © 2026 The mianba-ai contributors
 
 详见 [`LICENSE`](LICENSE) 与 [`NOTICE`](NOTICE)。
+
+---
+
+如果这个项目对你有帮助，欢迎点一个 ⭐ Star；使用中遇到问题，欢迎提 [Issue](https://github.com/huayuehua15-netizen/mianba/issues/new/choose)。
