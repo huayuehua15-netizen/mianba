@@ -33,6 +33,14 @@ const { buildQuestionsForPosition } = require('../src/data/seed/positionQuestion
 const interviewService = require('../src/services/interviewService')
 const scoreService = require('../src/services/scoreService')
 
+/* 内置模型通道在 config 里固定指向 DeepSeek 官方地址（生产只留这一条通道），
+   不读 AI_BASE_URL / AI_MODEL 环境变量 —— 所以上面那几行 process.env 赋值
+   并不会把请求带到 Mock。本脚本要验证的是「不花真实额度也能跑通全流程」，
+   因此直接改配置对象，把通道显式指向本地 Mock（仅本进程生效，不落盘）。 */
+const config = require('../src/config')
+config.ai.baseUrl = `http://127.0.0.1:${process.env.MOCK_AI_PORT}/v1`
+config.ai.model = 'mock-model'
+
 const mockServer = require('./mockAI')
 
 let mongod = null

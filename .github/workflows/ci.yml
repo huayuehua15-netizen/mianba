@@ -65,6 +65,13 @@ jobs:
     env:
       # 占位域名：产物守卫应识别出「未配置真实域名」而不是放行成哑包
       VITE_API_BASE_URL: https://api.example.com/api/v1
+      # check:fast 里有一部分后端门禁（check-server / check-scoring / 错误契约等）会 require
+      # server 的模块与 config，所以同样要给一份不依赖真实密钥的 CI 环境变量
+      JWT_SECRET: ci_only_not_a_real_secret_please_change
+      DATA_ENCRYPTION_KEY: 0000000000000000000000000000000000000000000000000000000000000000
+      NODE_ENV: test
+      MONGODB_URI: mongodb://127.0.0.1:27017/mianba_ci
+      REDIS_URL: redis://127.0.0.1:6379
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -80,6 +87,9 @@ jobs:
         run: npm run build:mp-weixin
       - name: 产物守卫
         run: node scripts/check-dist.js
+      - name: 安装后端依赖（check:fast 中的后端门禁要 require server 模块）
+        working-directory: server
+        run: npm ci
       - name: 全量守卫（设计一致性 + 契约 + 生命周期）
         working-directory: client
         run: npm run check:fast
