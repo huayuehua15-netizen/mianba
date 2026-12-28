@@ -1,5 +1,35 @@
 <template>
-  <view class="report-page" :class="{ 'poster-open': showPoster }">
+  <view class="report-page" :class="{ 'poster-open': showPoster }" :style="pageStyle">
+    <!-- 自定义导航栏（v36 · 补返回键）。
+     * 原先本页用原生导航栏：H5 端只要本页是「栈底」（刷新、分享链接直接打开、
+     * 浏览器回收标签页后重载），uni-app 就把它当入口页 → 原生返回箭头不渲染；
+     * 报告页又不在 tabBar 里，用户没有任何出口。改为自绘导航后返回键永远在。
+     * 全局 .pg-nav 样式见 App.vue，与设置页 / 面试详情页同一套。 -->
+    <view class="pg-nav" :style="navBarStyle">
+      <view class="pg-nav-side pg-nav-left">
+        <view
+          class="pg-nav-back-tile"
+          :class="{ pressed: backPressed }"
+          hover-class="none"
+          @touchstart="backPressed = true"
+          @touchend="backPressed = false"
+          @touchcancel="backPressed = false"
+          @click="goBack"
+        >
+          <image class="pg-nav-back" :src="ICONS['arrow-left']" mode="aspectFit" />
+        </view>
+      </view>
+      <view class="pg-nav-center">
+        <text class="pg-nav-title">面试报告</text>
+      </view>
+      <view class="pg-nav-side pg-nav-right"></view>
+    </view>
+
+    <!-- 占位块：与 fixed 导航栏等高，避免正文被盖住 -->
+    <view class="pg-nav-hold" :style="navHoldStyle">
+      <view class="pg-nav-hold-inner"></view>
+    </view>
+
     <!-- 加载态：与面试页「生成报告」遮罩同款，跳转过来视觉无断裂。
          v35.3 第二十一批：等待凭证票（批阅章 + 真实计时） -->
     <loading-overlay
@@ -773,6 +803,47 @@ onShareTimeline(() => ({
   title: shareTitle(),
   query: interviewId.value ? `id=${interviewId.value}` : ''
 }))
+
+/* ===== 自定义导航栏（v36）=====
+ * 返回语义与设置页 / 面试详情页同源：栈里还有页面就回退，否则回首页。
+ * 报告页可能被「分享链接 / 刷新 / 浏览器重载」直接打开成栈底页，这时
+ * navigateBack 无处可退，必须落到 switchTab 回首页，否则用户被困住。 */
+const goBack = () => {
+  const pages = getCurrentPages()
+  if (pages.length > 1) uni.navigateBack()
+  else uni.switchTab({ url: '/pages/index/index' })
+}
+
+/* 导航栏几何：状态栏高度 + 胶囊避让宽度。
+ * 必须模块级同步执行，不能放进 onMounted —— 首帧就要用真值渲染，否则顶部会"跳一下"。 */
+const navMetrics = ref({ statusBar: 44, capsuleGap: 96 })
+const initNavMetrics = () => {
+  try {
+    const win = typeof uni.getWindowInfo === 'function' ? uni.getWindowInfo() : uni.getSystemInfoSync()
+    const statusBar = win.statusBarHeight || 44
+    let capsuleGap = 96
+    // #ifdef MP-WEIXIN
+    try {
+      const rect = uni.getMenuButtonBoundingClientRect()
+      if (rect && rect.width > 0) capsuleGap = win.windowWidth - rect.left + 14
+    } catch (e) {}
+    // #endif
+    navMetrics.value = { statusBar, capsuleGap }
+  } catch (e) {}
+}
+initNavMetrics()
+const navBarStyle = computed(() => ({
+  paddingTop: navMetrics.value.statusBar + 'px',
+  paddingRight: navMetrics.value.capsuleGap + 'px'
+}))
+const navHoldStyle = computed(() => ({
+  paddingTop: navMetrics.value.statusBar + 'px'
+}))
+/* 把状态栏高度写进 CSS 变量，供 .pg-nav-center 让标题在内容区居中 */
+const pageStyle = computed(() => ({
+  '--nav-pad-top': navMetrics.value.statusBar + 'px'
+}))
+const backPressed = ref(false)
 
 onLoad((options) => {
   interviewId.value = options.id
