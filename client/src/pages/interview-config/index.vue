@@ -251,7 +251,7 @@
       </view>
     </view>
 
-    <!-- 底部行动区：预计用时（等宽读数）+ 今日额度 + 开始按钮 -->
+    <!-- 底部行动区：预计用时（等宽读数）+ 免费体验额度 + 开始按钮 -->
     <view class="footer">
       <view class="foot-meta">
         <view class="estimate">
@@ -259,14 +259,14 @@
           <text class="estimate-num">{{ form.total_rounds * 3 }}</text>
           <text class="estimate-unit">分钟</text>
         </view>
-        <!-- v31 今日额度：全程不收费，但每天最多 10 场（防刷 + 保护 AI/TTS 额度）。
-             必须在**点开始之前**就让用户看到剩余次数，否则用户点了才被拒会以为程序坏了。
+        <!-- 免费额度：内置模型免费体验共 5 场（含语音播报与识别，另有每日上限防刷）。
+             必须在**点开始之前**就让用户看到真实剩余次数，否则用户点了才被拒会以为程序坏了。
              拿不到额度（接口失败）时不显示这一行，也不阻塞开始 —— 宁可少显示，
              不能因为一次查询失败就不让用户面试。 -->
         <text
-          v-if="quota && quota.limit"
+          v-if="hasQuotaDisplay"
           class="quota-hint"
-          :class="{ empty: quota.remaining <= 0 }"
+          :class="{ empty: freeQuotaEmpty || (quota && quota.limit && quota.remaining <= 0) }"
         >{{ quotaText }}</text>
       </view>
       <view
@@ -300,7 +300,7 @@
         <view class="gate-btn" hover-class="hover-press" @click="onLoginTap">
           <text class="gate-btn-text">{{ LOGIN_ACTION }}</text>
         </view>
-        <text class="gate-foot">免费使用 · 每天 10 场</text>
+        <text class="gate-foot">免费体验 5 场（含语音播报与识别）· 接入自己的模型可无限用</text>
         <text class="gate-link" hover-class="hover-press" @click="openPrivacy">隐私政策</text>
       </view>
     </view>
@@ -335,6 +335,11 @@ import LoadingOverlay from '@/components/loading-overlay/loading-overlay.vue'
 import MorphIcon from '@/components/morph-icon/morph-icon.vue'
 /* 登录闸门文案：全站唯一事实源（微信端讲 openid，App 端讲本机随机标识） */
 import { LOGIN_GATE_BODY, LOGIN_ACTION } from '@/utils/login-copy'
+import { getLlmConfig } from '@/utils/llm'
+import { isByokFailure, showByokFailureModal } from '@/utils/byokNotice'
+// #ifdef H5
+import { checkH5MicSupport } from '@/utils/h5Audio'
+// #endif
 
 const interviewStore = useInterviewStore()
 /* 用户 store 提到 setup 顶层：模板要用它显示「登录后开始」的按钮文案，
@@ -449,31 +454,46 @@ const pillDelay = (i) => `${Math.min(i, 12) * 24}ms`
 
 const canStart = computed(() => !!form.value.position_name)
 
-/* ===== v31 今日额度 =====
- * 全程不收费，但每人每天最多 10 场（后端强制，防刷 + 保护 AI/TTS 额度）。
- * 前端只做「提前告知」和「按钮态」，**不做拦截判定** ——
- * 真实限额永远以后端为准（客户端可被绕过，且多端登录时本地计数会不准）。
- * 拿不到额度就不显示提示、也不禁用按钮：宁可少提示，
- * 不能因为一次查询失败就让用户无法开始面试。 */
+/* ===== 免费额度展示 =====
+ * 真实规则：内置模型终身免费体验 5 场模拟面试（free_interview_quota，不每日重置），
+ * 另有一个每日最多 10 场的防刷软上限（dailyQuota，次日 0 点恢复）。
+ * 旧实现把「今日还剩 10/10 场」放在最前面，再拼一个「免费体验剩 5 场」，评委一眼看过去
+ * 只看到「还剩 10 场」，误以为每天都能免费 10 场。
+ * 现在改为**以「免费体验剩余 X/5 场」为主文案**；接入自己的模型（BYOK）则显示
+ * 「已接入自己的模型 · 不消耗免费场次」。
+ * 前端只做「提前告知」和「按钮态」，**不做拦截判定** —— 真实限额以后端为准。
+ * 拿不到额度就不显示提示、也不禁用按钮：不能因为一次查询失败就挡住用户开始面试。 */
 const quota = ref(null)
-const quotaExhausted = computed(() => !!(quota.value && quota.value.limit && quota.value.remaining <= 0))
-/* 免费体验额度文案（2026-12 开源版）：内置模型只送 5 场，用完引导接入自己的模型。
-   · 未接入 BYOK 且后端报了 free_interview_remaining → 拼在今日额度后面一起显示；
-   · 已接入 BYOK（byok: true）→ 内置额度不消耗，不显示，避免误导；
-   · 后端没报这个字段（旧版服务端/查询降级）→ 保持原 v31 文案不动。 */
+const isByokMode = computed(() => {
+  // 本地已保存模型配置或后端识别到 BYOK 头，均视为已接入自己的模型
+  if (quota.value && quota.value.byok) return true
+  // 用 getLlmConfig()（与请求头同一判定）：storage 里残留损坏/不完整的配置
+  // 不会真的被带上 x-llm-config 头，不能误显示成「已接入自己的模型」
+  return !!getLlmConfig()
+})
+const quotaExhausted = computed(() => {
+  if (!quota.value) return false
+  if (!isByokMode.value && freeRemaining.value === 0) return true
+  return !!(quota.value.limit && quota.value.remaining <= 0)
+})
+const freeQuotaEmpty = computed(() => !isByokMode.value && freeRemaining.value === 0)
+const hasQuotaDisplay = computed(() => isByokMode.value || !!(quota.value && (freeRemaining.value !== null || quota.value.limit)))
 const freeRemaining = computed(() => {
-  if (!quota.value || quota.value.byok) return null
+  if (!quota.value || isByokMode.value) return null
   const n = quota.value.free_interview_remaining
   return typeof n === 'number' ? n : null
 })
 const quotaText = computed(() => {
+  if (isByokMode.value) return '已接入自己的模型 · 无限用（不消耗免费场次）'
   if (!quota.value) return ''
-  if (quota.value.remaining <= 0) return '今日次数已用完，明天 0 点恢复'
-  const today = `今日还剩 ${quota.value.remaining}/${quota.value.limit} 场`
-  if (freeRemaining.value === null) return `${today} · 免费`
-  return freeRemaining.value > 0
-    ? `${today} · 免费体验剩 ${freeRemaining.value} 场`
-    : `${today} · 免费场次已用完，可接入自己的模型`
+  if (freeRemaining.value !== null) {
+    if (freeRemaining.value <= 0) return '内置免费 5 场已用完 · 接入自己的模型可继续用'
+    // 若正好触及每日防刷软上限（极少见），如实提示次日恢复
+    if (quota.value.limit && quota.value.remaining <= 0) return '今日防刷上限已用完，明天 0 点恢复'
+    return `免费体验剩 ${freeRemaining.value}/5 场（含语音）· 接入自己的模型可无限用`
+  }
+  if (quota.value.limit && quota.value.remaining <= 0) return '今日次数已用完，明天 0 点恢复'
+  return `免费体验 5 场 · 今日上限还剩 ${quota.value.remaining} 场`
 })
 const loadQuota = async () => {
   /* 未登录不打 quota（P1：401 会触发静默重登，绕过合规告知）。
@@ -485,7 +505,7 @@ const loadQuota = async () => {
   if (!useUserStore().isLoggedIn) return
   try {
     const q = await getDailyQuota()
-    if (q && typeof q.remaining === 'number') quota.value = q
+    if (q && (typeof q.remaining === 'number' || typeof q.free_interview_remaining === 'number')) quota.value = q
   } catch (e) { /* 静默：额度查不到不影响面试 */ }
 }
 
@@ -606,6 +626,16 @@ const startInterview = async () => {
 
   /* 额度耗尽：不发注定失败的请求，直接给出明确的恢复时间。
      后端也会拦（429），这里只是让用户少等一次网络往返、早点知道原因。 */
+  if (freeQuotaEmpty.value) {
+    uni.showModal({
+      title: '免费体验场次已用完',
+      content: '内置模型免费体验共 5 场（含语音播报与识别），已全部用完。接入你自己的大模型 API Key 即可继续不限次使用（支持 DeepSeek / 通义千问 / Kimi / 智谱 / 豆包）；密钥只保存在你的本机，服务器不存储、开发者看不到，也不会泄露。',
+      confirmText: '去接入模型',
+      cancelText: '暂不',
+      success: (r) => { if (r.confirm) uni.navigateTo({ url: '/pages/llm-settings/index' }) }
+    })
+    return
+  }
   if (quotaExhausted.value) {
     const resetTip = quota.value?.reset_at
       ? `明天 0 点（${formatResetTime(quota.value.reset_at)}）自动恢复。`
@@ -623,6 +653,9 @@ const startInterview = async () => {
 
   try {
     const payload = { ...form.value }
+    // 只带岗位名进入（如 ?position_name=Java开发）时 position_id 为空字符串，
+    // 后端 Mongoose ObjectId 收到 '' 会抛 CastError「参数验证失败」，此处剔除空值
+    if (!payload.position_id) delete payload.position_id
 
     // 若来自"自定义题目"，携带题目进入面试。
     // 注意：只读不删——创建成功后才清，创建失败（网络/超时）时保留题组便于重试，避免用户重填
@@ -666,6 +699,12 @@ const startInterview = async () => {
       uni.showToast({ title: '登录已过期，请重新登录', icon: 'none' })
       return
     }
+    /* BYOK 调用失败（2026-12-28）：用户自己的模型不可用时明确报错，不再静默用兜底开场题。
+       弹窗说明原因并给出「去模型接入」入口（服务端已把失败原因归成一句可行动的中文）。 */
+    if (isByokFailure(e)) {
+      showByokFailureModal(e)
+      return
+    }
     /* 免费体验额度用尽（2026-12 开源版）：这是引导接入自己模型的**转化时刻**，
        不能只 toast —— 用 modal 明说"额度没了/怎么办"，确认键直接带去模型接入页。
        服务端把免费额度扣减放在建会话之前，所以走到这里本场面试并未创建，
@@ -673,7 +712,7 @@ const startInterview = async () => {
     if (e && (e.code === 'FREE_QUOTA_EXHAUSTED' || (e.message || '').includes('免费体验'))) {
       uni.showModal({
         title: '免费场次已用完',
-        content: '内置模型免费体验共 5 场，已全部用完。接入你自己的大模型 API Key 即可继续使用（支持 DeepSeek / 通义千问 / Kimi / 智谱 / 豆包），密钥只保存在你的手机里。',
+        content: '内置模型免费体验共 5 场（含语音播报与识别），已全部用完。接入你自己的大模型 API Key 即可继续不限次使用（支持 DeepSeek / 通义千问 / Kimi / 智谱 / 豆包）；密钥只保存在你的本机，服务器不存储、开发者看不到，也不会泄露。',
         confirmText: '去接入模型',
         cancelText: '暂不',
         success: (r) => { if (r.confirm) uni.navigateTo({ url: '/pages/llm-settings/index' }) }
@@ -737,6 +776,10 @@ onMounted(async () => {
   // （该插件仅对企业主体开放，个人主体添加被拒），微信端恒可用
   // #ifdef MP-WEIXIN
   voiceAvailable.value = true
+  // #endif
+  // #ifdef H5
+  // H5 支持 MediaRecorder 且处于 HTTPS / localhost 安全上下文时开放「默认语音作答」开关
+  voiceAvailable.value = checkH5MicSupport().ok
   // #endif
 
   uni.$on('positionSelected', onPositionSelected)
@@ -806,7 +849,7 @@ onUnmounted(() => {
 /* ⚠️ 2026-10-12 修复「次日额度不刷新」：
  * 面试配置页是 tab 流程里的普通页面，但小程序**页面实例会常驻**——
  * 用户昨天进过本页，实例留在内存中；今天从首页再进来时，若走的是原有实例，
- * onMounted **不会重跑**，于是 quota 永远是昨天那份："今天还剩 9/10 场" 一直不变。
+ * onMounted **不会重跑**，于是 quota 永远是之前那份：免费场次或当日防刷计数不刷新。
  * 额度是**按天**变的东西（北京时间 0 点重置），必须在每次页面可见时重新拉取。
  * onShow 在「首次挂载」和「每次从后台/其他页返回」都会触发，正是需要的时机。
  * （onLoad 只触发一次，同样不够；onMounted 与 onShow 首次重复调用 loadQuota

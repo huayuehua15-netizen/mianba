@@ -46,10 +46,10 @@
             <text class="quota-unit">场</text>
           </view>
           <view class="quota-desc-wrap">
-            <text class="quota-desc">内置模型的免费面试场次，创建一场消耗一次。全程对话、评分、报告都可用。</text>
+            <text class="quota-desc">内置模型免费体验共 5 场（含题目语音播报与语音作答识别），创建一场模拟面试扣 1 场，用完不自动恢复。</text>
           </view>
         </view>
-        <text class="quota-note">{{ byokMode ? '已接入自己的模型：面试不再消耗免费场次' : '额度用完后，接入你自己的模型即可继续使用' }}</text>
+        <text class="quota-note">{{ byokMode ? '已接入自己的模型：不再消耗免费场次，可不限次使用' : '这 5 场用完后，在下方填入自己的 API Key 即可继续无限使用' }}</text>
       </view>
 
       <!-- ② 接入自己的模型 -->
@@ -62,7 +62,7 @@
 
         <!-- 隐私承诺：这是本页最重要的一句话，放表单正上方 -->
         <view class="privacy-card">
-          <text class="privacy-text">API Key 只保存在本机，请求时经 HTTPS 发给服务器即时使用，用完即弃。服务器不存储、不记录你的密钥。</text>
+          <text class="privacy-text">你的 API Key 只保存在本机（不存进数据库）；每次请求经 HTTPS 随请求头发给服务器，仅在本次请求中即时转发给模型厂商，用完即弃。服务器不存储、不写日志，开发者看不到你的密钥，也不会泄露。</text>
         </view>
 
         <!-- 厂商选择 -->
@@ -138,7 +138,7 @@
         <view v-if="sameKeyVoice" class="switch-row" hover-class="hover-press" @click="form.voice_off = !form.voice_off">
           <view class="menu-text-wrap">
             <text class="menu-text">语音也用这把百炼 Key</text>
-            <text class="menu-desc">{{ form.voice_off ? '已关闭：题目播报与识别仍走服务器内置额度' : '已开启：对话、播报、识别全部消耗你自己的百炼额度' }}</text>
+            <text class="menu-desc">{{ form.voice_off ? '已关闭：题目播报与识别仍走服务器内置语音通道' : '已开启：对话、播报、识别全部消耗你自己的百炼额度' }}</text>
           </view>
           <view class="switch" :class="{ on: !form.voice_off }"><view class="switch-dot"></view></view>
         </view>
@@ -151,12 +151,12 @@
               class="field-input"
               :value="form.voice.api_key"
               password
-              placeholder="留空则语音走服务器内置额度"
+              placeholder="留空则语音走服务器内置语音通道"
               placeholder-class="field-placeholder"
               @input="(e) => form.voice.api_key = e.detail.value"
             />
           </view>
-          <text class="voice-note">填了这把 Key 后，题目播报（cosyvoice）与语音作答识别（qwen3-asr）都走你自己的百炼额度；不填也能正常面试，只是语音仍消耗服务器额度。</text>
+          <text class="voice-note">填了这把 Key 后，题目播报（cosyvoice）与语音作答识别（qwen3-asr）都走你自己的百炼额度；不填则语音走服务器内置语音通道（内置免费体验共 5 场模拟面试，不单独另算语音场次）。</text>
         </template>
       </view>
 
@@ -290,6 +290,12 @@ const buildConfig = () => {
     voice_off: !!form.value.voice_off
   }
   if (!cfg.api_key) return { error: '请先填写 API Key' }
+  /* 与服务端 llmPresets.checkApiKey 同口径：格式不对的 Key 一旦存进本地，
+     之后每个请求都会被 byok 中间件 400 拒绝 —— 提前在这里挡住，
+     用户不用先「保存失败」再自己猜哪里填错了。 */
+  if (cfg.api_key.length < 8 || cfg.api_key.length > 256 || /\s/.test(cfg.api_key)) {
+    return { error: 'API Key 格式不正确（8-256 位，不含空格）' }
+  }
   if (cfg.provider === 'custom' && !/^https:\/\/.+/.test(cfg.base_url)) {
     return { error: '自定义通道需填写 https:// 开头的 Base URL' }
   }

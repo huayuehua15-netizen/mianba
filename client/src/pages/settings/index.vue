@@ -137,7 +137,7 @@
               <view class="row-icon"><image class="row-icon-img" :src="ICONS.zap" mode="aspectFit" /></view>
               <view class="menu-text-wrap">
                 <text class="menu-text">模型接入</text>
-                <text class="menu-desc">用自己的大模型 Key（DeepSeek / 通义 / Kimi / 智谱 / 豆包），密钥只存本机</text>
+                <text class="menu-desc">用自己的大模型 Key（DeepSeek / 通义 / Kimi / 智谱 / 豆包），密钥只存本机、不落库</text>
               </view>
               <image class="menu-arrow" :src="ICONS['chevron-right-ash']" mode="aspectFit" />
             </view>

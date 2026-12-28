@@ -67,7 +67,7 @@ exports.create = async (req, res, next) => {
       if (remaining < 0) {
         logger.info(`免费体验额度用尽: userId=${req.userId}`)
         return res.status(403).json(error('FREE_QUOTA_EXHAUSTED',
-          '免费体验场次已用完。到「我的 → 设置 → 模型接入」填入你自己的 API Key 即可继续使用（支持 DeepSeek / 通义千问 / Kimi / 智谱 / 豆包）。'))
+          '内置模型免费体验 5 场已用完（含语音播报与识别）。到「我的 → 设置 → 模型接入」填入你自己的 API Key 即可继续无限使用（支持 DeepSeek / 通义千问 / Kimi / 智谱 / 豆包）。'))
       }
       consumed = true
     }
@@ -80,7 +80,9 @@ exports.create = async (req, res, next) => {
     try {
       result = await interviewService.createInterview({
         user_id: req.userId,
-        position_id,
+        // 空字符串/非 24 位 ObjectId 字符串统一归一为 undefined：避免 Mongoose CastError
+        // 打断自定义岗位与「URL 只带 position_name 直达」的创建面试链路
+        position_id: (typeof position_id === 'string' && /^[0-9a-fA-F]{24}$/.test(position_id.trim())) ? position_id.trim() : undefined,
         position_name: safePositionName,
         interview_type,
         difficulty,
@@ -237,7 +239,8 @@ exports.complete = async (req, res, next) => {
 
 /**
  * 查询今日面试额度（v31）
- * 前端在面试配置页展示「今日剩余 N/10 场」，并在用完时提前引导，避免点开始才被拒。
+ * 返回每日防刷上限 remaining/limit 与免费体验剩余 free_interview_remaining，
+ * 前端在面试配置页以「免费体验剩 X/5 场」为主文案展示，避免用户误以为每天免费送 10 场。
  */
 exports.quota = async (req, res, next) => {
   try {
